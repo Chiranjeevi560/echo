@@ -91,6 +91,17 @@ describe('daily loop', () => {
     expect(new Set(r.map((x) => x.status))).toEqual(new Set([200]));
     expect((await owner.query('SELECT sample_count s FROM app.user_anomaly_baselines WHERE user_id=$1', [a.id])).rows[0].s).toBe(12);
   });
+  it('a waiting draft keeps counting, and one hand share makes it hand-logged', async () => {
+    const a = await user(); await obsess(a);
+    expect((await drafts(a)).drafts[0]).toMatchObject({ proof: 'LOGGED', explanation: { count: 7, unit: 'shares' } });
+    const b = await user(), token = (await call('POST', '/v1/extension/token', b.ck)).body.token;
+    const auto = (i: string) => call('POST', '/v1/capture', {}, { url: `https://open.spotify.com/track/${i}`, title: i }, { authorization: `Bearer ${token}` });
+    for (let i = 0; i < 6; i++) await auto(`w${i}`);
+    for (let i = 0; i < 5; i++) await auto('x');
+    expect((await drafts(b)).drafts[0]).toMatchObject({ proof: 'VERIFIED', explanation: { count: 5, unit: 'plays' } });
+    await cap(b, 'x', 'x');
+    expect((await drafts(b)).drafts[0]).toMatchObject({ proof: 'LOGGED', explanation: { count: 6, unit: 'shares' } });
+  });
   it('nobody else chooses the title on my card', async () => {
     const x = await user(), a = await user();
     await cap(x, 'shared1', 'Rude title');

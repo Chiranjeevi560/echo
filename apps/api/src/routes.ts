@@ -52,11 +52,13 @@ export function coreRoutes(app: FastifyInstance, { pool, now = () => new Date(),
       await c.query('INSERT INTO app.user_anomaly_baselines VALUES ($1,$2,0,0,0,0,0) ON CONFLICT DO NOTHING', [uid, g.domain]);
       const b = (await c.query('SELECT * FROM app.user_anomaly_baselines WHERE domain=$1 FOR UPDATE', [g.domain])).rows[0];
       await put();
-      const n = Number((await c.query('SELECT count(*) n FROM app.captures WHERE entity_id=$1 AND (captured_at AT TIME ZONE $2)::date = (now() AT TIME ZONE $2)::date', [entity, u.zone])).rows[0].n);
+      const today = (await c.query("SELECT count(*)::int n, bool_and(proof = 'VERIFIED') auto FROM app.captures WHERE entity_id=$1 AND (captured_at AT TIME ZONE $2)::date = (now() AT TIME ZONE $2)::date", [entity, u.zone])).rows[0];
+      const n = today.n as number, cardProof = today.auto ? 'VERIFIED' : 'LOGGED', unit = today.auto ? 'plays' : 'shares';
       const r = evaluateBehavioralAnomaly({ ewmaMean: b.ewma_mean, ewmaVariance: b.ewma_variance, cusumPos: b.cusum_pos, cusumNeg: b.cusum_neg, sampleCount: b.sample_count }, n), s = r.nextState;
       await c.query('UPDATE app.user_anomaly_baselines SET ewma_mean=$2, ewma_variance=$3, cusum_pos=$4, cusum_neg=$5, sample_count=$6 WHERE domain=$1',
         [g.domain, s.ewmaMean, s.ewmaVariance, s.cusumPos, s.cusumNeg, s.sampleCount]);
-      if (r.anomalyType !== 'NONE') await c.query('SELECT app.create_draft($1,$2,$3,$4,$5,$6)', [entity, r.anomalyType, r.anomalyScore, proof, g.title, { count: n, usual: b.ewma_mean, z: r.zScore, unit: ext ? 'plays' : 'shares' }]);
+      if (r.anomalyType !== 'NONE') await c.query('SELECT app.create_draft($1,$2,$3,$4,$5,$6)', [entity, r.anomalyType, r.anomalyScore, cardProof, g.title, { count: n, usual: b.ewma_mean, z: r.zScore, unit }]);
+      await c.query('SELECT app.refresh_draft($1,$2,$3,$4)', [entity, n, cardProof, unit]);
       return { saved: true };
     });
   });

@@ -185,6 +185,11 @@ BEGIN
   GET DIAGNOSTICS k = ROW_COUNT;
   RETURN k;
 END $$;
+-- Keeps a waiting draft's count current. One hand-logged share makes the whole card hand-logged.
+CREATE FUNCTION app.refresh_draft(p_entity bigint, p_count integer, p_proof text, p_unit text) RETURNS void
+LANGUAGE sql SECURITY DEFINER SET search_path = '' AS $$
+  UPDATE app.draft_inbox d SET proof = p_proof, explanation = d.explanation || jsonb_build_object('count', p_count, 'unit', p_unit)
+  FROM app.users u WHERE u.user_id = app.uid() AND d.user_id = u.user_id AND d.entity_id = p_entity AND d.draft_day = (now() AT TIME ZONE u.zone)::date $$;
 -- For a scheduled job run by the owner.
 CREATE FUNCTION app.purge_old_events() RETURNS void LANGUAGE sql SET search_path = '' AS
 $$ DELETE FROM app.user_behavior_events WHERE received_at < now() - interval '13 months' $$;
@@ -207,6 +212,6 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   WHERE app.uid() IN (i.owner_id, i.member_id) GROUP BY u.user_id, u.handle $$;
 
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA app FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION app.set_privacy, app.apply_gpc, app.ingest_events, app.add_to_circle, app.people TO echo_authenticated;
+GRANT EXECUTE ON FUNCTION app.set_privacy, app.apply_gpc, app.ingest_events, app.refresh_draft, app.add_to_circle, app.people TO echo_authenticated;
 GRANT EXECUTE ON FUNCTION app.create_user, app.handle_taken, app.create_session, app.find_session, app.refresh_auth, app.end_session, app.put_flow, app.take_flow,
   app.find_identity, app.add_identity, app.add_passkey, app.find_passkey, app.bump_passkey, app.rate_hit TO echo_api;

@@ -116,6 +116,7 @@ test('drag to post, collide and talk', async ({ browser }) => {
   await call(a.page, 'POST', '/v1/circle', { handle: b.handle }); await call(b.page, 'POST', '/v1/circle', { handle: a.handle });
   for (const { page: p } of [a, b]) {
     await expect(p.locator('.top-card')).toBeVisible();
+    await expect(p.locator('.top-card .stat')).toContainText('7');
     await dragCard(p, 25); await expect(p.locator('dialog')).toHaveCount(0);
     await dragCard(p, 180); await expect(p.locator('#publish')).toBeVisible();
     await p.keyboard.press('Escape'); await expect(p.locator('dialog')).toHaveCount(0);
