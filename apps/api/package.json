@@ -1,0 +1,1 @@
+{"name":"@echo/api","version":"0.0.0","private":true,"type":"module","dependencies":{"fastify":"5.12.8","pg":"8.23.1"}}

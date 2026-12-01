@@ -1,0 +1,313 @@
+<title>Echo Prototype</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Instrument+Sans:wght@400..700&display=swap">
+<style>
+/* Layout: one phone, full-bleed on mobile; on desktop the phone sits beside a short guide.
+   Motif: one ring per real repeat, so the artwork is the data. */
+:root{
+  --bg:#dfe7ea; --screen:#eef3f4; --surface:#ffffff; --fg:#14232b; --muted:#4c5f69; --line:#c9d5da;
+  --action:#14232b; --on-action:#ffffff; --focus:#2446c8; --scrim:rgba(13,24,31,.5); --danger:#a8242f;
+  --music:#ff8474; --watch:#95acff; --read:#f5c043; --play:#62cd9b; --card-ink:#14171c; --paper:#fbfcfa;
+  --display:"Bricolage Grotesque",system-ui,sans-serif; --body:"Instrument Sans",system-ui,sans-serif;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0a1318; --screen:#101c23; --surface:#1a2a33; --fg:#eaf1f3; --muted:#a3b5bd; --line:#2c404b;
+  --action:#eaf1f3; --on-action:#14232b; --focus:#9db2ff; --scrim:rgba(0,0,0,.62); --danger:#ff9a9f; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0a1318; --screen:#101c23; --surface:#1a2a33; --fg:#eaf1f3; --muted:#a3b5bd; --line:#2c404b;
+  --action:#eaf1f3; --on-action:#14232b; --focus:#9db2ff; --scrim:rgba(0,0,0,.62); --danger:#ff9a9f; color-scheme:dark}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{background:var(--bg);color:var(--fg);font:400 15px/1.5 var(--body)}
+h1,h2,h3,p,ul{margin:0;padding:0}
+ul{list-style:none}
+h1,h2,h3{font-family:var(--display);text-wrap:balance;line-height:1.1;letter-spacing:-.02em}
+button,input,textarea{font:inherit;color:inherit}
+button{border:0;background:none;cursor:pointer;touch-action:manipulation}
+button:active{transform:scale(.97)}
+:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.stage{height:100%;display:flex;justify-content:center;align-items:center;gap:72px}
+.guide{display:none}
+.phone{position:relative;width:100%;height:100%;background:var(--screen);overflow:hidden;display:flex;flex-direction:column}
+@media (min-width:900px){
+  .guide{display:flex;flex-direction:column;gap:20px;width:300px}
+  .guide h1{font-size:44px;font-weight:800}
+  .guide ol{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:8px;color:var(--muted)}
+  .guide .row{display:flex;flex-wrap:wrap;gap:8px}
+  .phone{width:390px;height:min(820px,calc(100% - 32px));border-radius:36px;border:1px solid var(--line)}
+}
+.gutter{padding-left:max(20px,env(safe-area-inset-left,0px));padding-right:max(20px,env(safe-area-inset-right,0px))}
+.top{display:flex;align-items:center;justify-content:space-between;padding-block:16px 8px}
+.brand{font:800 24px/1 var(--display);letter-spacing:-.03em}
+.main{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding-block:8px 24px;display:flex;flex-direction:column;gap:16px}
+.main h2{font-size:28px;font-weight:700}
+.main h3{font-size:17px;font-weight:600;letter-spacing:-.01em}
+.muted{color:var(--muted)}
+.small{font-size:13px}
+.nav{display:flex;border-top:1px solid var(--line);background:var(--surface);padding-block:6px}
+.nav button{flex:1;min-height:48px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:12px;font-weight:500;color:var(--muted);border-radius:12px}
+.nav button[aria-current]{color:var(--fg);font-weight:700}
+.nav svg{width:22px;height:22px}
+svg.i{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.btn{min-height:46px;padding:0 18px;border-radius:23px;background:var(--action);color:var(--on-action);font-weight:600}
+.btn.quiet{background:transparent;color:var(--fg);box-shadow:inset 0 0 0 1.5px var(--line)}
+.btn[disabled]{opacity:.45;cursor:default}
+.btn.sm{min-height:44px;font-size:14px;padding:0 14px}
+.row{display:flex;gap:10px;align-items:center}
+.row>.grow{flex:1;min-width:0}
+/* card */
+.card{position:relative;border-radius:22px;overflow:hidden;background:var(--c);color:var(--card-ink);display:flex;flex-direction:column;justify-content:space-between;padding:20px;min-height:360px;isolation:isolate}
+.card .art{position:absolute;inset:0;z-index:-1;width:100%;height:100%}
+.card .meta{display:flex;justify-content:space-between;gap:8px;font-size:13px;font-weight:600}
+.proof{display:inline-flex;gap:5px;align-items:center}
+.proof svg{width:15px;height:15px}
+.card .stat{font:800 64px/.92 var(--display);letter-spacing:-.045em}
+.card .stat small{display:block;font-size:24px;line-height:1.1;letter-spacing:-.02em;font-weight:700}
+.card .title{font:700 21px/1.15 var(--display);letter-spacing:-.015em}
+.card .by{font-size:14px;font-weight:500}
+.card .foot{display:flex;flex-direction:column;gap:3px}
+.card .take{font-size:15px;font-weight:600;margin-top:8px;overflow-wrap:anywhere}
+.card.stub{background:var(--paper);padding-bottom:24px}
+.card.stub .art{display:none}
+.card.stub .meta{margin:-20px -20px 0;padding:18px 20px;background:var(--c)}
+.card.stub .foot{border-top:2px dashed rgba(20,23,28,.4);margin:0 -20px;padding:16px 20px 0}
+.card.type{background:var(--card-ink);color:var(--c)}
+.card.type .art{display:none}
+.card.type .stat{font-size:104px}
+.card.type .stat small{font-size:30px}
+/* deck */
+.deck{position:relative;height:400px;flex:none;touch-action:pan-y}
+.deck .card{position:absolute;inset:0 0 24px;user-select:none;-webkit-user-select:none;will-change:transform}
+.deck .top-card{cursor:grab}
+.deck .hint{position:absolute;top:56px;padding:6px 14px;border-radius:10px;background:var(--card-ink);color:#fff;font-weight:700;opacity:0}
+.hint.post{left:20px}.hint.del{right:20px}
+.choices{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.panel{background:var(--surface);border-radius:18px;padding:18px;display:flex;flex-direction:column;gap:12px}
+.list{display:flex;flex-direction:column}
+.list li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-block:12px;border-top:1px solid var(--line)}
+.list li:first-child{border-top:0}
+.list li>div{min-width:0}
+.dot{width:12px;height:12px;border-radius:50%;background:var(--c);flex:none}
+.av{width:34px;height:34px;border-radius:50%;background:var(--c);color:var(--card-ink);display:grid;place-items:center;font-weight:700;flex:none}
+.avs{display:flex}.avs .av+.av{margin-left:-9px}.avs .av{box-shadow:0 0 0 2px var(--screen)}
+.post{display:flex;flex-direction:column;gap:10px}
+.post .card{min-height:270px}
+.collide{width:100%;text-align:left;padding:0;min-height:0}
+.collide .card{min-height:340px;background:var(--card-ink);color:#fff}
+.sw{width:52px;height:44px;flex:none;position:relative}
+.sw::before{content:"";position:absolute;inset:6px 0;border-radius:16px;background:var(--line)}
+.sw::after{content:"";position:absolute;left:4px;top:10px;width:24px;height:24px;border-radius:50%;background:var(--surface);transition:transform .18s ease-out}
+.sw[aria-checked=true]::before{background:var(--focus)}
+.sw[aria-checked=true]::after{transform:translateX(20px)}
+/* sheet */
+.scrim{position:absolute;inset:0;background:var(--scrim);display:flex;align-items:flex-end;z-index:5;animation:fade .18s ease-out}
+.sheet{width:100%;max-height:94%;overflow-y:auto;background:var(--screen);border-radius:26px 26px 0 0;padding-block:20px 24px;display:flex;flex-direction:column;gap:16px;animation:rise .3s cubic-bezier(.2,.8,.2,1)}
+.sheet h2{font-size:24px;font-weight:700}
+.sheet .card{min-height:290px;flex:none}
+@keyframes fade{from{opacity:0}}
+@keyframes rise{from{transform:translateY(60px);opacity:0}}
+.seg{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.seg button{min-height:44px;border-radius:14px;box-shadow:inset 0 0 0 1.5px var(--line);font-weight:600}
+.seg button[aria-pressed=true]{background:var(--action);color:var(--on-action);box-shadow:none}
+label{font-weight:600;display:flex;flex-direction:column;gap:6px}
+.field{width:100%;min-height:46px;border:1.5px solid var(--line);border-radius:14px;background:var(--surface);padding:10px 14px;font-weight:400}
+.opts{display:flex;flex-direction:column;gap:8px}
+.opts button{min-height:52px;padding:8px 14px;border-radius:14px;background:var(--surface);text-align:left;display:flex;justify-content:space-between;align-items:center;gap:12px}
+.result{border-radius:16px;padding:14px 16px;background:var(--surface);border:2px solid var(--play)}
+.result.no{border-color:var(--danger)}
+.msg{display:flex;gap:10px;align-items:flex-start}
+.msg p{background:var(--surface);border-radius:4px 16px 16px 16px;padding:9px 13px;overflow-wrap:anywhere}
+.story{align-self:center;width:200px;aspect-ratio:9/16;border-radius:20px;background:var(--bg);display:flex;flex-direction:column;justify-content:center;gap:12px;padding:14px}
+.story .card{min-height:230px;padding:14px;border-radius:14px}
+.story .card .stat{font-size:42px}.story .card.type .stat{font-size:54px}.story .card .stat small{font-size:17px!important}
+.story .card .meta,.story .card .by{font-size:11px}.story .card .title{font-size:16px}.story .card .take{font-size:12px}
+.story .card.stub .meta{margin:-14px -14px 0;padding:12px 14px}.story .card.stub .foot{margin:0 -14px;padding:12px 14px 0}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
+.cal span{aspect-ratio:1;border-radius:9px;background:var(--line);display:grid;place-items:center;font-size:12px;font-variant-numeric:tabular-nums}
+.cal span.on{background:var(--c);color:var(--card-ink);font-weight:700}
+.toast{position:absolute;left:20px;right:20px;bottom:78px;z-index:8;background:var(--action);color:var(--on-action);border-radius:16px;padding:8px 8px 8px 16px;min-height:52px;display:flex;align-items:center;justify-content:space-between;gap:10px;animation:rise .25s ease-out}
+.toast button{min-height:44px;padding:0 12px;font-weight:700;text-decoration:underline}
+.toast.over{bottom:24px}
+@media (prefers-reduced-motion:reduce){.scrim,.sheet,.toast{animation:fade .15s}.sw::after{transition:none}button:active{transform:none}}
+</style>
+
+<div class="stage">
+  <aside class="guide" aria-label="Prototype guide">
+    <h1>Echo</h1>
+    <p class="muted">Clickable prototype. Friends and activity are made up, and nothing leaves this page.</p>
+    <ol>
+      <li>Drag a draft right to post it, left to delete it.</li>
+      <li>Post “Husn” to collide with two friends.</li>
+      <li>In Log, share the bank page and see it refused.</li>
+      <li>Turn on Ghost Mode, then try to share.</li>
+    </ol>
+    <div class="row">
+      <button class="btn quiet sm" data-act="time" data-v="before">Before 9 PM</button>
+      <button class="btn quiet sm" data-act="reset">Restart at 9 PM</button>
+    </div>
+  </aside>
+  <div class="phone">
+    <div id="app" style="display:contents"></div>
+    <div id="sheet"></div>
+    <div id="toast" role="status" aria-live="polite"></div>
+  </div>
+</div>
+
+<script>
+(()=>{
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const reduced=()=>matchMedia('(prefers-reduced-motion:reduce)').matches;
+const P={
+  tonight:'<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="9"/>',
+  friends:'<circle cx="9" cy="12" r="6"/><circle cx="15" cy="12" r="6"/>',
+  log:'<path d="M4 6h16M4 12h16M4 18h10"/>',
+  you:'<circle cx="12" cy="8" r="4"/><path d="M4 21c1-5 4-7 8-7s7 2 8 7"/>',
+  check:'<path d="M5 12l5 5 9-10"/>',hand:'<path d="M12 20V5M6 11l6-6 6 6"/>',
+  ghost:'<path d="M5 21V11a7 7 0 0114 0v10l-3.5-2.5L12 21l-3.5-2.5z"/><path d="M9.5 11h.01M14.5 11h.01"/>'};
+const icon=n=>`<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${P[n]}</svg>`;
+
+const DRAFTS=[
+ {id:'husn',m:'music',n:7,unit:'plays in a row',title:'Husn',by:'Anuv Jain',when:'1:58 to 2:24 AM',proof:'Verified',src:'Spotify history',why:'You usually play a song once or twice a day.'},
+ {id:'kota',m:'watch',n:5,unit:'episodes, one sitting',title:'Kota Factory, season 3',by:'Netflix',when:'11:10 AM to 2:51 PM',proof:'Verified',src:'Browser extension',why:'Your usual sitting is one episode.'},
+ {id:'phm',m:'read',n:4,unit:'nights straight',title:'Project Hail Mary',by:'Andy Weir',when:'Since Sunday',proof:'Logged',src:'4 shares by hand',why:'Your longest reading streak this year.'}];
+const FRIENDS=[
+ {who:'Dev',c:'play',card:{m:'play',n:11,unit:'runs in one night',title:'Hades II',by:'Supergiant Games',proof:'Verified',take:'Sleep is a side quest.'}},
+ {who:'Zoya',c:'watch',card:{m:'watch',n:3,unit:'rewatches this week',title:'Past Lives',by:'Celine Song',proof:'Logged',take:'Crying on schedule.'}}];
+const SHARES=[
+ {t:'Song from Spotify',s:'“Espresso”, Sabrina Carpenter',ok:1,m:'music'},
+ {t:'Video from YouTube',s:'“How pianos are tuned”',ok:1,m:'watch'},
+ {t:'Bank statement page',s:'Banking',ok:0},
+ {t:'Dating profile',s:'Dating',ok:0},
+ {t:'Sleep report',s:'Health',ok:0},
+ {t:'Podcast episode',s:'Personal podcasts',ok:0}];
+const init=()=>({tab:'tonight',time:'9pm',drafts:[...DRAFTS],posted:null,ghost:false,twin:false,sheet:null,theme:'rings',take:'',same:{},share:null,
+ log:[{t:'Husn, 7 plays',r:'Made a draft',m:'music'},{t:'Kota Factory, 5 episodes',r:'Made a draft',m:'watch'},{t:'Project Hail Mary, night 4',r:'Made a draft',m:'read'},{t:'Morning playlist, 14 songs',r:'Routine, ignored',m:'music'},{t:'One episode of The Office',r:'Routine, ignored',m:'watch'}],
+ src:{Spotify:true,'Browser extension':true,Steam:false},
+ msgs:[['Meera','music','Who hurt you, Kabir'],['Kabir','read','The bridge did. Minute two.']]});
+let S=init(),toastT,undo=null,lastFocus=null;
+
+function rings(n,m){let o='';for(let i=1;i<=n;i++)o+=`<circle cx="300" cy="150" r="${i*(n>8?21:28)}" fill="none" stroke="#14171c" stroke-opacity="${(.5-.3*i/n).toFixed(2)}" stroke-width="${n>8?7:10}"/>`;
+ return `<svg class="art" viewBox="0 0 350 380" preserveAspectRatio="xMaxYMid slice" aria-hidden="true">${o}</svg>`}
+function card(d,theme='rings',cls='',extra=''){return `<div class="card ${theme} ${cls}" style="--c:var(--${d.m})">${rings(d.n,d.m)}
+ <div class="meta"><span class="proof">${icon(d.proof==='Verified'?'check':'hand')}${d.proof}</span><span>${esc(d.when||'')}</span></div>
+ <div class="stat">${d.n}<small>${esc(d.unit)}</small></div>
+ <div class="foot"><div class="title">${esc(d.title)}</div><div class="by">${esc(d.by)}</div>${d.take?`<div class="take">“${esc(d.take)}”</div>`:''}</div>${extra}</div>`}
+const av=(w,c)=>`<span class="av" style="--c:var(--${c})" aria-hidden="true">${w[0]}</span>`;
+const sw=(act,on,label,v='')=>`<button class="sw" role="switch" id="sw-${act}${v.replace(/ /g,'')}" aria-checked="${on}" aria-label="${label}" data-act="${act}" data-v="${v}"></button>`;
+
+function tonight(){
+ if(S.ghost)return `<h2>Ghost Mode is on</h2><p class="muted">Echo is not collecting anything, and tonight's drafts are paused. Friends can't tell.</p><button class="btn" data-act="ghost">Turn off Ghost Mode</button>`;
+ if(S.time==='before')return `<h2>Drafts open at 9 PM</h2><p class="muted">It's 6:40 PM. Echo has noticed ${S.drafts.length} things worth a card so far. Only you will see them.</p><button class="btn" data-act="time" data-v="9pm">Skip to 9 PM</button>`;
+ if(S.posted){const d=S.posted;return `<h2>Posted for today</h2>${card(d,d.theme)}
+  <div class="choices"><button class="btn" data-act="open" data-v="share">Share card</button><button class="btn quiet" data-act="tab" data-v="friends">See friends</button></div>
+  ${S.drafts.length?`<p class="muted small">One card a day. Your other ${S.drafts.length===1?'draft':S.drafts.length+' drafts'} will be deleted at midnight.</p><button class="btn quiet sm" data-act="clear">Delete unposted drafts now</button>`:''}`}
+ if(!S.drafts.length)return `<h2>Nothing left tonight</h2><p class="muted">You deleted every draft. Nobody saw them. New ones open tomorrow at 9 PM.</p><button class="btn quiet" data-act="reset">Restart the demo</button>`;
+ const top=S.drafts[0];
+ return `<div><h2>Only you can see ${S.drafts.length===1?'this':'these'}</h2><p class="muted">Post one today, or none.</p></div>
+ <div class="deck">${S.drafts.slice(0,3).map((d,i)=>card(d,'rings',i?'':'top-card',i?'':'<span class="hint post">Post</span><span class="hint del">Delete</span>').replace('style="',`data-i="${i}" ${i?'aria-hidden="true" ':''}style="z-index:${3-i};transform:translateY(${i*12}px) scale(${1-i*.04});`)).join('')}</div>
+ <div class="choices"><button class="btn quiet" id="b-del" data-act="del">Delete</button><button class="btn" id="b-post" data-act="post">Post this one</button></div>
+ <p class="muted small">${esc(top.why)} Source: ${esc(top.src)}.</p>`}
+
+function collisionArt(three){const set=(x,y,c)=>[1,2,3,4,5,6,7].map(i=>`<circle cx="${x}" cy="${y}" r="${i*22}" fill="none" stroke="var(--${c})" stroke-width="5" stroke-opacity="${1-i*.1}"/>`).join('');
+ return `<svg class="art" viewBox="0 0 350 340" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${set(90,130,'music')}${set(260,130,'read')}${three?set(175,60,'watch'):''}</svg>`}
+function friends(){
+ const inC=S.posted&&S.posted.id==='husn',n=inC?3:2;
+ return `<h2>Friends</h2>
+ ${S.posted&&!inC?`<div class="post"><div class="row">${av('You','watch')}<b>You</b></div>${card(S.posted,S.posted.theme)}</div>`:''}
+ <div class="post"><div class="row"><span class="avs">${av('Meera','music')}${av('Kabir','read')}${inC?av('You','watch'):''}</span><span class="grow"><b>Meera${inC?', Kabir and you':' and Kabir'}</b> collided</span></div>
+ <button class="collide" data-act="open" data-v="thread" aria-label="Open the Husn thread"><div class="card">${collisionArt(inC)}<div class="meta"><span>Collision</span><span>Last 3 days</span></div><div class="foot"><div class="stat">${n}<small>friends, one song</small></div><div class="title">Husn</div><div class="by">Anuv Jain. ${inC?'19 plays':'12 plays'} between you${inC?'':'r friends'}.</div>${inC&&S.posted.take?`<div class="take">You: “${esc(S.posted.take)}”</div>`:''}</div></div></button>
+ <button class="btn quiet sm" data-act="open" data-v="thread">Open thread, ${S.msgs.length} messages</button></div>
+ ${FRIENDS.map(f=>`<div class="post"><div class="row">${av(f.who,f.c)}<b>${f.who}</b></div>${card(f.card)}<button class="btn quiet sm" id="same-${f.who}" aria-pressed="${!!S.same[f.who]}" data-act="same" data-v="${f.who}">${S.same[f.who]?'You said: same here':'Same here'}</button></div>`).join('')}
+ <p class="muted small">That's everyone. One card per friend per day.</p>`}
+function log(){return `<h2>Today's log</h2><p class="muted">Private. Routine things never become cards.</p>
+ <button class="btn" data-act="open" data-v="capture">Share something to Echo</button>
+ <div class="panel"><ul class="list">${S.log.map(l=>`<li><div class="row"><span class="dot" style="--c:var(--${l.m})"></span><span>${esc(l.t)}</span></div><span class="muted small">${esc(l.r)}</span></li>`).join('')}</ul></div>`}
+function you(){const on={3:'music',5:'read',8:'watch',9:'music',13:'play',16:'music',17:'watch',21:'read',24:'music',26:'play',27:'music'};
+ return `<h2>You</h2>
+ <div class="panel"><h3>November, 11 cards posted</h3><div class="cal">${Array.from({length:30},(_,i)=>`<span class="${on[i+1]?'on':''}" ${on[i+1]?`style="--c:var(--${on[i+1]})"`:''}>${i+1}</span>`).join('')}</div></div>
+ <div class="panel"><div class="row"><div class="grow"><h3>Ghost Mode</h3><p class="muted small">Stops collecting until you turn it off.</p></div>${sw('ghost',S.ghost,'Ghost Mode')}</div></div>
+ <div class="panel"><div class="row"><div class="grow"><h3>Taste Twin</h3><p class="muted small">One match a day. Off unless you opt in.</p></div>${sw('twin',S.twin,'Taste Twin')}</div>
+ ${S.twin?`<div class="row">${av('Ira','play')}<div class="grow"><b>Ira, from Pune</b><p class="muted small">You both replayed Husn after midnight and finished Project Hail Mary this month.</p></div></div>`:''}</div>
+ <div class="panel"><h3>Sources</h3><ul class="list">${Object.entries(S.src).map(([k,v])=>`<li><div>${k}</div>${sw('src',v,k,k)}</li>`).join('')}</ul></div>
+ <div class="panel"><h3>Never collected</h3><p class="muted">GPS location, health, banking, dating and personal podcasts. There is no setting to turn these on.</p></div>
+ <button class="btn quiet" data-act="reset">Restart the demo</button>`}
+
+function sheet(){const k=S.sheet;if(!k)return '';let b='',t='';
+ if(k==='compose'){t='Post this card';const d=S.drafts[0];b=`<div id="preview">${card({...d,take:S.take},S.theme)}</div>
+  <div class="seg" role="group" aria-label="Card theme">${[['rings','Rings'],['stub','Stub'],['type','Type']].map(([v,l])=>`<button id="th-${v}" aria-pressed="${S.theme===v}" data-act="theme" data-v="${v}">${l}</button>`).join('')}</div>
+  <label for="take">Your one-line take (optional)<input class="field" id="take" maxlength="70" value="${esc(S.take)}" placeholder="Roast yourself before they do" autocomplete="off"></label>
+  <p class="muted small">This is your one card for today. Friends will see it.</p>
+  <div class="choices"><button class="btn quiet" data-act="close">Back to drafts</button><button class="btn" data-act="publish">Post to friends</button></div>`}
+ if(k==='thread'){t='Husn';b=`<p class="muted">${S.posted&&S.posted.id==='husn'?'Meera, Kabir and you':'Meera and Kabir'}</p>${S.msgs.map(m=>`<div class="msg">${av(m[0],m[1])}<div><b class="small">${m[0]}</b><p>${esc(m[2])}</p></div></div>`).join('')}
+  <form class="row" id="say"><input class="field grow" id="msg" aria-label="Message" placeholder="Message the group" maxlength="200" autocomplete="off"><button class="btn">Send</button></form><button class="btn quiet" data-act="close">Close</button>`}
+ if(k==='capture'){t='Share to Echo';const r=S.share;b=`<p class="muted">Stands in for your phone's Share button. Pick something to share.</p>
+  ${r?`<div class="result ${r.ok?'':'no'}" role="status"><b>${r.ok?'Saved to your private log':r.ghost?'Not saved. Ghost Mode is on.':'Blocked. Nothing was stored.'}</b><p class="small muted">${r.ok?'Marked Logged, since a share can’t prove a play count.':r.ghost?'Turn it off in You to collect again.':esc(r.s)+' is always off limits.'}</p></div>`:''}
+  <div class="opts">${SHARES.map((x,i)=>`<button id="sh-${i}" data-act="capture" data-v="${i}"><b>${x.t}</b><span class="muted small">${x.s}</span></button>`).join('')}</div><button class="btn quiet" data-act="close">Close</button>`}
+ if(k==='share'){t='Share card';b=`<div class="story">${card(S.posted,S.posted.theme)}<b class="small">echo</b></div><div class="choices"><button class="btn" data-act="ext" data-v="WhatsApp">WhatsApp</button><button class="btn" data-act="ext" data-v="Instagram Stories">Instagram</button></div><button class="btn quiet" data-act="close">Close</button>`}
+ return `<div class="scrim" data-act="scrim"><section class="sheet gutter" role="dialog" aria-modal="true" aria-label="${t}" tabindex="-1"><h2>${t}</h2>${b}</section></div>`}
+
+function render(keepScroll){
+ const id=document.activeElement&&document.activeElement.id,old=$('.main'),y=keepScroll&&old?old.scrollTop:0;
+ $('#app').innerHTML=`<header class="top gutter"><span class="brand">echo</span><button class="btn quiet sm row" id="ghostbtn" aria-pressed="${S.ghost}" data-act="ghost" style="gap:6px"><span style="width:18px;height:18px;display:block">${icon('ghost')}</span>${S.ghost?'Ghost on':'Ghost'}</button></header>
+ <main class="main gutter">${({tonight,friends,log,you})[S.tab]()}</main>
+ <nav class="nav gutter" aria-label="Main">${[['tonight','Tonight'],['friends','Friends'],['log','Log'],['you','You']].map(([v,l])=>`<button id="n-${v}" data-act="tab" data-v="${v}" ${S.tab===v?'aria-current="page"':''}>${icon(v)}${l}</button>`).join('')}</nav>`;
+ $('.main').scrollTop=y;
+ if(id){const e=document.getElementById(id);if(e)e.focus({preventScroll:true})}
+ if(S.tab==='tonight')bindDeck()}
+function renderSheet(refresh){const el=$('#sheet'),sc=el.querySelector('.sheet'),y=refresh&&sc?sc.scrollTop:0,id=document.activeElement&&document.activeElement.id;
+ el.innerHTML=sheet();$('#app').querySelectorAll('header,main,nav').forEach(n=>n.inert=!!S.sheet);
+ const s=el.querySelector('.sheet');if(!s)return;
+ if(refresh){s.style.animation=s.parentNode.style.animation='none';s.scrollTop=y;const f=id&&document.getElementById(id);if(f)f.focus({preventScroll:true})}else s.focus({preventScroll:true})}
+function open(k){lastFocus=document.activeElement&&document.activeElement.id;S.sheet=k;if(k==='capture')S.share=null;renderSheet()}
+function close(){S.sheet=null;renderSheet();if(deck)deck.home();const f=lastFocus&&document.getElementById(lastFocus);if(f)f.focus()}
+function toast(t,u){clearTimeout(toastT);undo=u||null;$('#toast').innerHTML=`<div class="toast ${S.sheet?'over':''}"><span>${esc(t)}</span>${u?'<button data-act="undo">Undo</button>':''}</div>`;toastT=setTimeout(()=>{$('#toast').innerHTML='';undo=null},u?5000:3000)}
+
+/* Deck: 1:1 drag, velocity handoff, projected landing, interruptible spring */
+let deck=null;
+function bindDeck(){const el=$('.top-card');deck=null;if(!el)return;
+ let x=0,v=0,raf=0,drag=null,done=false;
+ const paint=()=>{el.style.transform=`translateX(${x}px) rotate(${x/24}deg)`;el.querySelector('.hint.post').style.opacity=Math.max(0,Math.min(1,x/90));el.querySelector('.hint.del').style.opacity=Math.max(0,Math.min(1,-x/90))};
+ const spring=(to,damp,cb)=>{cancelAnimationFrame(raf);if(reduced()){x=to;v=0;paint();cb&&cb();return}
+  const w=2*Math.PI/.36;let last=performance.now();
+  const step=now=>{let dt=Math.min(.032,(now-last)/1000);last=now;for(let i=0;i<4;i++){const h=dt/4;v+=(-w*w*(x-to)-2*damp*w*v)*h;x+=v*h}
+   paint();if(cb&&Math.abs(x)>=430){cb();return}
+   if(Math.abs(x-to)<.5&&Math.abs(v)<8){x=to;v=0;paint();cb&&cb();return}raf=requestAnimationFrame(step)};raf=requestAnimationFrame(step)};
+ const del=()=>{if(done)return;done=true;spring(-460,1,()=>remove())};
+ const post=()=>{if(done)return;done=true;spring(460,1,()=>{S.take='';S.theme='rings';open('compose')})};
+ deck={del,post,home(){done=false;v=0;spring(0,1)}};
+ el.addEventListener('pointerdown',e=>{if(done||e.button)return;cancelAnimationFrame(raf);drag={id:e.pointerId,ox:e.clientX-x,sx:e.clientX,live:Math.abs(x)>1,h:[[e.clientX,e.timeStamp]]};el.setPointerCapture(e.pointerId)});
+ el.addEventListener('pointermove',e=>{if(!drag||e.pointerId!==drag.id)return;drag.h.push([e.clientX,e.timeStamp]);if(drag.h.length>5)drag.h.shift();
+  if(!drag.live){if(Math.abs(e.clientX-drag.sx)<8)return;drag.live=true;drag.ox=e.clientX-x}x=e.clientX-drag.ox;paint()});
+ const up=e=>{if(!drag||e.pointerId!==drag.id)return;const h=drag.h,a=h[0],b=h[h.length-1],dt=b[1]-a[1];v=dt>0&&e.timeStamp-b[1]<90?(b[0]-a[0])/dt*1000:0;drag=null;
+  const end=x+v/1000*.99/(1-.99);if(e.type!=='pointercancel'&&end>130&&x>20)post();else if(e.type!=='pointercancel'&&end<-130&&x<-20)del();else spring(0,.8)};
+ el.addEventListener('pointerup',up);el.addEventListener('pointercancel',up)}
+function remove(){const d=S.drafts.shift();render(true);toast(`Deleted “${d.title}”`,()=>{S.drafts.unshift(d);render(true)})}
+
+const A={
+ tab(v){S.tab=v;render()},
+ time(v){clear();S=init();S.time=v;render();renderSheet()},
+ reset(){clear();S=init();render();renderSheet()},
+ ghost(){S.ghost=!S.ghost;render(true);toast(S.ghost?'Ghost Mode on. Nothing is collected.':'Ghost Mode off')},
+ twin(){S.twin=!S.twin;render(true)},
+ src(v){S.src[v]=!S.src[v];render(true)},
+ same(v){S.same[v]=!S.same[v];render(true)},
+ del(){deck&&deck.del()},post(){deck&&deck.post()},
+ clear(){S.drafts=[];render(true);toast('Unposted drafts deleted')},
+ open(v){open(v)},close(){close()},
+ theme(v){S.theme=v;renderSheet(true)},
+ publish(){const d=S.drafts.shift();S.posted={...d,take:S.take.trim(),theme:S.theme};S.sheet=null;clear();renderSheet();deck=null;
+  if(d.id==='husn'){S.tab='friends';render();toast('Posted. You collided with Meera and Kabir.')}else{render();toast('Posted to friends')}},
+ capture(v){const s=SHARES[v];S.share=S.ghost?{ghost:1}:s;if(!S.ghost&&s.ok){S.log.unshift({t:s.s,r:'Logged, 1 share',m:s.m});render(true)}renderSheet(true)},
+ ext(v){toast(`The real app opens ${v} here`)},
+ undo(){const u=undo;clear();u&&u()}};
+function clear(){clearTimeout(toastT);undo=null;$('#toast').innerHTML=''}
+document.addEventListener('click',e=>{const t=e.target.closest('[data-act]');if(!t)return;if(t.dataset.act==='scrim'){if(e.target===t)close();return}A[t.dataset.act](t.dataset.v)});
+document.addEventListener('input',e=>{if(e.target.id==='take'){S.take=e.target.value;$('#preview').innerHTML=card({...S.drafts[0],take:S.take},S.theme)}});
+document.addEventListener('submit',e=>{e.preventDefault();const i=$('#msg');if(i&&i.value.trim()){S.msgs.push(['You','watch',i.value.trim()]);render(true);renderSheet(true);const n=$('#msg');n.focus();n.scrollIntoView({block:'nearest'})}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&S.sheet){close();return}
+ if(S.sheet||e.target.matches('input,textarea'))return;
+ if(S.tab==='tonight'&&deck){if(e.key==='ArrowRight')deck.post();if(e.key==='ArrowLeft')deck.del()}});
+render();
+})();
+</script>
