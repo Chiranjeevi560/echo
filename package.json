@@ -1,5 +1,6 @@
 {
   "name": "echo",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -16,6 +17,7 @@
     "check": "npm run typecheck && npm run lint && npm run test",
     "build": "node apps/web/build.ts",
     "e2e": "npm run build && playwright test",
+    "dev": "npm run build && node db/dev.ts",
     "mutate": "node db/test/mutate.ts"
   },
   "devDependencies": {

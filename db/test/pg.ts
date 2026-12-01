@@ -15,6 +15,7 @@ export function startPg() {
   process.once('exit', stop); // also covers a suite that dies before afterAll
   const pool = (user: string, max = 20) => new pg.Pool({ host: dir, user, database: 'postgres', max });
   return {
+    dir,
     pool,
     async migrate() {
       const c = new pg.Client({ host: dir, user: 'owner', database: 'postgres' });

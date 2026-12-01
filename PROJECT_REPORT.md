@@ -1,88 +1,106 @@
 # Echo project report
 
-Date: 2026-12-02. Branch: `feat/echo-foundation-wave-1`. **Not production-ready.**
-The Wave 1 backend exists and is tested. Waves 2 to 5 are not started.
+Date: 2026-12-02. Branch: `feat/echo-foundation-wave-1`. **Not ready to launch.**
+The five Wave 1 items are built and pass locally, with the gaps listed below. Waves 2 to 5 are not started.
 
 ## What was verified
 
 | Check | Result |
 |---|---|
-| Unit, property, database and API tests (real Postgres 17) | 60 of 60, run three times |
-| Hand-written mutations | 30 of 30 caught (28 on the first run; two test gaps fixed) |
-| Typecheck, lint | Clean; the import-boundary rule was seen to fire |
-| `npm audit` | 0 known vulnerabilities |
-| Anomaly kernel | about 42 ns per event, one run on one laptop |
-| Stacking 500 cards | about 90 microseconds, same caveat |
+| Unit, property, database, API and extension-logic tests (real Postgres 17) | 109 of 109, ten runs in a row |
+| Browser tests in Chrome: passkeys, consent, drag, share target, threads, telemetry | 12 of 12 |
+| axe WCAG 2.2 AA, light and dark, 320 px wide | No violations on the screens tested |
+| Hand-written mutations | 74 of 74 |
+| Typecheck, lint, `npm audit`, SBOM | Clean |
+| App JavaScript, gzip | 8.3 KB (budget 25) |
+| Local page load | LCP about 44 ms, CLS 0, on one laptop with no network |
+| Server entry point | Started and answered |
 
-Not run: Playwright, axe-core, load tests, CI, secret scan, SBOM, Web Vitals.
+An earlier 74 of 74 was false: the runner picked up a browser test that always failed, so every mutation looked caught.
+The runner now refuses to start unless the unmodified code passes. Screenshots also exposed a card showing 3 for 7 shares, now fixed and tested.
+
+## Not verified
+
+- CI has never run; nothing is pushed. The workflow parses as YAML.
+- The extension has not been loaded in a browser. Installed Chrome no longer accepts command-line extensions. Its logic is tested; its selectors on Spotify and Netflix are guesses.
+- Firefox runs only in CI. Safari is untested: WebKit needs a TLS test host.
+- OAuth was tested against a local provider, not Google or Apple.
+- Passkeys were tested with Chrome's virtual authenticator, not a phone.
+- No load test, secret scan, screen-reader test or real Android share.
+
+## Wave 1 items
+
+| Item | State |
+|---|---|
+| OAuth PKCE, passkeys, step-up, `UNLOGGED` sliding-window limits | Built, tested |
+| Telemetry pipeline | Built, tested; saves, pauses, mutes and profile visits are accepted but no screen sends them yet |
+| Web app, share target, consent, inbox, feed, threads, preferences | Built, tested; PNG icons still needed for some installers |
+| Extension | Built, logic tested; server address is localhost until there is a domain |
+| CI | Written, not run |
 
 ## Charter invariants
 
 | # | Invariant | State |
 |---|---|---|
-| 1 | Blocked categories and draft privacy | Tested, within the guard's limits below |
+| 1 | Blocked categories and draft privacy | Tested, within the limits of keyword matching |
 | 2 | One card a day, clean collisions | Tested, including concurrency |
-| 3 | Commercial firewall | Lint rule only; there is no ad code to test against |
-| 4 | Point-in-time features | Not built |
-| 5 | Differential privacy and k-anonymity | Not built |
-| 6 | Ad budgets, sequential tests | Not built |
+| 3 | Commercial firewall | Lint rule only; no ad code exists |
+| 4, 5, 6 | Point-in-time features, privacy budgets, ad budgets | Not built |
 
-## Security review
+## Security and privacy review
 
-One reviewer (the author), so this is not the independent multi-agent audit the charter asks for.
+One reviewer, the author. This is not the independent multi-agent audit.
 
 | ID | Severity | Finding | State |
 |---|---|---|---|
-| E-1 | High | First submitter of a link chose the title shown on everyone's card | Fixed, tested |
-| E-2 | Medium | Deleting a draft freed its slot and let it return | Fixed, tested |
-| E-3 | Medium | Expired drafts were kept | Fixed, tested; purge runs on next use, with no scheduled job |
-| E-4 | Medium | Withdrawing consent kept `draft_seen` rows | Fixed, tested |
-| E-5 | High | No production sign-in. Development sign-in is off by default | Open |
-| E-6 | High | No rate limits | Open |
-| E-7 | Medium | Guard reads the URL and title only. It cannot know a video's real subject, and keywords are English | Open |
-| E-8 | Medium | Guard runs on the server, not the device, so blocked URLs reach the server before being dropped | Open |
-| E-9 | Low | Export leaves out circle membership and sessions | Open |
-| E-10 | Low | Audit chain shows tampering but cannot stop an owner rewriting all of it without an external anchor | Open |
-| E-11 | Low | Withdrawing and re-granting consent resets the three-draft cap | Accepted: erasure comes first |
+| E-1 to E-4 | High to medium | Title hijack, draft cap, expiry, retention after withdrawal | Fixed, tested |
+| E-5, E-6 | High | No sign-in; no rate limits | Fixed, tested |
+| E-7 | Medium | Sensitive and blocked checks use English keywords and URLs, so some sensitive items will be stored as ordinary and could reach ads | Open |
+| E-8 | Medium | In the web app, blocked links reach the server before being dropped. The extension checks on the device | Open |
+| E-9 | High | No block or report tool. App stores require both for social apps | Open |
+| E-10 | Low | Audit chain has no external anchor | Open |
+| E-11 | Low | Withdrawing and re-granting consent resets the draft cap | Accepted |
+| E-12 | Medium | Losing the only passkey means losing the account | Open |
+| E-13 | Low | Every request does a rate-limit write, static files included | Open |
+| E-14 | Medium | Event retention has a 13-month function but no scheduler | Open |
+| E-15 | Medium | Age is self-declared | Open; legal review |
 
 ## Readiness scores
 
 Judgement, not measurement. Unbuilt work scores 0.
 
-| Subsystem | Score | Why |
-|---|---|---|
-| Domain and DNS perimeter | 5 | Response headers only |
-| Legal and consent | 20 | Consent, GPC, export and erasure; no grievance flow or legal review |
-| Authentication | 10 | Hashed session tokens; no real sign-in |
-| Authorization and RLS | 75 | Tested negatives; not run on Supabase |
-| Ingestion and privacy guard | 40 | Allowlist; no extension or share sheet |
-| Anomaly engine | 50 | Tested; parameters not tuned on real data |
-| Draft inbox and publishing | 65 | Tested API; no interface connected |
-| Feed and collisions | 45 | No threads, ranking stages or Radar |
-| Taste graph and Twin | 0 | Not built |
-| Feature store and MLOps | 0 | Not built |
-| Experimentation | 0 | Not built |
-| Monetization | 0 | Not built |
-| Culture Radar and analytics | 0 | Not built |
-| Web client and accessibility | 10 | Prototype only, never seen rendered by the author |
-| CI, supply chain and rollout | 10 | Lockfile and local checks |
+| Subsystem | Score |
+|---|---|
+| Domain and DNS perimeter | 10 |
+| Legal and consent | 40 |
+| Authentication | 65 |
+| Authorization and RLS | 78 |
+| Ingestion and privacy guard | 50 |
+| Anomaly engine | 50 |
+| Draft inbox and publishing | 75 |
+| Feed and collisions | 60 |
+| Taste graph and Twin | 0 |
+| Feature store and MLOps | 0 |
+| Experimentation | 0 |
+| Monetization | 5 |
+| Culture Radar and analytics | 5 |
+| Web client and accessibility | 65 |
+| CI, supply chain and rollout | 30 |
 
-Mean: **22 of 100**.
+Mean: **36 of 100** (22 before this wave's work).
 
-## Cost and capacity, 1k to 10M MAU
+## Cost and capacity
 
-Not produced. Nothing is deployed and no traffic has been measured, so figures would be invented.
-The $0 constraint will end well before 1M MAU.
+Not produced: nothing is deployed and no traffic has been measured. Telemetry is likely to use up a free database first.
 
 ## Production checklist
 
-Not run: hosting, domain, real sign-in, rate limits, backups, monitoring, CI, client, accessibility and legal review are all missing.
+Missing: hosting, domain, OAuth provider, backups, monitoring, scheduler, block and report, account recovery, legal review.
 
 ## Decisions
 
-See `docs/adr/0001-charter-audit-and-corrections.md` and `docs/adr/0002-architecture-and-wave-1-scope.md`.
-The charter's own corrections (no policies on RLS, the collision bug, the sketch size and others) are listed there.
+`docs/adr/0001` (charter corrections), `0002` (architecture), `0003` (telemetry and commercial data).
 
-## Run the checks
+## Run it
 
-`npm run check`, then `node db/test/mutate.ts`. Both need Postgres 17; set `PG_BIN` if it is not the Homebrew one.
+`npm ci`, then `ECHO_DEV_AUTH=1 npm run dev` and open http://localhost:3000. Checks: `npm run check`, `npm run e2e`, `npm run mutate`. Postgres 17 is required; set `PG_BIN` if it is not the Homebrew one.
