@@ -88,6 +88,7 @@ CREATE POLICY circle_del ON app.inner_circle FOR DELETE TO echo_authenticated US
 REVOKE INSERT ON app.inner_circle FROM echo_authenticated;
 GRANT SELECT ON app.user_behavior_events, app.devices TO echo_authenticated;
 GRANT SELECT, INSERT, DELETE ON app.thread_messages TO echo_authenticated;
+GRANT DELETE ON app.captures TO echo_authenticated;
 
 CREATE FUNCTION app.create_user(p_handle text, p_country text, p_zone text, p_adult boolean) RETURNS bigint
 LANGUAGE sql SECURITY DEFINER SET search_path = '' AS
