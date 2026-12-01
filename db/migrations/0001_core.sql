@@ -44,7 +44,6 @@ CREATE TABLE app.cultural_entities (
   entity_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   domain text NOT NULL CHECK (domain IN ('MUSIC','VIDEO','FILM_TV','BOOKS','GAMES')),
   slug text NOT NULL UNIQUE CHECK (length(slug) <= 180),
-  title text NOT NULL CHECK (length(title) BETWEEN 1 AND 200),
   canonical_url text NOT NULL CHECK (canonical_url LIKE 'https://%')
 );
 CREATE TABLE app.captures (
@@ -52,6 +51,7 @@ CREATE TABLE app.captures (
   user_id bigint NOT NULL REFERENCES app.users ON DELETE CASCADE,
   entity_id bigint NOT NULL REFERENCES app.cultural_entities,
   proof text NOT NULL CHECK (proof IN ('LOGGED','VERIFIED')),
+  title text NOT NULL CHECK (length(title) BETWEEN 1 AND 200),
   intensity double precision NOT NULL CHECK (intensity > 0 AND intensity <= 1000),
   captured_at timestamptz NOT NULL DEFAULT now()
 );
@@ -72,9 +72,16 @@ CREATE TABLE app.draft_inbox (
   anomaly_type text NOT NULL CHECK (anomaly_type IN ('OBSESSION_STREAK','HABIT_BREAK')),
   anomaly_score double precision NOT NULL CHECK (anomaly_score >= 0),
   proof text NOT NULL CHECK (proof IN ('LOGGED','VERIFIED')),
+  title text NOT NULL CHECK (length(title) BETWEEN 1 AND 200),
   explanation jsonb NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE (user_id, draft_day, slot)
+);
+-- Outlives the draft, so deleting a draft neither frees a slot nor lets it come back.
+CREATE TABLE app.draft_seen (
+  user_id bigint NOT NULL REFERENCES app.users ON DELETE CASCADE,
+  draft_day date NOT NULL, entity_id bigint NOT NULL REFERENCES app.cultural_entities,
+  PRIMARY KEY (user_id, draft_day, entity_id)
 );
 -- Outlives the card, so deleting a card does not free the day.
 CREATE TABLE app.publish_days (
@@ -86,6 +93,7 @@ CREATE TABLE app.published_cards (
   user_id bigint NOT NULL, publish_day date NOT NULL,
   entity_id bigint NOT NULL REFERENCES app.cultural_entities,
   anomaly_type text NOT NULL, anomaly_score double precision NOT NULL, proof text NOT NULL,
+  title text NOT NULL CHECK (length(title) BETWEEN 1 AND 200),
   take text CHECK (length(take) <= 180),
   theme text NOT NULL CHECK (theme IN ('rings','stub','type')),
   explanation jsonb NOT NULL,
@@ -130,30 +138,32 @@ $$ INSERT INTO app.sessions VALUES (p_hash, p_user, now() + interval '7 days') $
 CREATE FUNCTION app.session_user_id(p_hash bytea) RETURNS bigint LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS
 $$ SELECT user_id FROM app.sessions WHERE token_hash = p_hash AND expires_at > now() $$;
 
-CREATE FUNCTION app.upsert_entity(p_domain text, p_slug text, p_title text, p_url text) RETURNS bigint
+CREATE FUNCTION app.upsert_entity(p_domain text, p_slug text, p_url text) RETURNS bigint
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE e bigint;
 BEGIN
   IF app.uid() IS NULL THEN RAISE EXCEPTION 'not signed in' USING ERRCODE = '28000'; END IF;
-  INSERT INTO app.cultural_entities (domain, slug, title, canonical_url) VALUES (p_domain, p_slug, p_title, p_url)
+  INSERT INTO app.cultural_entities (domain, slug, canonical_url) VALUES (p_domain, p_slug, p_url)
     ON CONFLICT (slug) DO NOTHING RETURNING entity_id INTO e;
   IF e IS NULL THEN SELECT entity_id INTO e FROM app.cultural_entities WHERE slug = p_slug; END IF;
   RETURN e;
 END $$;
 
-CREATE FUNCTION app.create_draft(p_entity bigint, p_type text, p_score double precision, p_proof text, p_explanation jsonb)
+CREATE FUNCTION app.create_draft(p_entity bigint, p_type text, p_score double precision, p_proof text, p_title text, p_explanation jsonb)
 RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE me app.users; d date; s int; r bigint;
 BEGIN
   SELECT * INTO me FROM app.users WHERE user_id = app.uid() FOR UPDATE;
   IF NOT FOUND OR me.ghost_mode OR NOT me.taste_consent THEN RETURN NULL; END IF;
   d := (now() AT TIME ZONE me.zone)::date;
-  SELECT count(*) + 1 INTO s FROM app.draft_inbox WHERE user_id = me.user_id AND draft_day = d;
-  IF s > 3 OR EXISTS (SELECT 1 FROM app.draft_inbox WHERE user_id = me.user_id AND draft_day = d AND entity_id = p_entity) THEN RETURN NULL; END IF;
-  SELECT min(g) INTO s FROM generate_series(1, 3) g
-   WHERE NOT EXISTS (SELECT 1 FROM app.draft_inbox x WHERE x.user_id = me.user_id AND x.draft_day = d AND x.slot = g);
-  INSERT INTO app.draft_inbox (user_id, entity_id, draft_day, slot, anomaly_type, anomaly_score, proof, explanation)
-    VALUES (me.user_id, p_entity, d, s, p_type, p_score, p_proof, p_explanation) RETURNING draft_id INTO r;
+  DELETE FROM app.draft_inbox WHERE user_id = me.user_id AND draft_day < d;
+  DELETE FROM app.draft_seen WHERE user_id = me.user_id AND draft_day < d;
+  SELECT count(*) + 1 INTO s FROM app.draft_seen WHERE user_id = me.user_id AND draft_day = d;
+  IF s > 3 THEN RETURN NULL; END IF;
+  INSERT INTO app.draft_seen VALUES (me.user_id, d, p_entity) ON CONFLICT DO NOTHING;
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  INSERT INTO app.draft_inbox (user_id, entity_id, draft_day, slot, anomaly_type, anomaly_score, proof, title, explanation)
+    VALUES (me.user_id, p_entity, d, s, p_type, p_score, p_proof, p_title, p_explanation) RETURNING draft_id INTO r;
   RETURN r;
 END $$;
 
@@ -168,11 +178,15 @@ BEGIN
   DELETE FROM app.draft_inbox WHERE draft_id = p_draft AND user_id = me.user_id AND draft_day = today RETURNING * INTO d;
   IF d.draft_id IS NULL THEN RAISE EXCEPTION 'no such draft' USING ERRCODE = 'EC001'; END IF;
   INSERT INTO app.publish_days VALUES (me.user_id, today);
-  INSERT INTO app.published_cards (user_id, publish_day, entity_id, anomaly_type, anomaly_score, proof, take, theme, explanation)
-    VALUES (me.user_id, today, d.entity_id, d.anomaly_type, d.anomaly_score, d.proof, p_take, p_theme, d.explanation)
+  INSERT INTO app.published_cards (user_id, publish_day, entity_id, anomaly_type, anomaly_score, proof, take, theme, title, explanation)
+    VALUES (me.user_id, today, d.entity_id, d.anomaly_type, d.anomaly_score, d.proof, p_take, p_theme, d.title, d.explanation)
     RETURNING card_id INTO r;
   RETURN r;
 END $$;
+
+CREATE FUNCTION app.purge_expired_drafts() RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path = '' AS $$
+  DELETE FROM app.draft_inbox x USING app.users u WHERE u.user_id = app.uid() AND x.user_id = u.user_id
+    AND x.draft_day < (now() AT TIME ZONE u.zone)::date $$;
 
 CREATE FUNCTION app.set_privacy(p_ghost boolean, p_taste boolean, p_ads boolean) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
@@ -183,6 +197,7 @@ BEGIN
     DELETE FROM app.user_anomaly_baselines WHERE user_id = app.uid();
     DELETE FROM app.draft_inbox WHERE user_id = app.uid();
     DELETE FROM app.captures WHERE user_id = app.uid();
+    DELETE FROM app.draft_seen WHERE user_id = app.uid();
   END IF;
   PERFORM app.audit_append('CONSENT', 'SET', jsonb_build_object('ghost', p_ghost, 'taste', p_taste, 'ads', p_ads));
 END $$;
@@ -225,5 +240,5 @@ GRANT DELETE ON app.draft_inbox, app.published_cards TO echo_authenticated;
 
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA app FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION app.uid() TO echo_authenticated, echo_api;
-GRANT EXECUTE ON FUNCTION app.upsert_entity, app.create_draft, app.publish_draft, app.set_privacy, app.delete_me TO echo_authenticated;
+GRANT EXECUTE ON FUNCTION app.upsert_entity, app.create_draft, app.publish_draft, app.purge_expired_drafts, app.set_privacy, app.delete_me TO echo_authenticated;
 GRANT EXECUTE ON FUNCTION app.create_user, app.create_session, app.session_user_id TO echo_api;

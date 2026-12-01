@@ -11,6 +11,8 @@ export function startPg() {
   const data = join(dir, 'd');
   execFileSync(join(BIN, 'initdb'), ['-D', data, '-U', 'owner', '-A', 'trust', '--no-sync'], { stdio: 'ignore', env: { ...process.env, LC_ALL: 'C' } });
   execFileSync(join(BIN, 'pg_ctl'), ['-D', data, '-w', '-l', join(dir, 'log'), '-o', `-k ${dir} -c listen_addresses='' -c fsync=off`, 'start'], { stdio: 'ignore', env: { ...process.env, LC_ALL: 'C' } });
+  let stopped = false;
+  process.once('exit', stop); // also covers a suite that dies before afterAll
   const pool = (user: string, max = 20) => new pg.Pool({ host: dir, user, database: 'postgres', max });
   return {
     pool,
@@ -20,9 +22,12 @@ export function startPg() {
       await c.query(readFileSync(new URL('../migrations/0001_core.sql', import.meta.url), 'utf8'));
       await c.end();
     },
-    stop() {
-      execFileSync(join(BIN, 'pg_ctl'), ['-D', data, '-m', 'immediate', 'stop'], { stdio: 'ignore', env: { ...process.env, LC_ALL: 'C' } });
-      rmSync(dir, { recursive: true, force: true });
-    },
+    stop,
   };
+  function stop() {
+    if (stopped) return;
+    stopped = true;
+    execFileSync(join(BIN, 'pg_ctl'), ['-D', data, '-m', 'immediate', 'stop'], { stdio: 'ignore', env: { ...process.env, LC_ALL: 'C' } });
+    rmSync(dir, { recursive: true, force: true });
+  }
 }

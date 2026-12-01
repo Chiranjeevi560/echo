@@ -85,6 +85,13 @@ describe('privacy', () => {
     expect((await call('POST', `/v1/drafts/${d}/publish`, b.token, { theme: 'rings' })).status).toBe(404);
     expect((await drafts(a.token)).drafts).toHaveLength(1);
   });
+  it('nobody else chooses the title on my card', async () => {
+    const x = await user(), a = await user();
+    await cap(x.token, 'shared1', 'Rude title');
+    for (let i = 0; i < 6; i++) await cap(a.token, `wt${i}`, `W ${i}`);
+    for (let i = 0; i < 7; i++) await cap(a.token, 'shared1', 'Real title');
+    expect((await drafts(a.token)).drafts[0]!.title).toBe('Real title');
+  });
   it('export holds only my rows; deletion ends the session', async () => {
     const a = await user(), b = await user(); await obsess(a.token); await cap(b.token, 'bsecret', 'B only');
     const e = (await call('GET', '/v1/export', a.token)).body;

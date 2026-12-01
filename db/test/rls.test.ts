@@ -10,8 +10,8 @@ afterAll(async () => { await owner?.end(); await api?.end(); db?.stop(); });
 const mk = async () => Number((await api.query("SELECT app.create_user($1,'IN','Asia/Kolkata') id", [`u_${++n}`])).rows[0].id);
 const consent = (u: number) => asUser(api, u, (c) => c.query('SELECT app.set_privacy(false,true,false)'));
 const draft = (u: number, slug = 'x/1') => asUser(api, u, async (c) => {
-  const e = (await c.query("SELECT app.upsert_entity('MUSIC',$1,'Husn','https://x') id", [slug])).rows[0].id;
-  const r = (await c.query("SELECT app.create_draft($1,'OBSESSION_STREAK',3,'LOGGED','{}') id", [e])).rows[0].id;
+  const e = (await c.query("SELECT app.upsert_entity('MUSIC',$1,'https://x') id", [slug])).rows[0].id;
+  const r = (await c.query("SELECT app.create_draft($1,'OBSESSION_STREAK',3,'LOGGED','Husn','{}') id", [e])).rows[0].id;
   return r === null ? null : Number(r);
 });
 const publish = (u: number, d: number) => asUser(api, u, (c) => c.query("SELECT app.publish_draft($1,'hi','rings') id", [d]));
@@ -47,6 +47,7 @@ describe('drafts are private', () => {
     await asUser(api, b, async (c) => {
       expect((await c.query('SELECT * FROM app.draft_inbox')).rows).toEqual([]);
       expect((await c.query('DELETE FROM app.draft_inbox WHERE draft_id=$1', [d])).rowCount).toBe(0);
+      expect((await c.query('DELETE FROM app.draft_inbox')).rowCount).toBe(0);
     });
     await expect(publish(b, d)).rejects.toMatchObject({ code: 'EC001' });
     await asUser(api, a, async (c) => expect((await c.query('SELECT * FROM app.draft_inbox')).rows).toHaveLength(1));
@@ -58,6 +59,19 @@ describe('drafts are private', () => {
   it('entity titles do not leak through other people’s private captures', async () => {
     await draft(a, 'secret/1');
     await asUser(api, b, async (c) => expect((await c.query("SELECT * FROM app.cultural_entities WHERE slug='secret/1'")).rows).toEqual([]));
+  });
+  it('deleting a draft neither frees a slot nor lets it come back', async () => {
+    const d = (await draft(a, 'd/1'))!; await draft(a, 'd/2'); 
+    await asUser(api, a, (c) => c.query('DELETE FROM app.draft_inbox WHERE draft_id=$1', [d]));
+    expect(await draft(a, 'd/1')).toBeNull();
+    expect(await draft(a, 'd/3')).not.toBeNull();
+    expect(await draft(a, 'd/4')).toBeNull();
+  });
+  it('expired drafts are deleted, for this user only', async () => {
+    await draft(a, 'x/9'); await draft(b, 'x/9');
+    await owner.query('UPDATE app.draft_inbox SET draft_day = draft_day - 1 WHERE user_id = ANY($1)', [[a, b]]);
+    await asUser(api, a, (c) => c.query('SELECT app.purge_expired_drafts()'));
+    expect((await owner.query('SELECT user_id FROM app.draft_inbox WHERE user_id = ANY($1)', [[a, b]])).rows.map((r) => Number(r.user_id))).toEqual([b]);
   });
   it('caps drafts at three a day under concurrency', async () => {
     const r = await Promise.all(Array.from({ length: 10 }, (_, i) => draft(a, `c/${i}`)));
@@ -94,12 +108,13 @@ describe('consent, ghost mode and erasure', () => {
     await asUser(api, a, (c) => c.query('SELECT app.set_privacy(true,null,null)'));
     expect(await draft(a)).toBeNull();
     const ent = (await owner.query('SELECT entity_id FROM app.cultural_entities LIMIT 1')).rows[0].entity_id;
-    await expect(asUser(api, a, (c) => c.query("INSERT INTO app.captures(user_id,entity_id,proof,intensity) VALUES ($1,$2,'LOGGED',1)", [a, ent]))).rejects.toThrow(/row-level security/);
+    await expect(asUser(api, a, (c) => c.query("INSERT INTO app.captures(user_id,entity_id,proof,title,intensity) VALUES ($1,$2,'LOGGED','t',1)", [a, ent]))).rejects.toThrow(/row-level security/);
   });
   it('withdrawing consent deletes what it covered', async () => {
     await draft(a);
     await asUser(api, a, (c) => c.query('SELECT app.set_privacy(null,false,null)'));
-    expect((await owner.query('SELECT 1 FROM app.draft_inbox WHERE user_id=$1', [a])).rowCount).toBe(0);
+    for (const t of ['draft_inbox', 'draft_seen', 'captures'])
+      expect((await owner.query(`SELECT 1 FROM app.${t} WHERE user_id=$1`, [a])).rowCount).toBe(0);
   });
   it('erasure removes every row for the user', async () => {
     await publish(a, (await draft(a, 'e/1'))!); await draft(a, 'e/2');
@@ -111,7 +126,8 @@ describe('consent, ghost mode and erasure', () => {
 });
 describe('audit chain', () => {
   it('survives concurrent writers and detects tampering', async () => {
-    await Promise.all(Array.from({ length: 25 }, () => consent(a)));
+    const us = await Promise.all(Array.from({ length: 15 }, mk));
+    await Promise.all([...us, ...us].map(consent));
     const ok = async () => (await owner.query("SELECT app.audit_verify('CONSENT') v")).rows[0].v;
     expect(await ok()).toBe(true);
     for (const q of ["UPDATE app.audit_chain SET payload='{}' WHERE stream='CONSENT' AND seq=5", "UPDATE app.audit_chain SET created_at=now() WHERE stream='CONSENT' AND seq=5", "DELETE FROM app.audit_chain WHERE stream='CONSENT' AND seq=5"]) {

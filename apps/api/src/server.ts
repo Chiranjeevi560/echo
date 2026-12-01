@@ -81,18 +81,18 @@ export function buildServer({ pool, now = () => new Date(), devAuth = false }: O
       const user = await self(c);
       if (user.ghost_mode) throw new HttpError(409, 'GHOST_MODE');
       if (!user.taste_consent) throw new HttpError(403, 'CONSENT_NEEDED');
-      const entity = (await c.query('SELECT app.upsert_entity($1,$2,$3,$4) id', [g.domain, g.slug, g.title, g.canonicalUrl])).rows[0].id;
+      const entity = (await c.query('SELECT app.upsert_entity($1,$2,$3) id', [g.domain, g.slug, g.canonicalUrl])).rows[0].id;
       await c.query('INSERT INTO app.user_anomaly_baselines VALUES ($1,$2,0,0,0,0,0) ON CONFLICT DO NOTHING', [u, g.domain]);
       const row = (await c.query('SELECT * FROM app.user_anomaly_baselines WHERE domain=$1 FOR UPDATE', [g.domain])).rows[0];
-      await c.query("INSERT INTO app.captures (user_id, entity_id, proof, intensity) VALUES ($1,$2,'LOGGED',1)", [u, entity]);
+      await c.query("INSERT INTO app.captures (user_id, entity_id, proof, title, intensity) VALUES ($1,$2,'LOGGED',$3,1)", [u, entity, g.title]);
       const n = Number((await c.query(
         'SELECT count(*) n FROM app.captures WHERE entity_id=$1 AND (captured_at AT TIME ZONE $2)::date = (now() AT TIME ZONE $2)::date', [entity, user.zone])).rows[0].n);
       const base = row ? { ewmaMean: row.ewma_mean, ewmaVariance: row.ewma_variance, cusumPos: row.cusum_pos, cusumNeg: row.cusum_neg, sampleCount: row.sample_count } : EMPTY_BASELINE;
       const r = evaluateBehavioralAnomaly(base, n), s = r.nextState;
       await c.query('UPDATE app.user_anomaly_baselines SET ewma_mean=$2, ewma_variance=$3, cusum_pos=$4, cusum_neg=$5, sample_count=$6 WHERE domain=$1',
         [g.domain, s.ewmaMean, s.ewmaVariance, s.cusumPos, s.cusumNeg, s.sampleCount]);
-      if (r.anomalyType !== 'NONE') await c.query("SELECT app.create_draft($1,$2,$3,'LOGGED',$4)",
-        [entity, r.anomalyType, r.anomalyScore, { sharesToday: n, usual: base.ewmaMean, z: r.zScore, proof: 'Shared by hand; plays are not verified.' }]);
+      if (r.anomalyType !== 'NONE') await c.query("SELECT app.create_draft($1,$2,$3,'LOGGED',$4,$5)",
+        [entity, r.anomalyType, r.anomalyScore, g.title, { sharesToday: n, usual: base.ewmaMean, z: r.zScore, proof: 'Shared by hand; plays are not verified.' }]);
       return { saved: true };
     });
   });
@@ -100,8 +100,9 @@ export function buildServer({ pool, now = () => new Date(), devAuth = false }: O
   const gate = (zone: string) => { if (localHour(zone, now()) < 21) throw new HttpError(409, 'OPENS_AT_9PM'); };
   app.get('/v1/drafts', async (req) => asUser(pool, await me(req), async (c) => {
     const u = await self(c);
+    await c.query('SELECT app.purge_expired_drafts()');
     if (u.ghost_mode || localHour(u.zone, now()) < 21) return { open: false, drafts: [] };
-    const r = await c.query(`SELECT d.draft_id, d.anomaly_type, d.proof, d.explanation, e.title, e.domain, e.canonical_url
+    const r = await c.query(`SELECT d.draft_id, d.anomaly_type, d.proof, d.explanation, d.title, e.domain, e.canonical_url
       FROM app.draft_inbox d JOIN app.cultural_entities e USING (entity_id) WHERE d.draft_day = (now() AT TIME ZONE $1)::date ORDER BY slot`, [u.zone]);
     return { open: true, drafts: r.rows };
   }));
@@ -117,13 +118,13 @@ export function buildServer({ pool, now = () => new Date(), devAuth = false }: O
     return { cardId: Number(r.rows[0].id) };
   }));
   app.get('/v1/feed', async (req) => asUser(pool, await me(req), async (c) => {
-    const r = await c.query(`SELECT p.*, p.publish_day::text AS day, e.title, e.canonical_url FROM app.published_cards p JOIN app.cultural_entities e USING (entity_id)
+    const r = await c.query(`SELECT p.*, p.publish_day::text AS day, e.canonical_url FROM app.published_cards p JOIN app.cultural_entities e USING (entity_id)
       WHERE p.created_at > now() - interval '72 hours'`);
     const cards = new Map(r.rows.map((x) => [Number(x.card_id), x]));
     const input: FriendCard[] = r.rows.map((x) => ({ cardId: Number(x.card_id), userId: Number(x.user_id), entityId: Number(x.entity_id), localDay: x.day, anomalyScore: x.anomaly_score, createdAtMs: x.created_at.getTime() }));
     return { items: buildStackedFeed(input, Math.max(now().getTime(), ...input.map((x) => x.createdAtMs))).map((i) => ({
       kind: i.kind, title: cards.get(i.cardIds[0]!)!.title, url: cards.get(i.cardIds[0]!)!.canonical_url,
-      cards: i.cardIds.map((k) => { const x = cards.get(k)!; return { cardId: k, userId: Number(x.user_id), take: x.take, theme: x.theme, proof: x.proof, explanation: x.explanation }; }),
+      cards: i.cardIds.map((k) => { const x = cards.get(k)!; return { cardId: k, userId: Number(x.user_id), title: x.title, take: x.take, theme: x.theme, proof: x.proof, explanation: x.explanation }; }),
     })) };
   }));
   app.put<{ Params: { id: number } }>('/v1/circle/:id', { schema: { params: id } }, async (req, rep) => {
