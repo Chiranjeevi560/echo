@@ -5,6 +5,14 @@ import { join } from 'node:path';
 import pg from 'pg';
 
 const BIN = process.env.PG_BIN ?? '/opt/homebrew/opt/postgresql@17/bin';
+/** Resolves once some backend is waiting on a lock, so a race can be forced instead of hoped for. */
+export async function untilBlocked(owner: pg.Pool): Promise<void> {
+  for (let i = 0; i < 500; i++) {
+    if ((await owner.query("SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND datname = current_database()")).rowCount) return;
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  throw new Error('nothing blocked');
+}
 /** A throwaway server on a private socket: no TCP port, no shared data. */
 export function startPg() {
   const dir = mkdtempSync(join(tmpdir(), 'echopg-'));

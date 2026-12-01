@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type pg from 'pg';
 import { randomUUID } from 'node:crypto';
-import { startPg } from './pg.ts';
+import { startPg, untilBlocked } from './pg.ts';
 import { asUser } from '../../apps/api/src/rlsContext.ts';
 
 let db: ReturnType<typeof startPg>, owner: pg.Pool, api: pg.Pool;
@@ -210,6 +210,30 @@ describe('threads', () => {
     const us = await Promise.all(Array.from({ length: 30 }, mk));
     const r = await Promise.allSettled(us.map((u) => add(a, u)));
     expect(r.filter((x) => x.status === 'fulfilled')).toHaveLength(25);
+  });
+});
+describe('forced races', () => {
+  // Runs `first`, holds its transaction open until `second` is waiting on it, then lets both finish.
+  const race = async (u1: number, first: (c: pg.PoolClient) => Promise<unknown>, second: () => Promise<unknown>) => {
+    let other: Promise<PromiseSettledResult<unknown>[]> | undefined;
+    await asUser(api, u1, async (c) => {
+      await first(c);
+      other = Promise.allSettled([second()]);
+      await Promise.race([untilBlocked(owner), other]);
+    });
+    return (await other!)[0]!;
+  };
+  it('the 26th person is refused while the 25th is still being added', async () => {
+    const us = await Promise.all(Array.from({ length: 26 }, mk));
+    for (const u of us.slice(0, 24)) await add(a, u);
+    const h = await handle(us[24]!);
+    const r = await race(a, (c) => c.query('SELECT app.add_to_circle($1)', [h]), () => add(a, us[25]!));
+    expect(r).toMatchObject({ status: 'rejected', reason: { code: 'EC005' } });
+  });
+  it('two people can write to one audit stream at once', async () => {
+    const r = await race(a, (c) => c.query('SELECT app.set_privacy($1,false)', [{ ads: true }]), () => priv(b, { ads: true }));
+    expect(r.status).toBe('fulfilled');
+    expect((await owner.query("SELECT app.audit_verify('CONSENT') v")).rows[0].v).toBe(true);
   });
 });
 describe('rate limits and flows', () => {

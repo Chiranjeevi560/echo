@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import type pg from 'pg';
-import { startPg } from '../../../db/test/pg.ts';
+import { startPg, untilBlocked } from '../../../db/test/pg.ts';
 import { buildServer } from '../src/server.ts';
 
 const ORIGIN = 'https://echo.test';
@@ -101,6 +101,19 @@ describe('daily loop', () => {
     expect((await drafts(b)).drafts[0]).toMatchObject({ proof: 'VERIFIED', explanation: { count: 5, unit: 'plays' } });
     await cap(b, 'x', 'x');
     expect((await drafts(b)).drafts[0]).toMatchObject({ proof: 'LOGGED', explanation: { count: 6, unit: 'shares' } });
+  });
+  it('a capture waits for a baseline change in progress instead of overwriting it', async () => {
+    const a = await user(); await cap(a);
+    const c = await owner.connect();
+    await c.query('BEGIN');
+    // Lock first and change later: an uncommitted change would already stop the capture at its INSERT.
+    await c.query('SELECT 1 FROM app.user_anomaly_baselines WHERE user_id=$1 FOR UPDATE', [a.id]);
+    const late = cap(a, 'later');
+    await untilBlocked(owner);
+    await c.query('UPDATE app.user_anomaly_baselines SET sample_count = 100 WHERE user_id=$1', [a.id]);
+    await c.query('COMMIT'); c.release();
+    expect((await late).status).toBe(200);
+    expect((await owner.query('SELECT sample_count s FROM app.user_anomaly_baselines WHERE user_id=$1', [a.id])).rows[0].s).toBe(101);
   });
   it('nobody else chooses the title on my card', async () => {
     const x = await user(), a = await user();
