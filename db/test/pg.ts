@@ -1,0 +1,28 @@
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import pg from 'pg';
+
+const BIN = process.env.PG_BIN ?? '/opt/homebrew/opt/postgresql@17/bin';
+/** A throwaway server on a private socket: no TCP port, no shared data. */
+export function startPg() {
+  const dir = mkdtempSync(join(tmpdir(), 'echopg-'));
+  const data = join(dir, 'd');
+  execFileSync(join(BIN, 'initdb'), ['-D', data, '-U', 'owner', '-A', 'trust', '--no-sync'], { stdio: 'ignore', env: { ...process.env, LC_ALL: 'C' } });
+  execFileSync(join(BIN, 'pg_ctl'), ['-D', data, '-w', '-l', join(dir, 'log'), '-o', `-k ${dir} -c listen_addresses='' -c fsync=off`, 'start'], { stdio: 'ignore', env: { ...process.env, LC_ALL: 'C' } });
+  const pool = (user: string, max = 20) => new pg.Pool({ host: dir, user, database: 'postgres', max });
+  return {
+    pool,
+    async migrate() {
+      const c = new pg.Client({ host: dir, user: 'owner', database: 'postgres' });
+      await c.connect();
+      await c.query(readFileSync(new URL('../migrations/0001_core.sql', import.meta.url), 'utf8'));
+      await c.end();
+    },
+    stop() {
+      execFileSync(join(BIN, 'pg_ctl'), ['-D', data, '-m', 'immediate', 'stop'], { stdio: 'ignore', env: { ...process.env, LC_ALL: 'C' } });
+      rmSync(dir, { recursive: true, force: true });
+    },
+  };
+}
