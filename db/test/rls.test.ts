@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type pg from 'pg';
+import { randomUUID } from 'node:crypto';
 import { startPg } from './pg.ts';
 import { asUser } from '../../apps/api/src/rlsContext.ts';
 
@@ -7,14 +8,21 @@ let db: ReturnType<typeof startPg>, owner: pg.Pool, api: pg.Pool;
 let a: number, b: number, n = 0;
 beforeAll(async () => { db = startPg(); await db.migrate(); owner = db.pool('owner'); api = db.pool('echo_api'); }, 60_000);
 afterAll(async () => { await owner?.end(); await api?.end(); db?.stop(); });
-const mk = async () => Number((await api.query("SELECT app.create_user($1,'IN','Asia/Kolkata') id", [`u_${++n}`])).rows[0].id);
-const consent = (u: number) => asUser(api, u, (c) => c.query('SELECT app.set_privacy(false,true,false)'));
+const mk = async () => Number((await api.query("SELECT app.create_user($1,'IN','Asia/Kolkata',true) id", [`u_${++n}`])).rows[0].id);
+const consent = (u: number) => asUser(api, u, (c) => c.query('SELECT app.set_privacy($1,false)', [{ ghost: false, taste: true }]));
 const draft = (u: number, slug = 'x/1') => asUser(api, u, async (c) => {
   const e = (await c.query("SELECT app.upsert_entity('MUSIC',$1,'https://x') id", [slug])).rows[0].id;
   const r = (await c.query("SELECT app.create_draft($1,'OBSESSION_STREAK',3,'LOGGED','Husn','{}') id", [e])).rows[0].id;
   return r === null ? null : Number(r);
 });
 const publish = (u: number, d: number) => asUser(api, u, (c) => c.query("SELECT app.publish_draft($1,'hi','rings') id", [d]));
+const handle = async (u: number) => (await owner.query('SELECT handle FROM app.users WHERE user_id=$1', [u])).rows[0].handle as string;
+const add = async (u: number, who: number) => { const h = await handle(who); return asUser(api, u, (c) => c.query('SELECT app.add_to_circle($1)', [h])); };
+const priv = (u: number, p: object, gpc = false) => asUser(api, u, (c) => c.query('SELECT app.set_privacy($1,$2)', [p, gpc]));
+const row = async (u: number) => (await owner.query('SELECT * FROM app.users WHERE user_id=$1', [u])).rows[0];
+const ev = (u: number, over: object = {}, source = 'APP') => asUser(api, u, async (c) => (await c.query("SELECT app.ingest_events($1,1,$2,'11111111-1111-4111-8111-111111111111','Mac','IN') n",
+  [JSON.stringify([{ event_id: randomUUID(), type: 'TAP', surface: 'feed', sensitive: false, occurred_at: new Date(), ...over }]), source])).rows[0].n as number);
+const events = async (u: number) => (await owner.query('SELECT * FROM app.user_behavior_events WHERE user_id=$1', [u])).rows;
 beforeEach(async () => { a = await mk(); b = await mk(); await consent(a); await consent(b); });
 
 describe('roles', () => {
@@ -94,32 +102,34 @@ describe('publishing', () => {
   it('only people the author added can see the card', async () => {
     await publish(a, (await draft(a))!);
     const see = () => asUser(api, b, async (c) => (await c.query('SELECT * FROM app.published_cards')).rowCount);
-    await asUser(api, b, (c) => c.query('INSERT INTO app.inner_circle VALUES ($1,$2)', [b, a]));
+    await add(b, a);
     expect(await see()).toBe(0);
-    await asUser(api, a, (c) => c.query('INSERT INTO app.inner_circle VALUES ($1,$2)', [a, b]));
+    await add(a, b);
     expect(await see()).toBe(1);
-    await expect(asUser(api, b, (c) => c.query('INSERT INTO app.inner_circle VALUES ($1,$2)', [a, n]))).rejects.toThrow(/row-level security/);
+    await expect(asUser(api, b, (c) => c.query('INSERT INTO app.inner_circle VALUES ($1,$2)', [a, b]))).rejects.toThrow(/permission denied/);
+    await asUser(api, b, (c) => c.query('DELETE FROM app.inner_circle WHERE owner_id=$1', [a]));
+    expect(await see()).toBe(0);
   });
 });
 describe('consent, ghost mode and erasure', () => {
   it('ghost mode and missing consent stop collection in the database', async () => {
     const c0 = await mk();
     expect(await draft(c0)).toBeNull();
-    await asUser(api, a, (c) => c.query('SELECT app.set_privacy(true,null,null)'));
+    await asUser(api, a, (c) => c.query('SELECT app.set_privacy($1,false)', [{ ghost: true }]));
     expect(await draft(a)).toBeNull();
     const ent = (await owner.query('SELECT entity_id FROM app.cultural_entities LIMIT 1')).rows[0].entity_id;
     await expect(asUser(api, a, (c) => c.query("INSERT INTO app.captures(user_id,entity_id,proof,title,intensity) VALUES ($1,$2,'LOGGED','t',1)", [a, ent]))).rejects.toThrow(/row-level security/);
   });
   it('withdrawing consent deletes what it covered', async () => {
     await draft(a);
-    await asUser(api, a, (c) => c.query('SELECT app.set_privacy(null,false,null)'));
+    await asUser(api, a, (c) => c.query('SELECT app.set_privacy($1,false)', [{ taste: false }]));
     for (const t of ['draft_inbox', 'draft_seen', 'captures'])
       expect((await owner.query(`SELECT 1 FROM app.${t} WHERE user_id=$1`, [a])).rowCount).toBe(0);
   });
   it('erasure removes every row for the user', async () => {
     await publish(a, (await draft(a, 'e/1'))!); await draft(a, 'e/2');
     await asUser(api, a, (c) => c.query('SELECT app.delete_me()'));
-    for (const t of ['users', 'captures', 'draft_inbox', 'published_cards', 'publish_days', 'user_anomaly_baselines'])
+    for (const t of ['users', 'captures', 'draft_inbox', 'published_cards', 'publish_days', 'user_anomaly_baselines', 'user_behavior_events', 'devices', 'thread_messages'])
       expect((await owner.query(`SELECT 1 FROM app.${t} WHERE user_id=$1`, [a])).rowCount).toBe(0);
     expect((await owner.query('SELECT 1 FROM app.users WHERE user_id=$1', [b])).rowCount).toBe(1);
   });
@@ -136,5 +146,92 @@ describe('audit chain', () => {
       expect((await c.query("SELECT app.audit_verify('CONSENT') v")).rows[0].v).toBe(false);
       await c.query('ROLLBACK'); c.release();
     }
+  });
+});
+
+describe('telemetry', () => {
+  it('needs consent, and stops in Ghost Mode', async () => {
+    const x = await mk();
+    expect(await ev(x)).toBe(0);
+    await priv(x, { taste: true }); expect(await ev(x)).toBe(1);
+    await priv(x, { ghost: true }); expect(await ev(x)).toBe(0);
+  });
+  it('only consented, app-sourced, non-sensitive events can reach ads', async () => {
+    await ev(a); await priv(a, { ads: true, sensitive: true });
+    await ev(a, { surface: 'yes' }); await ev(a, { sensitive: true }); await ev(a, {}, 'EXTENSION');
+    const e = await events(a);
+    expect(e).toHaveLength(4);
+    expect(e.filter((x) => x.ads_eligible).map((x) => x.surface)).toEqual(['yes']);
+    await expect(owner.query("UPDATE app.user_behavior_events SET ads_eligible=true WHERE source='EXTENSION'")).rejects.toThrow(/check/);
+    await priv(a, { ads: false });
+    expect((await events(a)).some((x) => x.ads_eligible)).toBe(false);
+  });
+  it('drops sensitive events without their own consent, and deletes them on withdrawal', async () => {
+    expect(await ev(a, { sensitive: true })).toBe(0);
+    await priv(a, { sensitive: true }); expect(await ev(a, { sensitive: true })).toBe(1);
+    await priv(a, { sensitive: false }); expect(await events(a)).toEqual([]);
+  });
+  it('is idempotent, clamps clocks and is private', async () => {
+    const id = randomUUID(); 
+    expect(await ev(a, { event_id: id, occurred_at: '2099-01-01' })).toBe(1);
+    expect(await ev(a, { event_id: id })).toBe(0);
+    expect((await events(a))[0].occurred_at.getTime()).toBeLessThanOrEqual(Date.now() + 1000);
+    await asUser(api, b, async (c) => expect((await c.query('SELECT 1 FROM app.user_behavior_events')).rowCount).toBe(0));
+  });
+  it('withdrawing personalization clears everything and the purposes that depend on it', async () => {
+    await priv(a, { ads: true, partner: true }); await ev(a);
+    await priv(a, { taste: false });
+    expect(await events(a)).toEqual([]);
+    expect(await row(a)).toMatchObject({ ads_consent: false, partner_consent: false, sensitive_consent: false });
+  });
+  it('GPC turns partner sharing off and keeps it off', async () => {
+    await priv(a, { partner: true, ads: true });
+    await asUser(api, a, (c) => c.query('SELECT app.apply_gpc()'));
+    expect(await row(a)).toMatchObject({ partner_consent: false, ads_consent: true });
+    await priv(a, { partner: true }, true);
+    expect((await row(a)).partner_consent).toBe(false);
+  });
+});
+describe('threads', () => {
+  const say = (u: number, e: number) => asUser(api, u, (c) => c.query("INSERT INTO app.thread_messages(entity_id,user_id,body) VALUES ($1,$2,'hi')", [e, u]));
+  const read = (u: number) => asUser(api, u, async (c) => (await c.query('SELECT 1 FROM app.thread_messages')).rowCount);
+  it('only people who can see a card can post, and only added people can read', async () => {
+    const slug = `th/${n}`;
+    await publish(a, (await draft(a, slug))!);
+    const e = Number((await owner.query('SELECT entity_id FROM app.cultural_entities WHERE slug=$1', [slug])).rows[0].entity_id);
+    await expect(say(b, e)).rejects.toThrow(/row-level security/);
+    await say(a, e); expect(await read(b)).toBe(0);
+    await add(a, b); expect(await read(b)).toBe(1);
+    await say(b, e); expect(await read(a)).toBe(1);
+    await add(b, a); expect(await read(a)).toBe(2);
+    await expect(asUser(api, b, (c) => c.query("INSERT INTO app.thread_messages(entity_id,user_id,body) VALUES ($1,$2,'x')", [e, a]))).rejects.toThrow(/row-level security/);
+  });
+  it('caps a circle at 25 under concurrency', async () => {
+    const us = await Promise.all(Array.from({ length: 30 }, mk));
+    const r = await Promise.allSettled(us.map((u) => add(a, u)));
+    expect(r.filter((x) => x.status === 'fulfilled')).toHaveLength(25);
+  });
+});
+describe('rate limits and flows', () => {
+  it('counts exactly under concurrency and separates keys', async () => {
+    const hit = async (k: string) => (await api.query('SELECT app.rate_hit($1,10,3600) ok', [k])).rows[0].ok as boolean;
+    const r = await Promise.all(Array.from({ length: 40 }, () => hit('k1')));
+    expect(r.filter(Boolean)).toHaveLength(10);
+    expect(await hit('k2')).toBe(true);
+  });
+  it('counts the overlapping part of the previous window', async () => {
+    await owner.query("INSERT INTO app.rate_windows SELECT 'k3', floor(extract(epoch FROM now())/1000000000)-1, 1000000, 1000000000");
+    expect((await api.query("SELECT app.rate_hit('k3',10,1000000000) ok")).rows[0].ok).toBe(false);
+  });
+  it('a sign-in flow works once, and only for its kind', async () => {
+    const h = Buffer.from('f1');
+    const take = async (k: string) => (await api.query('SELECT app.take_flow($1,$2) d', [h, k])).rows[0]?.d ?? null;
+    await api.query("SELECT app.put_flow($1,'OAUTH','{}')", [h]);
+    expect(await take('PASSKEY')).toBeNull();
+    const r = await Promise.all([take('OAUTH'), take('OAUTH')]);
+    expect(r.filter(Boolean)).toHaveLength(1);
+  });
+  it('refuses minors at the database', async () => {
+    await expect(api.query("SELECT app.create_user('kid','IN','UTC',false)")).rejects.toThrow(/check/);
   });
 });

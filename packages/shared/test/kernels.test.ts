@@ -90,25 +90,30 @@ describe('collision stacker', () => {
 
 describe('privacy guard', () => {
   const ok = (url: string, title = 'Husn') => guardCapture({ url, title });
-  it('accepts known sources and strips tracking', () => {
-    expect(ok('https://open.spotify.com/track/abc?si=tracker#x')).toMatchObject({ allowed: true, domain: 'MUSIC', canonicalUrl: 'https://open.spotify.com/track/abc' });
-    expect(ok('https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=1')).toMatchObject({ allowed: true, canonicalUrl: 'https://youtube.com/watch?v=dQw4w9WgXcQ' });
+  it('derives the domain from the URL and strips tracking', () => {
+    expect(ok('https://open.spotify.com/track/abc?si=t#x')).toMatchObject({ domain: 'MUSIC', canonicalUrl: 'https://open.spotify.com/track/abc', sensitive: false });
+    expect(ok('https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=1')).toMatchObject({ canonicalUrl: 'https://youtube.com/watch?v=dQw4w9WgXcQ' });
+    expect(ok('https://strava.com/activities/1')).toMatchObject({ domain: 'FITNESS' });
+    expect(ok('https://open.spotify.com/episode/1')).toMatchObject({ domain: 'PODCASTS' });
+    expect(ok('https://evilyoutube.com/watch')).toMatchObject({ domain: 'LIFESTYLE' });
+    expect(ok('https://shop.example.com/shoes?token=secret')).toMatchObject({ domain: 'LIFESTYLE', canonicalUrl: 'https://shop.example.com/shoes' });
   });
   it.each([
-    ['https://mybank.com/statement', 'UNKNOWN_SOURCE'], ['https://tinder.com/@x', 'UNKNOWN_SOURCE'],
-    ['https://open.spotify.com.evil.com/track/a', 'UNKNOWN_SOURCE'], ['https://evilyoutube.com/watch', 'UNKNOWN_SOURCE'],
-    ['https://constructor/x', 'UNKNOWN_SOURCE'],
+    ['https://mybank.com/statement', 'FINANCE'], ['https://netbanking.hdfcbank.com/x', 'FINANCE'], ['https://paypal.com/x', 'FINANCE'],
+    ['https://mychart.org/a', 'MEDICAL_RECORD'], ['https://example.com/lab-results/1', 'MEDICAL_RECORD'], ['https://cityhospital-records.com/a', 'MEDICAL_RECORD'],
+    ['https://example.com/login', 'CREDENTIAL'], ['https://example.com/a/reset-password', 'CREDENTIAL'], ['https://example.com/%6cogin', 'CREDENTIAL'],
+    ['https://localhost/x', 'PRIVATE_HOST'], ['https://127.0.0.1/x', 'PRIVATE_HOST'], ['https://[::1]/x', 'PRIVATE_HOST'], ['https://nas.local/x', 'PRIVATE_HOST'],
     ['http://open.spotify.com/track/a', 'BAD_URL'], ['javascript:alert(1)', 'BAD_URL'], ['https://a:b@open.spotify.com/track/a', 'BAD_URL'],
-    ['https://open.spotify.com:8443/track/a', 'BAD_URL'], ['nope', 'BAD_URL'], ['https://open.spotify.com/', 'BAD_URL'],
-    ['https://open.spotify.com/episode/a', 'PODCAST'], ['https://open.spotify.com/show/a', 'PODCAST'],
-    ['https://goodreads.com/book/living-with-depression', 'SENSITIVE_TITLE'], ['https://goodreads.com/book/%64epression', 'SENSITIVE_TITLE'],
+    ['https://open.spotify.com:8443/track/a', 'BAD_URL'], ['https://open.spotify.com/', 'BAD_URL'], ['https://example.com/%zz', 'BAD_URL'],
   ])('refuses %s', (url, reason) => expect(ok(url)).toEqual({ allowed: false, reason }));
-  it.each(['My therapy session', 'ＤＡＴＩＮＧ tips', 'dep​ression help'])('refuses title %s', (t) =>
-    expect(ok('https://youtu.be/abc123', t)).toEqual({ allowed: false, reason: 'SENSITIVE_TITLE' }));
-  it('refuses any host outside the list', () => {
-    fc.assert(fc.property(fc.domain(), (d) => {
-      const r = ok(`https://${d}/x`);
-      return !r.allowed;
+  it.each(['Your OTP is 482913', 'password: hunter2024', 'Card 4242 4242 4242 4242', 'ＯＴＰ 482913'])('refuses title %s', (t) =>
+    expect(ok('https://example.com/a', t)).toEqual({ allowed: false, reason: 'CREDENTIAL' }));
+  it.each([['https://youtu.be/abc123', 'My therapy session'], ['https://tinder.com/x', 'X'], ['https://youtu.be/abc123', 'dep​ression help'], ['https://goodreads.com/book/living-with-depression', 'Book']])(
+    'marks %s %s sensitive', (url, t) => expect(ok(url, t)).toMatchObject({ allowed: true, sensitive: true }));
+  it('never keeps a query string except a YouTube id', () => {
+    fc.assert(fc.property(fc.webUrl({ withQueryParameters: true, validSchemes: ['https'] }), (url) => {
+      const r = ok(url);
+      return !r.allowed || !/[?#]/.test(r.canonicalUrl.replace(/\?v=[\w-]+$/, ''));
     }));
   });
 });

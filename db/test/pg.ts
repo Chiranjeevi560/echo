@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pg from 'pg';
@@ -19,7 +19,8 @@ export function startPg() {
     async migrate() {
       const c = new pg.Client({ host: dir, user: 'owner', database: 'postgres' });
       await c.connect();
-      await c.query(readFileSync(new URL('../migrations/0001_core.sql', import.meta.url), 'utf8'));
+      const src = new URL('../migrations/', import.meta.url);
+      for (const f of readdirSync(src).sort()) await c.query(readFileSync(new URL(f, src), 'utf8'));
       await c.end();
     },
     stop,
