@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3, "name": "Echo capture", "version": "0.1.0",
+  "description": "Saves what you finish playing to your private Echo log. Off until you turn it on.",
+  "permissions": ["storage"],
+  "host_permissions": ["http://localhost:3000/*"],
+  "background": { "service_worker": "worker.js" },
+  "options_ui": { "page": "options.html", "open_in_tab": true },
+  "content_scripts": [{ "matches": ["https://www.youtube.com/*", "https://music.youtube.com/*", "https://open.spotify.com/*", "https://www.netflix.com/*"], "js": ["content.js"], "run_at": "document_idle" }],
+  "incognito": "not_allowed"
+}

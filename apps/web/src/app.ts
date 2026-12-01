@@ -1,0 +1,359 @@
+import { api, ApiError, explain, passkeyAssert, passkeyRegister, passkeysWork, setTelemetry, track } from './api.ts';
+
+interface Privacy { ghost: boolean; taste: boolean; ads: boolean; partner: boolean; sensitive: boolean }
+interface Me { userId: number; handle: string; privacy: Privacy; needsChoice: boolean; gpc: boolean; fresh: boolean }
+interface Draft { id: number; type: string; proof: string; explanation: Explain; title: string; domain: string }
+interface Explain { count: number; usual: number; unit: string }
+interface Card { cardId: number; who: string; mine: boolean; title: string; domain: string; take: string | null; theme: string; proof: string; explanation: Explain }
+interface Item { kind: string; entityId: number; cards: Card[] }
+type Kid = Node | string | false | null | undefined;
+
+/* DOM helpers. Text is always a text node, so nothing people write is parsed as HTML. */
+function h(tag: string, props: Record<string, unknown> = {}, ...kids: Kid[]): HTMLElement {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k.startsWith('on')) e.addEventListener(k.slice(2), v as EventListener);
+    else if (v === true) e.setAttribute(k, '');
+    else if (v !== false && v !== null && v !== undefined) e.setAttribute(k, String(v));
+  }
+  e.append(...kids.filter((x): x is Node | string => Boolean(x)));
+  return e;
+}
+const svg = (cls: string, box: string, shapes: [string, Record<string, string | number>][]): SVGElement => {
+  const NS = 'http://www.w3.org/2000/svg', s = document.createElementNS(NS, 'svg');
+  s.setAttribute('class', cls); s.setAttribute('viewBox', box); s.setAttribute('aria-hidden', 'true');
+  for (const [t, a] of shapes) { const c = document.createElementNS(NS, t); for (const [k, v] of Object.entries(a)) c.setAttribute(k, String(v)); s.append(c); }
+  return s;
+};
+const btn = (label: string, fn: () => unknown, cls = 'btn', more: object = {}) => h('button', { type: 'button', class: cls, onclick: () => void act(fn), ...more }, label);
+const $ = (s: string) => document.querySelector<HTMLElement>(s);
+let me: Me | null = null, tab = 'tonight', toastT = 0;
+
+function toast(text: string, undo?: () => unknown): void {
+  clearTimeout(toastT);
+  const t = $('#toast')!;
+  t.replaceChildren(h('div', { class: 'toast' }, h('span', {}, text), undo && btn('Undo', () => { t.replaceChildren(); return undo(); }, 'link')));
+  toastT = window.setTimeout(() => t.replaceChildren(), undo ? 5000 : 4000);
+}
+async function act(fn: () => unknown): Promise<void> {
+  try { await fn(); } catch (e) {
+    if (e instanceof ApiError && e.status === 401 && me) { me = null; setTelemetry(false); await signIn(); }
+    if (e instanceof DOMException && e.name === 'NotAllowedError') toast('Passkey cancelled.'); else toast(explain(e));
+  }
+}
+/* Runs an action that needs a recent sign-in, confirming with a passkey first if asked. */
+async function withStepUp<T>(fn: () => Promise<T>): Promise<T> {
+  try { return await fn(); } catch (e) {
+    if (!(e instanceof ApiError) || e.message !== 'STEP_UP') throw e;
+    const m = await api<{ oauth: boolean }>('GET', '/v1/auth/methods');
+    try { await passkeyAssert('/v1/auth/stepup/passkey'); } catch (x) { if (m.oauth) location.href = '/v1/auth/oauth/start?stepup=1'; throw x; }
+    return fn();
+  }
+}
+
+function art(n: number): SVGElement {
+  const k = Math.max(1, Math.min(n, 12)), step = k > 8 ? 21 : 28;
+  return svg('art', '0 0 350 380', Array.from({ length: k }, (_, i) => ['circle', { cx: 300, cy: 150, r: (i + 1) * step, fill: 'none', stroke: '#14171c', 'stroke-opacity': (0.5 - 0.3 * (i + 1) / k).toFixed(2), 'stroke-width': k > 8 ? 7 : 10 }]));
+}
+function cardEl(c: { title: string; domain: string; proof: string; explanation: Explain; take?: string | null }, theme = 'rings', cls = ''): HTMLElement {
+  const n = c.explanation.count ?? 1;
+  return h('div', { class: `card ${theme} d-${c.domain.toLowerCase()} ${cls}` }, art(n),
+    h('div', { class: 'meta' }, h('span', {}, c.proof === 'VERIFIED' ? 'Captured automatically' : 'Logged by hand')),
+    h('div', { class: 'stat' }, String(n), h('small', {}, `${c.explanation.unit ?? 'shares'} today`)),
+    h('div', { class: 'foot' }, h('div', { class: 'title' }, c.title), c.take && h('div', { class: 'take' }, `“${c.take}”`)));
+}
+
+/* Dialogs use the native element, which traps focus and closes on Escape. */
+function dialog(title: string, build: (close: () => void) => Kid[], canCancel = true, onClose?: () => void): HTMLDialogElement {
+  const d = h('dialog', { 'aria-labelledby': 'dlg' }) as HTMLDialogElement;
+  const close = () => d.close();
+  d.append(h('h2', { id: 'dlg' }, title), ...build(close).filter((x): x is Node | string => Boolean(x)));
+  d.addEventListener('cancel', (e) => { if (!canCancel) e.preventDefault(); });
+  d.addEventListener('close', () => { d.remove(); onClose?.(); });
+  document.body.append(d);
+  d.showModal();
+  return d;
+}
+const field = (id: string, label: string, more: object = {}) => h('label', { for: id }, label, h('input', { id, class: 'field', autocomplete: 'off', ...more }));
+const val = (id: string) => ($(`#${id}`) as HTMLInputElement).value.trim();
+
+/* Sign in */
+function signupFields(): HTMLElement {
+  const region = /-([A-Z]{2})\b/.exec(navigator.language)?.[1] ?? 'IN';
+  return h('div', { class: 'stack' }, field('handle', 'Handle', { pattern: '[a-z0-9_]{3,20}', maxlength: 20, required: true, autocapitalize: 'none', spellcheck: 'false' }),
+    h('p', { class: 'muted small' }, '3 to 20 lowercase letters, numbers or underscores.'),
+    field('country', 'Country code', { value: region, pattern: '[A-Z]{2}', maxlength: 2, required: true }),
+    h('label', { class: 'check', for: 'adult' }, h('input', { id: 'adult', type: 'checkbox', required: true }), 'I am 18 or older'));
+}
+const signup = () => ({ handle: val('handle'), country: val('country').toUpperCase(), adult: ($('#adult') as HTMLInputElement).checked });
+async function signIn(): Promise<void> {
+  const m = await api<{ oauth: boolean; dev: boolean }>('GET', '/v1/auth/methods');
+  const finish = location.hash === '#finish';
+  const submit = (path: 'passkey' | 'oauth') => async (e: Event) => {
+    e.preventDefault();
+    await act(async () => {
+      const s = signup();
+      if (path === 'oauth') await api('POST', '/v1/auth/oauth/finish', s); else await passkeyRegister(s);
+      location.hash = '#tonight';
+      await boot();
+    });
+  };
+  $('#app')!.replaceChildren(h('main', { class: 'auth' }, h('h1', { class: 'logo' }, 'echo'), h('p', { class: 'lead' }, 'What you are really into, one card a day.'),
+    !finish && passkeysWork() && btn('Sign in with a passkey', async () => { await passkeyAssert('/v1/auth/passkey/login/verify'); await boot(); }),
+    !finish && m.oauth && h('a', { class: 'btn quiet', href: '/v1/auth/oauth/start' }, 'Continue with your provider'),
+    (finish || passkeysWork()) && h('form', { class: 'panel', onsubmit: submit(finish ? 'oauth' : 'passkey') }, h('h2', {}, finish ? 'Finish signing up' : 'New here?'), signupFields(),
+      h('button', { class: 'btn', id: 'create' }, finish ? 'Create account' : 'Create account with a passkey')),
+    !passkeysWork() && !m.oauth && h('p', {}, 'This browser does not support passkeys. Update it and try again.')));
+}
+
+/* Consent: three equal choices, nothing pre-selected, none harder to reach than another. */
+const PURPOSES: [keyof Privacy, string, string][] = [
+  ['taste', 'Personalization', 'Records what you view, tap, search, replay and save in Echo, on all your signed-in devices, to make drafts and rank your feed.'],
+  ['ads', 'Personalized ads', 'Uses that activity to choose ads in Echo. Extension and sensitive items are never used.'],
+  ['partner', 'Partner sharing', 'Lets ad partners match and measure across other apps and sites.'],
+  ['sensitive', 'Sensitive items', 'Stores things about health, beliefs, sexuality or politics. Never used for ads or drafts.']];
+async function setPrivacy(p: Partial<Privacy>): Promise<void> {
+  me!.privacy = await api<Privacy>('PUT', '/v1/privacy', p);
+  setTelemetry(me!.privacy.taste && !me!.privacy.ghost);
+}
+function toggles(get: (k: keyof Privacy) => boolean, set: (k: keyof Privacy, v: boolean) => unknown): HTMLElement {
+  return h('ul', { class: 'list' }, ...PURPOSES.map(([k, l, t]) => h('li', {}, h('div', {}, h('b', { id: `l-${k}` }, l), h('p', { class: 'muted small', id: `t-${k}` }, t)),
+    h('button', { type: 'button', role: 'switch', class: 'sw', id: `sw-${k}`, 'aria-checked': String(get(k)), 'aria-labelledby': `l-${k}`, 'aria-describedby': `t-${k}`,
+      disabled: k === 'partner' && me!.gpc, onclick: (e: Event) => { const b = e.currentTarget as HTMLElement, v = b.getAttribute('aria-checked') !== 'true'; void act(async () => { await set(k, v); b.setAttribute('aria-checked', String(get(k))); }); } }))));
+}
+function consent(): void {
+  const pick: Partial<Privacy> = {};
+  const save = async (p: Partial<Privacy>, d: () => void) => { await setPrivacy({ taste: false, ads: false, partner: false, sensitive: false, ...p }); me!.needsChoice = false; d(); await render(); };
+  dialog('Your data, your choice', (close) => {
+    const more = h('div', { hidden: true }, toggles((k) => Boolean(pick[k]), (k, v) => { pick[k] = v; }), btn('Save choices', () => save(pick, close), 'btn', { id: 'save-choices' }));
+    return [h('p', {}, 'Echo can record your activity to make your nightly drafts, choose ads and share with partners. You can change this any time in You.'),
+      me!.gpc && h('p', { class: 'note' }, 'Global Privacy Control honored: partner sharing stays off.'),
+      h('div', { class: 'three' },
+        btn('Essential only', () => save({}, close), 'choice', { id: 'c-essential' }),
+        btn('Choose', () => { more.hidden = !more.hidden; }, 'choice', { id: 'c-choose' }),
+        btn('Accept all', () => save({ taste: true, ads: true, partner: true }, close), 'choice', { id: 'c-all' })),
+      more, h('p', { class: 'muted small' }, 'Accept all does not include sensitive items. Without Personalization, Echo cannot make drafts.')];
+  }, false);
+}
+
+/* Tonight */
+let pendingDelete: { id: number; timer: number } | null = null;
+async function commitDelete(): Promise<void> {
+  if (!pendingDelete) return;
+  const { id, timer } = pendingDelete;
+  clearTimeout(timer); pendingDelete = null;
+  track({ type: 'DRAFT_DELETE', surface: 'tonight' });
+  await api('DELETE', `/v1/drafts/${id}`);
+}
+async function tonight(): Promise<Kid[]> {
+  const p = me!.privacy;
+  if (p.ghost) return [h('h1', {}, 'Ghost Mode is on'), h('p', { class: 'muted' }, 'Echo is not recording anything, and drafts are paused.'), btn('Turn off Ghost Mode', ghost)];
+  if (!p.taste) return [h('h1', {}, 'No drafts yet'), h('p', { class: 'muted' }, 'Drafts need Personalization, which is off.'), btn('Open privacy choices', () => go('you'))];
+  const r = await api<{ open: boolean; posted: boolean; drafts: Draft[] }>('GET', '/v1/drafts');
+  if (r.posted) return [h('h1', {}, 'Posted for today'), h('p', { class: 'muted' }, 'One card a day. Unposted drafts are deleted after midnight.'), btn('See friends', () => go('friends'))];
+  if (!r.open) return [h('h1', {}, 'Drafts open at 9 PM'), h('p', { class: 'muted' }, 'Only you will see them.'), btn('Share something to Echo', () => go('log'))];
+  const ds = r.drafts.filter((d) => d.id !== pendingDelete?.id);
+  if (!ds.length) return [h('h1', {}, 'Nothing unusual today'), h('p', { class: 'muted' }, 'Echo makes a draft only when something stands out from your normal.')];
+  const top = ds[0]!;
+  track({ type: 'DRAFT_OPEN', surface: 'tonight' });
+  const el = cardEl(top, 'rings', 'top-card');
+  el.append(h('span', { class: 'hint post' }, 'Post'), h('span', { class: 'hint del' }, 'Delete'));
+  const del = async () => {
+    await commitDelete();
+    pendingDelete = { id: top.id, timer: window.setTimeout(() => void act(commitDelete), 5000) };
+    await render();
+    toast(`Deleted “${top.title}”`, async () => { if (pendingDelete) { clearTimeout(pendingDelete.timer); pendingDelete = null; } await render(); });
+  };
+  const home = swipe(el, () => compose(top, () => home()), () => void act(del));
+  return [h('div', {}, h('h1', {}, ds.length === 1 ? 'Only you can see this' : 'Only you can see these'), h('p', { class: 'muted' }, `${ds.length} ${ds.length === 1 ? 'draft' : 'drafts'}. Post one today, or none.`)),
+    h('div', { class: 'deck' }, ...ds.slice(1, 3).reverse().map((d) => { const c = cardEl(d, 'rings', 'under'); c.setAttribute('aria-hidden', 'true'); return c; }), el),
+    h('div', { class: 'two' }, btn('Delete', del, 'btn quiet', { id: 'b-del' }), btn('Post this one', () => compose(top, () => home()), 'btn', { id: 'b-post' })),
+    h('p', { class: 'muted small' }, `Your usual is about ${Math.max(1, Math.round(top.explanation.usual))}. Today it was ${top.explanation.count}.`)];
+}
+function compose(d: Draft, onCancel: () => void): void {
+  let theme = 'rings', posted = false;
+  dialog('Post this card', (close) => {
+    const view = h('div', {});
+    const draw = () => view.replaceChildren(cardEl({ ...d, take: ($('#take') as HTMLInputElement | null)?.value ?? null }, theme));
+    const seg = h('div', { class: 'three', role: 'group', 'aria-label': 'Card theme' }, ...['rings', 'stub', 'type'].map((t) => h('button', { type: 'button', class: 'choice', 'aria-pressed': String(t === theme), onclick: (e: Event) => {
+      theme = t; for (const b of seg.children) b.setAttribute('aria-pressed', String(b === e.currentTarget)); draw();
+    } }, t[0]!.toUpperCase() + t.slice(1))));
+    draw();
+    return [view, seg, field('take', 'Your one-line take (optional)', { maxlength: 180, oninput: draw }), h('p', { class: 'muted small' }, 'This is your one card for today. People you added will see it.'),
+      h('div', { class: 'two' }, btn('Back', close, 'btn quiet'), btn('Post to friends', async () => {
+        await commitDelete();
+        await api('POST', `/v1/drafts/${d.id}/publish`, { theme, take: val('take') });
+        track({ type: 'PUBLISH', surface: 'tonight' }); posted = true; close(); go('friends'); toast('Posted to friends');
+      }, 'btn', { id: 'publish' }))];
+  }, true, () => { if (!posted) onCancel(); });
+}
+/* 1:1 drag with velocity hand-off; grabbing again interrupts it. */
+function swipe(el: HTMLElement, right: () => void, left: () => void): () => void {
+  let x = 0, v = 0, raf = 0, done = false, drag: { id: number; ox: number; sx: number; live: boolean; hist: [number, number][] } | null = null;
+  const paint = () => {
+    el.style.transform = `translateX(${x}px) rotate(${x / 24}deg)`;
+    (el.querySelector('.post') as HTMLElement).style.opacity = String(Math.max(0, Math.min(1, x / 90)));
+    (el.querySelector('.del') as HTMLElement).style.opacity = String(Math.max(0, Math.min(1, -x / 90)));
+  };
+  const spring = (to: number, damp: number, cb?: () => void) => {
+    cancelAnimationFrame(raf);
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { x = to; v = 0; paint(); cb?.(); return; }
+    const w = 2 * Math.PI / 0.36;
+    let last = performance.now();
+    const step = (now: number) => {
+      const dt = Math.min(0.032, Math.max(0, now - last) / 1000) / 4; last = now;
+      for (let i = 0; i < 4; i++) { v += (-w * w * (x - to) - 2 * damp * w * v) * dt; x += v * dt; }
+      paint();
+      if (cb && Math.abs(x) >= 430) { cb(); return; }
+      if (Math.abs(x - to) < 0.5 && Math.abs(v) < 8) { x = to; v = 0; paint(); cb?.(); return; }
+      raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+  };
+  el.addEventListener('pointerdown', (e) => { if (done || e.button) return; cancelAnimationFrame(raf); drag = { id: e.pointerId, ox: e.clientX - x, sx: e.clientX, live: Math.abs(x) > 1, hist: [[e.clientX, e.timeStamp]] }; el.setPointerCapture(e.pointerId); });
+  el.addEventListener('pointermove', (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    drag.hist.push([e.clientX, e.timeStamp]); if (drag.hist.length > 5) drag.hist.shift();
+    if (!drag.live) { if (Math.abs(e.clientX - drag.sx) < 8) return; drag.live = true; drag.ox = e.clientX - x; }
+    x = e.clientX - drag.ox; paint();
+  });
+  const up = (e: PointerEvent) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const a = drag.hist[0]!, b = drag.hist.at(-1)!, dt = b[1] - a[1];
+    v = dt > 0 && e.timeStamp - b[1] < 90 ? (b[0] - a[0]) / dt * 1000 : 0; drag = null;
+    const end = x + v / 1000 * 0.99 / 0.01;
+    if (e.type === 'pointerup' && end > 130 && x > 20) { done = true; spring(460, 1, right); } else if (e.type === 'pointerup' && end < -130 && x < -20) { done = true; spring(-460, 1, left); } else spring(0, 0.8);
+  };
+  el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+  return () => { done = false; v = 0; spring(0, 1); };
+}
+
+/* Friends */
+let seen: IntersectionObserver | null = null;
+function observe(el: HTMLElement, entity: number, card: number): void {
+  let since = 0, counted = false;
+  const base = { surface: 'feed', entity_id: entity, card_id: card };
+  seen ??= new IntersectionObserver((es) => es.forEach((e) => e.target.dispatchEvent(new CustomEvent('seen', { detail: e.isIntersecting }))), { threshold: 0.5 });
+  el.addEventListener('seen', (e) => {
+    if ((e as CustomEvent<boolean>).detail) { since = performance.now(); if (!counted) { counted = true; track({ type: 'IMPRESSION', ...base }); } }
+    else if (since) { track({ type: 'DWELL', dwell_ms: Math.round(performance.now() - since), ...base }); since = 0; }
+  });
+  seen.observe(el);
+}
+const hidden = new Set<number>();
+async function friends(): Promise<Kid[]> {
+  const { items } = await api<{ items: Item[] }>('GET', '/v1/feed');
+  const out = items.filter((i) => !hidden.has(i.entityId)).map((i) => {
+    const c = i.cards[0]!, names = i.cards.map((x) => x.who), stack = i.kind === 'COLLISION_STACK';
+    const total = i.cards.reduce((s, x) => s + (x.explanation.count ?? 1), 0);
+    const el = h('article', { class: 'post', 'aria-label': `${c.title}, ${names.join(', ')}` },
+      h('p', {}, h('b', {}, names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]!), stack && ' collided'),
+      stack ? h('div', { class: 'card collide' }, svg('art', '0 0 350 340', i.cards.slice(0, 4).flatMap((x, n) => Array.from({ length: Math.min(7, x.explanation.count ?? 1) }, (_, k): [string, Record<string, string | number>] =>
+        ['circle', { cx: 90 + n * 80, cy: n % 2 ? 60 : 130, r: (k + 1) * 22, fill: 'none', class: `c${n}`, 'stroke-width': 5, 'stroke-opacity': 1 - (k + 1) * 0.1 }]))),
+        h('div', { class: 'meta' }, h('span', {}, 'Collision'), h('span', {}, 'Last 3 days')),
+        h('div', { class: 'foot' }, h('div', { class: 'stat' }, String(names.length), h('small', {}, 'people, one thing')), h('div', { class: 'title' }, c.title), h('div', {}, `${total} between you.`),
+          ...i.cards.filter((x) => x.take).map((x) => h('div', { class: 'take' }, `${x.who}: “${x.take}”`)))) : cardEl(c, c.theme),
+      h('div', { class: 'row' }, btn('Thread', () => thread(i.entityId, c.title), 'btn quiet sm', { 'aria-label': `Thread about ${c.title}` }),
+        btn('Hide', () => { hidden.add(i.entityId); track({ type: 'HIDE', surface: 'feed', entity_id: i.entityId }); el.remove(); toast('Hidden'); }, 'btn quiet sm', { 'aria-label': `Hide ${c.title}` }),
+        ...i.cards.filter((x) => x.mine).map((x) => btn('Delete my card', async () => { await api('DELETE', `/v1/cards/${x.cardId}`); await render(); toast('Deleted'); }, 'btn quiet sm'))));
+    observe(el, i.entityId, c.cardId);
+    return el;
+  });
+  return [h('h1', {}, 'Friends'), ...out, out.length ? h('p', { class: 'muted small' }, 'That is everyone. One card per friend per day.')
+    : h('p', { class: 'muted' }, 'No cards in the last 3 days. Add people in You, and ask them to add you.')];
+}
+async function thread(entity: number, title: string): Promise<void> {
+  track({ type: 'TAP', surface: 'thread', entity_id: entity });
+  const list = h('div', { class: 'stack', role: 'log', 'aria-label': 'Messages' });
+  const load = async () => {
+    const { messages } = await api<{ messages: { who: string; body: string }[] }>('GET', `/v1/threads/${entity}`);
+    list.replaceChildren(...(messages.length ? messages.map((m) => h('div', { class: 'msg' }, h('b', { class: 'small' }, m.who), h('p', {}, m.body))) : [h('p', { class: 'muted' }, 'No messages yet.')]));
+  };
+  await load();
+  dialog(title, (close) => [list, h('form', { class: 'row', onsubmit: (e: Event) => { e.preventDefault(); void act(async () => {
+    const t = val('msg'); if (!t) return;
+    await api('POST', `/v1/threads/${entity}`, { body: t }); ($('#msg') as HTMLInputElement).value = ''; await load();
+  }); } }, h('input', { id: 'msg', class: 'field', 'aria-label': 'Message', maxlength: 300, autocomplete: 'off' }), h('button', { class: 'btn' }, 'Send')), btn('Close', close, 'btn quiet')]);
+}
+
+/* Log */
+async function pendingShare(): Promise<{ url: string; title: string } | null> {
+  if (!('caches' in window)) return null;
+  const c = await caches.open('share'), r = await c.match('/pending-share');
+  if (!r) return null;
+  await c.delete('/pending-share');
+  return await r.json() as { url: string; title: string };
+}
+async function log(): Promise<Kid[]> {
+  const s = await pendingShare(), { items } = await api<{ items: { id: number; title: string; proof: string; sensitive: boolean }[] }>('GET', '/v1/log');
+  return [h('h1', {}, 'Your log'), h('p', { class: 'muted' }, 'Friends never see this.'),
+    h('form', { class: 'panel', onsubmit: (e: Event) => { e.preventDefault(); void act(async () => { await api('POST', '/v1/capture', { url: val('url'), title: val('title') }); await render(); toast('Saved to your log'); }); } },
+      h('h2', {}, s ? 'Save this share?' : 'Share to Echo'), field('url', 'Link', { type: 'url', required: true, value: s?.url ?? '', maxlength: 2000 }), field('title', 'Title', { required: true, value: s?.title ?? '', maxlength: 200 }),
+      h('button', { class: 'btn', id: 'save' }, 'Save')),
+    items.length ? h('ul', { class: 'list panel' }, ...items.map((i) => h('li', {}, h('div', {}, i.title, h('p', { class: 'muted small' }, i.sensitive ? 'Sensitive' : i.proof === 'VERIFIED' ? 'Captured automatically' : 'Logged by hand')),
+      btn('Delete', async () => { await api('DELETE', `/v1/captures/${i.id}`); await render(); }, 'btn quiet sm', { 'aria-label': `Delete ${i.title}` })))) : h('p', { class: 'muted' }, 'Nothing saved yet.')];
+}
+
+/* You */
+async function ghost(): Promise<void> { await setPrivacy({ ghost: !me!.privacy.ghost }); await render(); toast(me!.privacy.ghost ? 'Ghost Mode on. Nothing is recorded.' : 'Ghost Mode off'); }
+async function you(): Promise<Kid[]> {
+  const { people } = await api<{ people: { id: number; handle: string; seesMe: boolean; iSee: boolean }[] }>('GET', '/v1/circle');
+  return [h('h1', {}, `@${me!.handle}`),
+    h('section', { class: 'panel', 'aria-label': 'Circle' }, h('h2', {}, 'Who sees your cards'), h('form', { class: 'row', onsubmit: (e: Event) => { e.preventDefault(); void act(async () => {
+      const q = val('add').replace(/^@/, ''); track({ type: 'SEARCH', surface: 'circle', query: q }); await api('POST', '/v1/circle', { handle: q }); await render(); toast(`Added @${q}`);
+    }); } }, h('input', { id: 'add', class: 'field', 'aria-label': 'Handle to add', placeholder: 'handle', autocapitalize: 'none', autocomplete: 'off' }), h('button', { class: 'btn' }, 'Add')),
+      h('ul', { class: 'list' }, ...people.map((p) => h('li', {}, h('div', {}, `@${p.handle}`, h('p', { class: 'muted small' }, p.seesMe && p.iSee ? 'You see each other' : p.seesMe ? 'Sees your cards' : 'Shares with you')),
+        btn('Remove', async () => { await api('DELETE', `/v1/circle/${p.id}`); await render(); }, 'btn quiet sm', { 'aria-label': `Remove ${p.handle}` }))))),
+    h('section', { class: 'panel', 'aria-label': 'Privacy' }, h('h2', {}, 'Privacy choices'), me!.gpc && h('p', { class: 'note' }, 'Global Privacy Control honored: partner sharing stays off.'),
+      toggles((k) => me!.privacy[k], async (k, v) => { await setPrivacy({ [k]: v }); for (const [p] of PURPOSES) $(`#sw-${p}`)?.setAttribute('aria-checked', String(me!.privacy[p])); }),
+      h('p', { class: 'muted small' }, 'Turning off Personalization deletes your log, drafts and activity.')),
+    h('section', { class: 'panel', 'aria-label': 'Account' }, h('h2', {}, 'Account'),
+      btn('Download my data', async () => {
+        const data = await withStepUp(() => api('GET', '/v1/export')), a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })), download: 'echo-data.json' }) as HTMLAnchorElement;
+        a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      }, 'btn quiet'),
+      btn('Connect browser extension', async () => {
+        const { token } = await withStepUp(() => api<{ token: string }>('POST', '/v1/extension/token', {}));
+        dialog('Extension code', (close) => [h('p', {}, 'Paste this into the extension’s options. It is shown once.'), h('input', { class: 'field', readonly: true, value: token, 'aria-label': 'Extension code' }), btn('Done', close)]);
+      }, 'btn quiet'),
+      btn('Sign out', async () => { await api('POST', '/v1/auth/logout', {}); me = null; setTelemetry(false); await signIn(); }, 'btn quiet'),
+      btn('Delete account', () => { dialog('Delete your account?', (close) => [h('p', {}, 'This deletes your cards, log, activity and messages. It cannot be undone.'), h('div', { class: 'two' }, btn('Keep account', close, 'btn quiet'),
+        btn('Delete forever', async () => { await withStepUp(() => api('DELETE', '/v1/me')); close(); me = null; setTelemetry(false); await signIn(); toast('Account deleted'); }, 'btn danger'))]); }, 'btn quiet'))];
+}
+
+/* Shell */
+const TABS: Record<string, [string, () => Promise<Kid[]>]> = { tonight: ['Tonight', tonight], friends: ['Friends', friends], log: ['Log', log], you: ['You', you] };
+function go(t: string): void { if (location.hash === `#${t}`) void act(render); else location.hash = `#${t}`; }
+let turn = 0;
+async function render(): Promise<void> {
+  if (!me) return;
+  const mine = ++turn, kids = await TABS[tab]![1]();
+  if (mine !== turn || !me) return;
+  seen?.takeRecords();
+  const main = h('main', { id: 'main', tabindex: '-1' }, ...kids);
+  let deep = 0;
+  main.addEventListener('scroll', () => { const p = Math.round(100 * (main.scrollTop + main.clientHeight) / main.scrollHeight); if (p >= deep + 25) { deep = p - p % 25; track({ type: 'SCROLL', surface: tab, scroll_pct: Math.min(100, p) }); } }, { passive: true });
+  $('#app')!.replaceChildren(h('header', {}, h('span', { class: 'logo' }, 'echo'), h('button', { type: 'button', class: 'btn quiet sm', id: 'ghost', 'aria-pressed': String(me.privacy.ghost), onclick: () => void act(ghost) }, me.privacy.ghost ? 'Ghost on' : 'Ghost')),
+    main, h('nav', { 'aria-label': 'Main' }, ...Object.entries(TABS).map(([k, [l]]) => h('a', { href: `#${k}`, id: `n-${k}`, 'aria-current': k === tab ? 'page' : null }, l))));
+}
+async function route(): Promise<void> {
+  const t = location.hash.slice(1);
+  tab = TABS[t] ? t : 'tonight';
+  track({ type: 'TAP', surface: tab });
+  await render();
+}
+async function boot(): Promise<void> {
+  try { me = await api<Me>('GET', '/v1/me'); } catch (e) {
+    if (e instanceof ApiError && e.status === 401) return signIn();
+    $('#app')!.replaceChildren(h('main', { class: 'auth' }, h('h1', { class: 'logo' }, 'echo'), h('p', {}, explain(e)), btn('Try again', boot)));
+    return;
+  }
+  setTelemetry(me.privacy.taste && !me.privacy.ghost);
+  track({ type: 'SESSION_START', surface: 'app' });
+  await route();
+  if (me.needsChoice) consent();
+}
+addEventListener('hashchange', () => void act(route));
+addEventListener('pagehide', () => { if (pendingDelete) void fetch(`/v1/drafts/${pendingDelete.id}`, { method: 'DELETE', keepalive: true }); });
+if ('serviceWorker' in navigator) void navigator.serviceWorker.register('/sw.js', { type: 'module' }).catch(() => undefined);
+void act(boot);

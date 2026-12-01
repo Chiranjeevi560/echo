@@ -3,7 +3,7 @@
     "target": "ES2024", "module": "NodeNext", "moduleResolution": "NodeNext",
     "strict": true, "noUncheckedIndexedAccess": true, "exactOptionalPropertyTypes": true,
     "noImplicitOverride": true, "erasableSyntaxOnly": true, "verbatimModuleSyntax": true,
-    "allowImportingTsExtensions": true, "noEmit": true, "skipLibCheck": true, "types": ["node"]
+    "allowImportingTsExtensions": true, "noEmit": true, "skipLibCheck": true, "types": ["node", "chrome"], "lib": ["ES2024", "DOM", "DOM.Iterable"]
   },
   "include": ["packages/**/*.ts", "apps/**/*.ts", "db/**/*.ts"],
   "exclude": ["**/node_modules"]

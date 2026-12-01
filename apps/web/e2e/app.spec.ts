@@ -1,0 +1,216 @@
+import { fileURLToPath } from 'node:url';
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Browser, type Page } from '@playwright/test';
+import type pg from 'pg';
+import { startPg } from '../../../db/test/pg.ts';
+import { buildServer } from '../../api/src/server.ts';
+
+const BIG: [number, number] = [100_000, 60], ORIGIN = 'http://localhost:4173';
+let db: ReturnType<typeof startPg>, pool: pg.Pool, owner: pg.Pool, app: ReturnType<typeof buildServer>, n = 0;
+test.beforeAll(async () => {
+  db = startPg(); await db.migrate(); pool = db.pool('echo_api'); owner = db.pool('owner');
+  app = buildServer({ pool, origin: ORIGIN, devAuth: true, now: () => new Date('2026-12-02T15:30:00Z'), webRoot: fileURLToPath(new URL('../dist', import.meta.url)), limits: { auth: BIG, read: BIG, write: BIG, capture: BIG, events: BIG, account: BIG } });
+  await app.listen({ port: 4173, host: 'localhost' });
+});
+test.afterAll(async () => { await app?.close(); await pool?.end(); await owner?.end(); db?.stop(); });
+
+const problems = new WeakMap<Page, string[]>();
+async function open(browser: Browser, opts: object = {}): Promise<Page> {
+  const page = await (await browser.newContext(opts)).newPage(), bad: string[] = [];
+  problems.set(page, bad);
+  page.on('pageerror', (e) => bad.push(e.message));
+  page.on('console', (m) => { if (m.type() === 'error' && !/status of (401|403|409|422)/.test(m.text())) bad.push(m.text()); });
+  return page;
+}
+const clean = (p: Page) => expect(problems.get(p)).toEqual([]);
+const call = (p: Page, method: string, path: string, body?: object) => p.evaluate(async ([m, u, b]) => (await fetch(u as string, { method: m as string, ...(b ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) } : {}) })).status, [method, path, body ?? null] as const);
+async function dev(browser: Browser, opts: object = {}, privacy: object | null = { taste: true }): Promise<{ page: Page; handle: string }> {
+  const page = await open(browser, opts), handle = `w_${++n}`;
+  await page.goto(ORIGIN);
+  expect(await call(page, 'POST', '/v1/dev/session', { handle, country: 'IN', adult: true })).toBe(200);
+  if (privacy) expect(await call(page, 'PUT', '/v1/privacy', privacy)).toBe(200);
+  await page.reload();
+  await expect(page.getByRole('navigation')).toBeVisible();
+  return { page, handle };
+}
+async function obsess(p: Page): Promise<void> {
+  for (let i = 0; i < 6; i++) await call(p, 'POST', '/v1/capture', { url: `https://open.spotify.com/track/w${i}`, title: `W ${i}` });
+  for (let i = 0; i < 7; i++) await call(p, 'POST', '/v1/capture', { url: 'https://open.spotify.com/track/husn', title: 'Husn' });
+  await p.reload();
+}
+async function axe(p: Page, where: string): Promise<void> {
+  const r = await new AxeBuilder({ page: p }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
+  expect(r.violations.map((v) => `${where}: ${v.id} ${v.nodes.map((x) => x.target.join(' ') + ' ' + x.any.map((a) => a.message).join()).join(' | ')}`)).toEqual([]);
+}
+async function fits(p: Page): Promise<void> {
+  expect(await p.evaluate(() => [document.documentElement, document.querySelector('main')!].every((e) => e.scrollWidth <= e.clientWidth))).toBe(true);
+}
+async function dragCard(p: Page, dx: number): Promise<void> {
+  const b = (await p.locator('.top-card').boundingBox())!;
+  await p.mouse.move(b.x + b.width / 2, b.y + 150); await p.mouse.down();
+  await p.mouse.move(b.x + b.width / 2 + dx, b.y + 150, { steps: 10 }); await p.mouse.up();
+}
+
+test('passkey sign-up, sign-out, sign-in and step-up', async ({ browser, browserName }) => {
+  test.skip(browserName !== 'chromium', 'needs a virtual authenticator');
+  const p = await open(browser);
+  const cdp = await p.context().newCDPSession(p);
+  await cdp.send('WebAuthn.enable');
+  await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } });
+  await p.goto(ORIGIN);
+  await axe(p, 'sign in');
+  await p.getByLabel('Handle').fill('passkey_fan'); await p.getByLabel('Country code').fill('IN'); await p.getByLabel('I am 18 or older').check();
+  await p.getByRole('button', { name: 'Create account with a passkey' }).click();
+  await p.getByRole('button', { name: 'Essential only' }).click();
+  await p.getByRole('link', { name: 'You' }).click();
+  await expect(p.getByRole('heading', { name: '@passkey_fan' })).toBeVisible();
+  await p.getByRole('button', { name: 'Sign out' }).click();
+  await p.getByRole('button', { name: 'Sign in with a passkey' }).click();
+  await expect(p.getByRole('heading', { name: '@passkey_fan' })).toBeVisible();
+  await owner.query("UPDATE app.sessions SET auth_at = now() - interval '1 hour'");
+  const dl = p.waitForEvent('download');
+  await p.getByRole('button', { name: 'Download my data' }).click();
+  expect((await dl).suggestedFilename()).toBe('echo-data.json');
+  await p.getByRole('button', { name: 'Delete account' }).click();
+  await p.getByRole('button', { name: 'Delete forever' }).click();
+  await expect(p.getByRole('button', { name: 'Sign in with a passkey' })).toBeVisible();
+  expect((await owner.query("SELECT 1 FROM app.users WHERE handle='passkey_fan'")).rowCount).toBe(0);
+  await clean(p);
+});
+test('consent choices are equal, unselected and unavoidable @all', async ({ browser }) => {
+  const { page: p, handle } = await dev(browser, {}, null);
+  const ids = ['c-essential', 'c-choose', 'c-all'];
+  const g = await p.evaluate((x) => x.map((i) => { const e = document.getElementById(i)!, r = e.getBoundingClientRect(), s = getComputedStyle(e); return { w: Math.round(r.width), h: Math.round(r.height), y: Math.round(r.y), font: s.fontSize + s.fontWeight, color: s.color, bg: s.backgroundColor, border: s.boxShadow }; }), ids);
+  expect(g[1]).toEqual(g[0]); expect(g[2]).toEqual(g[0]); expect(g[0]!.h).toBeGreaterThanOrEqual(44);
+  await axe(p, 'consent');
+  await p.keyboard.press('Escape');
+  await expect(p.locator('#c-all')).toBeVisible();
+  await p.locator('#c-choose').click();
+  expect(await p.locator('dialog [aria-checked=true]').count()).toBe(0);
+  await p.locator('#c-essential').click();
+  await expect(p.locator('dialog')).toHaveCount(0);
+  const u = (await owner.query('SELECT * FROM app.users WHERE handle=$1', [handle])).rows[0];
+  expect([u.taste_consent, u.ads_consent, u.partner_consent, u.sensitive_consent]).toEqual([false, false, false, false]);
+  await p.getByRole('link', { name: 'Friends' }).click();
+  await p.waitForTimeout(300);
+  expect((await owner.query('SELECT 1 FROM app.user_behavior_events WHERE user_id=$1', [u.user_id])).rowCount).toBe(0);
+  await clean(p);
+});
+test('accept all excludes sensitive items', async ({ browser }) => {
+  const { page: p, handle } = await dev(browser, {}, null);
+  await p.locator('#c-all').click(); await expect(p.locator('dialog')).toHaveCount(0);
+  const u = (await owner.query('SELECT * FROM app.users WHERE handle=$1', [handle])).rows[0];
+  expect([u.taste_consent, u.ads_consent, u.partner_consent, u.sensitive_consent]).toEqual([true, true, true, false]);
+});
+test('GPC is honored and shown', async ({ browser }) => {
+  const { page: p, handle } = await dev(browser, { extraHTTPHeaders: { 'sec-gpc': '1' } }, null);
+  await expect(p.getByText('Global Privacy Control honored')).toBeVisible();
+  await p.locator('#c-all').click(); await expect(p.locator('dialog')).toHaveCount(0);
+  expect((await owner.query('SELECT partner_consent c FROM app.users WHERE handle=$1', [handle])).rows[0].c).toBe(false);
+  await p.getByRole('link', { name: 'You' }).click();
+  await expect(p.locator('#sw-partner')).toBeDisabled();
+});
+test('drag to post, collide and talk', async ({ browser }) => {
+  const a = await dev(browser), b = await dev(browser);
+  await obsess(a.page); await obsess(b.page);
+  await call(a.page, 'POST', '/v1/circle', { handle: b.handle }); await call(b.page, 'POST', '/v1/circle', { handle: a.handle });
+  for (const { page: p } of [a, b]) {
+    await expect(p.locator('.top-card')).toBeVisible();
+    await dragCard(p, 25); await expect(p.locator('dialog')).toHaveCount(0);
+    await dragCard(p, 180); await expect(p.locator('#publish')).toBeVisible();
+    await p.keyboard.press('Escape'); await expect(p.locator('dialog')).toHaveCount(0);
+    await p.waitForTimeout(700);
+    expect(await p.locator('.top-card').evaluate((e) => new DOMMatrix(getComputedStyle(e).transform).e)).toBeCloseTo(0, 0);
+    await p.locator('#b-post').click();
+    await p.getByRole('button', { name: 'Stub' }).click();
+    await p.getByLabel('Your one-line take').fill('<img src=x onerror=alert(1)>');
+    await axe(p, 'compose');
+    await p.locator('#publish').click();
+    await expect(p.getByRole('heading', { name: 'Friends' })).toBeVisible();
+  }
+  const p = b.page;
+  await expect(p.getByText('collided')).toBeVisible();
+  expect(await p.locator('img').count()).toBe(0);
+  await axe(p, 'collision'); await fits(p);
+  await p.getByRole('button', { name: 'Thread about Husn' }).click();
+  await p.getByRole('textbox', { name: 'Message' }).fill('same'); await p.getByRole('button', { name: 'Send' }).click();
+  await expect(p.getByRole('log').getByText('same')).toBeVisible();
+  await axe(p, 'thread');
+  await a.page.reload(); await a.page.getByRole('button', { name: 'Thread about Husn' }).click();
+  await expect(a.page.getByRole('log').getByText('same')).toBeVisible();
+  await p.keyboard.press('Escape');
+  await p.getByRole('link', { name: 'Tonight' }).click();
+  await expect(p.getByRole('heading', { name: 'Posted for today' })).toBeVisible();
+  await clean(p); await clean(a.page);
+});
+test('drag to delete, undo, then delete for good', async ({ browser }) => {
+  const { page: p, handle } = await dev(browser); await obsess(p);
+  await expect(p.locator('.top-card')).toBeVisible();
+  await dragCard(p, -180);
+  await p.getByRole('button', { name: 'Undo' }).click();
+  await expect(p.locator('.top-card')).toBeVisible();
+  await p.locator('#b-del').click();
+  await expect(p.getByRole('heading', { name: 'Nothing unusual today' })).toBeVisible();
+  await expect.poll(async () => (await owner.query('SELECT 1 FROM app.draft_inbox d JOIN app.users u USING (user_id) WHERE handle=$1', [handle])).rowCount, { timeout: 9000 }).toBe(0);
+  await clean(p);
+});
+test('share target, blocklist and Ghost Mode', async ({ browser, browserName }) => {
+  test.skip(browserName !== 'chromium');
+  const { page: p } = await dev(browser);
+  await p.evaluate(async () => { await navigator.serviceWorker.ready; });
+  await p.reload();
+  await p.evaluate(() => { const f = document.createElement('form'); f.method = 'post'; f.action = '/share'; for (const [k, v] of [['title', 'Espresso'], ['text', 'listen https://open.spotify.com/track/e1?si=x']]) { const i = document.createElement('input'); i.name = k!; i.value = v!; f.append(i); } document.body.append(f); f.submit(); });
+  await expect(p.getByRole('heading', { name: 'Save this share?' })).toBeVisible();
+  expect(p.url()).toBe(`${ORIGIN}/#log`);
+  await p.locator('#save').click();
+  await expect(p.getByRole('listitem').getByText('Espresso')).toBeVisible();
+  await p.getByLabel('Link').fill('https://mybank.com/a'); await p.getByLabel('Title').fill('Statement'); await p.locator('#save').click();
+  await expect(p.getByText('Blocked: this looks like a banking or payment page')).toBeVisible();
+  await p.locator('#ghost').click(); await expect(p.locator('#ghost')).toHaveText('Ghost on');
+  await p.getByLabel('Link').fill('https://youtu.be/abcdef1'); await p.getByLabel('Title').fill('V'); await p.locator('#save').click();
+  await expect(p.getByText('Ghost Mode is on, so nothing was saved.')).toBeVisible();
+  await clean(p);
+});
+test('telemetry records the feed with consent, and stops in Ghost Mode', async ({ browser }) => {
+  const { page: p, handle } = await dev(browser, {}, { taste: true, ads: true });
+  await obsess(p); await p.locator('#b-post').click(); await p.locator('#publish').click();
+  await expect(p.getByRole('article')).toBeVisible();
+  await p.waitForTimeout(600); await p.getByRole('link', { name: 'You' }).click();
+  const types = async () => (await owner.query('SELECT type, dwell_ms, ads_eligible FROM app.user_behavior_events e JOIN app.users u USING (user_id) WHERE handle=$1', [handle])).rows;
+  await expect.poll(async () => (await types()).map((x) => x.type), { timeout: 15_000 }).toEqual(expect.arrayContaining(['SESSION_START', 'TAP', 'DRAFT_OPEN', 'PUBLISH', 'IMPRESSION', 'DWELL']));
+  expect((await types()).find((x) => x.type === 'DWELL').dwell_ms).toBeGreaterThan(300);
+  await p.locator('#ghost').click(); await expect(p.locator('#ghost')).toHaveText('Ghost on');
+  await p.waitForTimeout(300);
+  const before = (await types()).length;
+  for (const l of ['Friends', 'Log', 'You']) await p.getByRole('link', { name: l }).click();
+  await p.waitForTimeout(11_000);
+  expect((await types()).length).toBe(before);
+});
+for (const colorScheme of ['light', 'dark'] as const) test(`every tab is accessible and fits, ${colorScheme} @all`, async ({ browser }) => {
+  const { page: p } = await dev(browser, { colorScheme, viewport: { width: 320, height: 640 } }); await obsess(p);
+  for (const l of ['Tonight', 'Friends', 'Log', 'You']) {
+    await p.getByRole('link', { name: l }).click();
+    await expect(p.getByRole('link', { name: l })).toHaveAttribute('aria-current', 'page');
+    await axe(p, `${l} ${colorScheme}`); await fits(p);
+  }
+  await clean(p);
+});
+test('page is quick and stable', async ({ browser, browserName }) => {
+  test.skip(browserName !== 'chromium');
+  const { page: p } = await dev(browser); await p.reload(); await expect(p.getByRole('navigation')).toBeVisible();
+  const m = await p.evaluate(() => new Promise<{ lcp: number; cls: number }>((res) => {
+    const out = { lcp: 0, cls: 0 };
+    new PerformanceObserver((l) => { for (const e of l.getEntries()) out.lcp = e.startTime; }).observe({ type: 'largest-contentful-paint', buffered: true });
+    new PerformanceObserver((l) => { for (const e of l.getEntries() as (PerformanceEntry & { value: number })[]) out.cls += e.value; }).observe({ type: 'layout-shift', buffered: true });
+    setTimeout(() => res(out), 600);
+  }));
+  console.log('local LCP ms', Math.round(m.lcp), 'CLS', m.cls.toFixed(3));
+  expect(m.lcp).toBeLessThan(1800); expect(m.cls).toBeLessThan(0.05);
+});
+test('screenshots', async ({ browser, browserName }) => {
+  test.skip(browserName !== 'chromium' || Boolean(process.env.CI));
+  const { page: p } = await dev(browser); await obsess(p); await expect(p.locator('.top-card')).toBeVisible();
+  await p.screenshot({ path: 'test-results/shots/tonight.png' });
+  await p.getByRole('link', { name: 'You' }).click(); await expect(p.locator('#sw-taste')).toBeVisible(); await p.screenshot({ path: 'test-results/shots/you.png' });
+  const q = await dev(browser, {}, null); await q.page.screenshot({ path: 'test-results/shots/consent.png' });
+});
