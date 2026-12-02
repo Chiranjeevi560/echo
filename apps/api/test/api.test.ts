@@ -538,8 +538,8 @@ describe('sprint 1: operations', () => {
     const exited = new Promise<number | null>((r) => child.on('exit', (code) => r(code)));
     const until = async (re: RegExp) => { for (let i = 0; i < 200 && !re.test(out); i++) await new Promise((r) => setTimeout(r, 50)); return re.exec(out); };
     const port = Number((await until(/listening at http:\/\/[^:]+:(\d+)/))?.[1]);
-    expect(port).toBeGreaterThan(0);
-    expect(await until(/"job ran"/)).not.toBeNull();
+    expect(port, out).toBeGreaterThan(0);
+    expect(await until(/"job ran"/), out).not.toBeNull();
     // Start a request, send only half its body, then ask the server to stop.
     const res = new Promise<number>((resolve, reject) => {
       const req = request({ port, host: '127.0.0.1', method: 'POST', path: '/v1/auth/passkey/login/options', headers: { origin: ORIGIN, 'content-type': 'application/json', 'content-length': 2 } },

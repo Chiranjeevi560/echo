@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import type { OAuthConfig } from './context.ts';
@@ -16,13 +17,17 @@ const oauth: OAuthConfig | undefined = process.env.OAUTH_ISSUER ? {
   issuer: env('OAUTH_ISSUER'), clientId: env('OAUTH_CLIENT_ID'), authorizationEndpoint: env('OAUTH_AUTHORIZATION_ENDPOINT'),
   tokenEndpoint: env('OAUTH_TOKEN_ENDPOINT'), jwksUri: env('OAUTH_JWKS_URI'), ...(process.env.OAUTH_CLIENT_SECRET ? { clientSecret: process.env.OAUTH_CLIENT_SECRET } : {}),
 } : undefined;
+// The API can run without the web app; serve its pages only when they have been built.
+const webRoot = fileURLToPath(new URL('../../web/dist', import.meta.url));
+const hasWeb = existsSync(webRoot);
 const pool = new pg.Pool({ connectionString: env('DATABASE_URL') });
 const app = buildServer({ pool, origin, devAuth, trustProxy: process.env.ECHO_TRUST_PROXY === '1', log: process.stdout,
-  webRoot: fileURLToPath(new URL('../../web/dist', import.meta.url)), ...(oauth ? { oauth } : {}),
+  ...(hasWeb ? { webRoot } : {}), ...(oauth ? { oauth } : {}),
   ...(process.env.ECHO_SECURITY_CONTACT ? { securityContact: process.env.ECHO_SECURITY_CONTACT } : {}) });
 // ECHO_DEV_LAN=1 lets a phone on the same Wi-Fi reach the development server. Anyone on that network can then sign up to it.
 const lan = devAuth && process.env.ECHO_DEV_LAN === '1';
 await app.listen({ port: Number(process.env.PORT ?? 3000), host: devAuth && !lan ? 'localhost' : '0.0.0.0' });
+if (!hasWeb) app.log.warn({}, 'no web build found; serving the API only');
 const worker = process.env.ECHO_WORKER === '0' ? null : startWorker(pool, app.log);
 // On SIGTERM: stop taking work, let in-flight requests finish, then close the database pool (ADR 0005).
 let closing = false;

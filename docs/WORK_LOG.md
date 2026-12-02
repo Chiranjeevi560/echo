@@ -289,3 +289,11 @@ that was already closed). It was fixed and the breakage seen to fail; the full r
 
 **Open:** phone passkeys and real sign-in (need a domain); account suspension and DSA statements of reasons;
 legal review of the texts; a real security contact for `security.txt`. CI has not run on this sprint.
+
+**CI update (run 46925093653, failed):** the real-server shutdown test failed in CI, and the mutation job stopped
+because the unchanged code must pass first. Cause: CI runs the tests before `npm run build`, so `apps/web/dist` did
+not exist and the server crashed at startup reading it. Locally the build folder was always there, so I never saw
+it. Reproduced locally by moving the build aside. Fix: the server serves web pages only when they are built and
+logs a warning otherwise (an API-only deployment is valid). The test now prints the server's output when it
+fails. Seen to pass with and without the build folder. My first look for the run also failed: I filtered by
+commit too early and concluded no run existed, when it was already there.

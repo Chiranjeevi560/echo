@@ -53,7 +53,7 @@ recognizer) are untested. Passkeys, the share sheet and notifications need a dev
 | Telemetry pipeline | Built, tested; saves, pauses, mutes and profile visits are accepted but no screen sends them yet |
 | Web app, share target, consent, inbox, feed, threads, preferences | Built, tested; PNG icons still needed for some installers |
 | Extension | Built, logic tested; server address is localhost until there is a domain |
-| CI | Runs on every push to the private repository; green |
+| CI | Runs on every push to the private repository; sprint 1 run 46925093653 failed (missing web build at test time), fix pending CI |
 
 ## Charter invariants
 
