@@ -1,31 +1,33 @@
 # Echo project report
 
 Date: 2026-12-02. Branch: `feat/echo-foundation-wave-1`. **Not ready to launch.**
-The five Wave 1 items are built and pass locally, with the gaps listed below. Waves 2 to 5 are not started.
+The five Wave 1 items are built and pass locally and in CI, with the gaps listed below. Waves 2 to 5 are not started.
 
 ## What was verified
 
 | Check | Result |
 |---|---|
-| Unit, property, database, API and extension-logic tests (real Postgres 17) | 109 of 109, ten runs in a row |
+| Unit, property, database, API and extension-logic tests (real Postgres 17) | 112 of 112, ten runs in a row locally |
 | Browser tests in Chrome: passkeys, consent, drag, share target, threads, telemetry | 12 of 12 |
 | axe WCAG 2.2 AA, light and dark, 320 px wide | No violations on the screens tested |
 | Hand-written mutations | 74 of 74 |
+| GitHub Actions, run 46774812632 | All three jobs passed: checks (112 tests), browser (14 passed in Chromium and Firefox, 1 screenshot-only test skipped), mutations (74 of 74) |
 | Typecheck, lint, `npm audit`, SBOM | Clean |
 | App JavaScript, gzip | 8.3 KB (budget 25) |
 | Local page load | LCP about 44 ms, CLS 0, on one laptop with no network |
 | Server entry point | Started and answered |
 
 An earlier 74 of 74 was false: the runner picked up a browser test that always failed, so every mutation looked caught.
-The runner now refuses to start unless the unmodified code passes. Screenshots also exposed a card showing 3 for 7 shares, now fixed and tested.
+The runner now refuses to start unless the unmodified code passes.
+The first CI run found one surviving mutation: a lock test depended on timing. Three lock tests now force the conflicting order, and each was seen to fail 5 of 5 times with its lock removed. Screenshots also exposed a card showing 3 for 7 shares, now fixed and tested.
 
 ## Not verified
 
-- CI has never run; nothing is pushed. The workflow parses as YAML.
 - The extension has not been loaded in a browser. Installed Chrome no longer accepts command-line extensions. Its logic is tested; its selectors on Spotify and Netflix are guesses.
 - Firefox runs only in CI. Safari is untested: WebKit needs a TLS test host.
 - OAuth was tested against a local provider, not Google or Apple.
 - Passkeys were tested with Chrome's virtual authenticator, not a phone.
+- Actions are pinned to commits, but there is no secret scanner in CI.
 - No load test, secret scan, screen-reader test or real Android share.
 
 ## Wave 1 items
@@ -36,7 +38,7 @@ The runner now refuses to start unless the unmodified code passes. Screenshots a
 | Telemetry pipeline | Built, tested; saves, pauses, mutes and profile visits are accepted but no screen sends them yet |
 | Web app, share target, consent, inbox, feed, threads, preferences | Built, tested; PNG icons still needed for some installers |
 | Extension | Built, logic tested; server address is localhost until there is a domain |
-| CI | Written, not run |
+| CI | Runs on every push to the private repository; green |
 
 ## Charter invariants
 
@@ -85,7 +87,7 @@ Judgement, not measurement. Unbuilt work scores 0.
 | Monetization | 5 |
 | Culture Radar and analytics | 5 |
 | Web client and accessibility | 65 |
-| CI, supply chain and rollout | 30 |
+| CI, supply chain and rollout | 40 |
 
 Mean: **36 of 100** (22 before this wave's work).
 
