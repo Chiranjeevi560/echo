@@ -13,7 +13,8 @@ The five Wave 1 items are built and pass locally and in CI, with the gaps listed
 | axe WCAG 2.2 AA, light and dark, 320 px wide | No violations on the screens tested |
 | Hand-written mutations | 86 of 86 locally, across backend and mobile tests (81 on the first run; five gaps fixed) |
 | GitHub Actions, run 46774812632 (before the phone app) | All three jobs passed: checks (112 tests), browser (14 passed in Chromium and Firefox, 1 screenshot-only test skipped), mutations (74 of 74) |
-| GitHub Actions, run 46875783023 (phone app) | Checks passed (138 and 19 tests), mutations passed (86 of 86). **Browser job failed**: 21 passed, 1 failed (a race in the phone telemetry test, now fixed and passing 5 of 5 locally; not yet rerun in CI) |
+| GitHub Actions, run 46875783023 (phone app) | Checks and mutations passed. Browser job failed: a race in the phone telemetry test |
+| GitHub Actions, run 46879044727 (test fix and matrix) | **All three jobs passed**: checks (138 and 19 tests, matrix scores match), browser (22 passed in Chromium and Firefox), mutations (86 of 86) |
 | Typecheck, lint, `npm audit`, SBOM | Clean |
 | Web app JavaScript, gzip | 9.1 KB (budget 25) |
 | Local page load | LCP about 44 ms, CLS 0, on one laptop with no network |

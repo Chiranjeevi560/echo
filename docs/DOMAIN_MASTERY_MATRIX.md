@@ -35,12 +35,12 @@ sprint (see `CLAUDE.md`). First audit: 2026-12-02, at commit `9c737b4` plus the 
 | D08 Security and cryptography | 19 | 10 | 1 | 5 | 3 | 55 |
 | D09 Privacy engineering and legal compliance | 18 | 6 | 3 | 7 | 2 | 40 |
 | D10 Trust, safety and integrity | 15 | 5 | 2 | 7 | 1 | 39 |
-| D11 CI/CD, supply chain and quality | 16 | 7 | 4 | 4 | 1 | 54 |
+| D11 CI/CD, supply chain and quality | 16 | 8 | 3 | 4 | 1 | 58 |
 | D12 Reliability and disaster recovery | 13 | 0 | 1 | 10 | 2 | 3 |
 | D13 Observability and dashboards | 10 | 0 | 1 | 9 | 0 | 4 |
 | D14 Discovery, growth, SEO, GEO and ASO | 14 | 0 | 0 | 14 | 0 | 0 |
 | D15 Store release, FinOps, i18n and readiness | 14 | 0 | 1 | 10 | 3 | 3 |
-| **All** | 227 | 46 | 38 | 127 | 16 | **26** |
+| **All** | 227 | 47 | 37 | 127 | 16 | **26** |
 <!-- scores:end -->
 
 ## Decisions this matrix needs from the product owner
@@ -278,7 +278,7 @@ All of D07 sits behind the ADR 0003 limits: consent, GPC, no sensitive, health o
 | D11-06 | Six charter invariants | fast-check properties for privacy, one card and collisions, firewall, AS OF JOIN, privacy budgets, ad budgets | PARTIAL | P3 | 2 of 6 exist |
 | D11-07 | Fail-closed mutation testing | Runner refuses a failing baseline; every mutation caught | VERIFIED_100 | P1 | 86 of 86 in CI run 46875783023 |
 | D11-08 | Three browser engines | Chromium, Firefox and WebKit with axe | PARTIAL | P1 | No WebKit (D03-04) |
-| D11-09 | Green CI on the branch head | All jobs pass on the latest commit | PARTIAL | P1 | Run 46875783023: browser job failed on a test race, fixed in the commit that adds this file |
+| D11-09 | Green CI on the branch head | All jobs pass on the latest commit | VERIFIED_100 | P1 | Run 46879044727 on `fbceed3`: all three jobs green; keep it green |
 | D11-10 | Native end-to-end tests | Maestro flows on iOS and Android | NOT_STARTED | P2 | None |
 | D11-11 | Cloud builds | EAS builds for both platforms in CI | EXTERNAL_BLOCKED | P2 | Needs an Expo account |
 | D11-12 | SBOM | CycloneDX SBOM kept as a build artifact | PARTIAL | P1 | Generated and discarded |

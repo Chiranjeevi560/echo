@@ -242,3 +242,7 @@ SRE, observability, store release), not because anything got worse.
 **Not done (by instruction):** no feature code. The recommended first sprint is at the end of the matrix.
 
 **Not verified:** CI has not yet run the test fix or the new matrix step (not pushed).
+
+**Update, same day:** pushed `4603a5c` and `fbceed3`. CI run 46879044727 passed all three jobs: checks (138
+backend and 19 mobile tests, matrix scores match their rows), browser (22 of 22 in Chromium and Firefox) and
+mutations (86 of 86). D11-09 (green CI on the branch head) moved to verified; the platform score is unchanged at 26.
