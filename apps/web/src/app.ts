@@ -288,7 +288,9 @@ function report(kind: 'CARD' | 'MESSAGE' | 'USER', id: number, what: string): vo
     }, 'btn', { id: 'send-report' }))]);
 }
 async function blockOrMute(path: 'blocks' | 'mutes', userId: number, who: string): Promise<void> {
-  await api('POST', `/v1/${path}`, { userId }); await render();
+  await api('POST', `/v1/${path}`, { userId });
+  if (path === 'mutes') track({ type: 'MUTE', surface: 'safety' });
+  await render();
   toast(path === 'blocks' ? `Blocked @${who}. They can no longer see your cards or add you.` : `Muted @${who}. They are not told.`);
 }
 
@@ -361,7 +363,7 @@ async function log(): Promise<Kid[]> {
       // The server checks again.
       const item = { url: val('url'), title: val('title') }, g = guardCapture(item);
       if (!g.allowed) { toast(errorText('BLOCKED', g.reason)); return; }
-      await api('POST', '/v1/capture', item); await render(); toast('Saved to your log'); }); } },
+      await api('POST', '/v1/capture', item); track({ type: 'SAVE', surface: 'log' }); await render(); toast('Saved to your log'); }); } },
       h('h2', {}, s ? 'Save this share?' : 'Share to Echo'), field('url', 'Link', { type: 'url', required: true, value: s?.url ?? '', maxlength: 2000 }), field('title', 'Title', { required: true, value: s?.title ?? '', maxlength: 200 }),
       h('button', { class: 'btn', id: 'save' }, 'Save')),
     items.length ? h('ul', { class: 'list panel' }, ...items.map((i) => h('li', {}, h('div', {}, i.title, h('p', { class: 'muted small' }, i.sensitive ? 'Sensitive' : i.proof === 'VERIFIED' ? 'Captured automatically' : 'Logged by hand')),
@@ -387,7 +389,14 @@ async function you(): Promise<Kid[]> {
     h('section', { class: 'panel', 'aria-label': 'Circle' }, h('h2', {}, 'Who sees your cards'), h('form', { class: 'row', onsubmit: (e: Event) => { e.preventDefault(); void act(async () => {
       const q = val('add').replace(/^@/, ''); track({ type: 'SEARCH', surface: 'circle', query: q }); await api('POST', '/v1/circle', { handle: q }); await render(); toast(`Added @${q}`);
     }); } }, h('input', { id: 'add', class: 'field', 'aria-label': 'Handle to add', placeholder: 'handle', autocapitalize: 'none', autocomplete: 'off' }), h('button', { class: 'btn' }, 'Add')),
-      h('ul', { class: 'list' }, ...people.map((p) => h('li', {}, h('div', {}, `@${p.handle}`, h('p', { class: 'muted small' }, p.seesMe && p.iSee ? 'You see each other' : p.seesMe ? 'Sees your cards' : 'Shares with you')),
+      h('ul', { class: 'list' }, ...people.map((p) => h('li', {}, h('div', {}, btn(`@${p.handle}`, () => {
+        // A profile visit (D05-03): opening a person shows what you share and how to mute them.
+        const d = $(`#who-${p.id}`)!, open = d.hidden; d.hidden = !open;
+        $(`[aria-controls="who-${p.id}"]`)?.setAttribute('aria-expanded', String(open));
+        if (open) track({ type: 'PROFILE_VISIT', surface: 'circle' });
+      }, 'link', { 'aria-controls': `who-${p.id}`, 'aria-expanded': 'false' }), h('p', { class: 'muted small' }, p.seesMe && p.iSee ? 'You see each other' : p.seesMe ? 'Sees your cards' : 'Shares with you'),
+        h('p', { id: `who-${p.id}`, class: 'small', hidden: true }, p.iSee ? 'Their cards reach your feed. ' : 'Their cards do not reach your feed. ',
+          btn('Mute', () => blockOrMute('mutes', p.id, p.handle), 'link', { 'aria-label': `Mute ${p.handle}` }))),
         h('div', { class: 'row' }, btn('Remove', async () => { await api('DELETE', `/v1/circle/${p.id}`); await render(); }, 'btn quiet sm', { 'aria-label': `Remove ${p.handle}` }),
           btn('Report', () => report('USER', p.id, `@${p.handle}`), 'btn quiet sm', { 'aria-label': `Report ${p.handle}` }),
           btn('Block', () => blockOrMute('blocks', p.id, p.handle), 'btn quiet sm', { 'aria-label': `Block ${p.handle}` })))))),

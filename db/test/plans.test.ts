@@ -1,0 +1,57 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type pg from 'pg';
+import { asUser } from '../../apps/api/src/infrastructure/adapters/postgres/database.ts';
+import { startPg } from './pg.ts';
+
+// Query plan gate (D04-07): with realistic volume (tens of thousands of rows), every hot query runs as a real person
+// under row-level security and must not sequentially scan a large table. The SQL is the routes' own SQL.
+let db: ReturnType<typeof startPg>, owner: pg.Pool, api: pg.Pool, me: number;
+beforeAll(async () => {
+  db = startPg(); await db.migrate(); owner = db.pool('owner'); api = db.pool('echo_api');
+  await owner.query(`
+    INSERT INTO app.users (handle, country_iso, zone, adult, terms_version, terms_at, taste_consent) SELECT 'p_' || g, 'IN', 'Asia/Kolkata', true, 1, now(), true FROM generate_series(1, 5000) g;
+    INSERT INTO app.cultural_entities (domain, slug, canonical_url) SELECT 'MUSIC', 'track/' || g, 'https://open.spotify.com/track/' || g FROM generate_series(1, 2000) g;
+    INSERT INTO app.inner_circle (owner_id, member_id) SELECT u.user_id, v.user_id FROM app.users u JOIN app.users v ON v.user_id BETWEEN u.user_id + 1 AND u.user_id + 10;
+    INSERT INTO app.captures (user_id, entity_id, proof, title, intensity, sensitive, source, captured_at)
+      SELECT 1 + (g % 5000), 1 + (g % 2000), 'LOGGED', 'T', 1, false, 'APP', now() - (g % 72) * interval '1 hour' FROM generate_series(1, 40000) g;
+    INSERT INTO app.publish_days SELECT 1 + (g % 5000), current_date - (g / 5000) FROM generate_series(0, 19999) g;
+    INSERT INTO app.published_cards (user_id, publish_day, entity_id, anomaly_type, anomaly_score, proof, take, theme, title, explanation, created_at)
+      SELECT 1 + (g % 5000), current_date - (g / 5000), 1 + (g % 2000), 'OBSESSION_STREAK', 3, 'LOGGED', NULL, 'rings', 'T', '{}', now() - (g / 5000) * interval '1 day' FROM generate_series(0, 19999) g;
+    INSERT INTO app.thread_messages (entity_id, user_id, body) SELECT 1 + (g % 2000), 1 + (g % 5000), 'hi' FROM generate_series(1, 20000) g;
+    INSERT INTO app.user_behavior_events (user_id, event_id, type, surface, source, sensitive, ads_eligible, occurred_at)
+      SELECT 1 + (g % 5000), gen_random_uuid(), 'TAP', 'feed', 'APP', false, false, now() - (g % 1000) * interval '1 minute' FROM generate_series(1, 40000) g;
+    ANALYZE;`);
+  me = 2500;
+}, 180_000);
+afterAll(async () => { await owner?.end(); await api?.end(); db?.stop(); });
+
+type Node = { 'Node Type': string; 'Relation Name'?: string; 'Actual Rows': number; 'Actual Loops': number; 'Rows Removed by Filter'?: number; Plans?: Node[] };
+/** Sequential scans that read more than 1,000 rows. A scan of an empty month or a small lookup table is cheap and
+ *  allowed; reading a big table front to back is not. */
+const read = (n: Node) => (n['Actual Rows'] + (n['Rows Removed by Filter'] ?? 0)) * n['Actual Loops'];
+const scans = (n: Node): string[] => [...(n['Node Type'] === 'Seq Scan' && read(n) > 1000 ? [`${n['Relation Name']}:${read(n)}`] : []), ...(n.Plans ?? []).flatMap(scans)];
+const plan = async (sql: string, params: unknown[] = []) => asUser(api, me, async (c) =>
+  (await c.query(`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${sql}`, params)).rows[0]['QUERY PLAN'][0] as { Plan: Node; 'Execution Time': number }, new Date());
+
+describe('query plans at scale', () => {
+  const hot: [string, string, unknown[]][] = [
+    ['feed', `SELECT p.*, p.publish_day::text AS day, (SELECT e.domain FROM app.cultural_entities e WHERE e.entity_id = p.entity_id) AS domain FROM app.published_cards p WHERE p.created_at > app.clock() - interval '72 hours'
+      AND NOT EXISTS (SELECT 1 FROM app.mutes m WHERE m.muter_id = app.uid() AND m.muted_id = p.user_id) ORDER BY p.created_at DESC, p.card_id DESC LIMIT 2000`, []],
+    ['today count', `SELECT count(*)::int n FROM app.captures WHERE user_id = app.uid() AND entity_id = $1 AND (captured_at AT TIME ZONE 'Asia/Kolkata')::date = (app.clock() AT TIME ZONE 'Asia/Kolkata')::date`, [7]],
+    ['log', 'SELECT c.capture_id, c.title FROM app.captures c JOIN app.cultural_entities e USING (entity_id) WHERE c.user_id = app.uid() ORDER BY capture_id DESC LIMIT 50', []],
+    ['thread', `SELECT * FROM app.thread_messages t WHERE entity_id = $1 AND NOT EXISTS (SELECT 1 FROM app.mutes m WHERE m.muter_id = app.uid() AND m.muted_id = t.user_id) ORDER BY message_id DESC LIMIT 100`, [500]],
+    ['drafts', `SELECT d.draft_id FROM app.draft_inbox d WHERE d.draft_day = current_date ORDER BY slot`, []],
+    ['events by person', 'SELECT * FROM app.user_behavior_events WHERE user_id = app.uid() ORDER BY occurred_at DESC LIMIT 50', []],
+    ['circle', 'SELECT * FROM app.people()', []],
+    ['sessions', 'SELECT * FROM app.my_sessions(20)', []],
+  ];
+  it.each(hot)('%s: no sequential scan of a large table, under 50 ms', async (_name, sql, params) => {
+    const p = await plan(sql, params);
+    expect(scans(p.Plan)).toEqual([]);
+    expect(p['Execution Time']).toBeLessThan(50);
+  });
+  it('the gate itself catches a sequential scan', async () => {
+    const p = await plan("SELECT count(*) FROM app.cultural_entities WHERE canonical_url LIKE '%9%'");
+    expect(scans(p.Plan)).toEqual(['cultural_entities:2000']);
+  });
+});

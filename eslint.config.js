@@ -3,7 +3,7 @@ import tseslint from 'typescript-eslint';
 // that layer may not import. apps/api/test/architecture.test.ts proves every forbidden import fails.
 const IO = ['pg', 'fastify', 'fs', 'fs/*', 'http', 'https', 'net', 'node:fs', 'node:fs/*', 'node:http', 'node:https', 'node:net'];
 /** Vendor SDKs live only in apps/api/src/infrastructure/adapters (D01-13). */
-const VENDORS = ['pg', 'pg/*', 'jose', 'jose/*', '@simplewebauthn/*', '@aws-sdk/*', 'openai', 'expo-server-sdk', 'firebase-admin', 'web-push'];
+const VENDORS = ['pg', 'pg/*', 'jose', 'jose/*', '@simplewebauthn/*', '@electric-sql/*', '@aws-sdk/*', 'openai', 'expo-server-sdk', 'firebase-admin', 'web-push'];
 const msg = (why) => ({ message: why });
 const vendorBan = VENDORS.map((name) => ({ group: [name], ...msg('Vendor SDKs belong in infrastructure/adapters (D01-13).') }));
 const COMMERCE = ['**/ads', '**/ads/**', '**/culture-radar', '**/culture-radar/**', '**/commerce', '**/commerce/**'];

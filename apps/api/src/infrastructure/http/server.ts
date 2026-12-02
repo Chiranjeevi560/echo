@@ -10,11 +10,15 @@ import { ingestionRoutes } from '../../modules/ingestion/http.ts';
 import { privacyRoutes } from '../../modules/privacy/http.ts';
 import { safetyRoutes } from '../../modules/safety/http.ts';
 import { circleRoutes } from '../../modules/taste-graph/http.ts';
+import { releaseRoutes } from '../../modules/release/http.ts';
 import { oidcProvider } from '../adapters/oauth/oidc.ts';
 import { pgDatabase } from '../adapters/postgres/database.ts';
 import { webAuthnPasskeys } from '../adapters/webauthn/passkeys.ts';
 import { cookie, hash, HttpError, LIMITS, SESSION_COOKIE, type Deps, type Options, type RateClass } from './context.ts';
+import { addDeprecationHeaders } from './deprecation.ts';
+import { idempotency } from './idempotency.ts';
 import { isGpc } from './kit.ts';
+import { collectRoutes } from './openapi.ts';
 
 const DB_ERRORS: Record<string, [number, ErrorCode]> = {
   EC001: [404, 'DRAFT_NOT_FOUND'], EC002: [409, 'GHOST_MODE'], EC004: [404, 'NO_SUCH_PERSON'], EC005: [409, 'CIRCLE_FULL'], EC006: [404, 'NOT_FOUND'],
@@ -38,6 +42,8 @@ export function buildServer(opts: Options) {
   const app = Fastify({ bodyLimit: 16_384, logger: log ? { level: 'info', stream: log, serializers: LOG_SERIALIZERS } : false,
     genReqId: (req) => { const h = req.headers['x-request-id']; return typeof h === 'string' && REQUEST_ID.test(h) ? h : randomUUID(); }, trustProxy: trustProxy ? (_addr: string, hop: number) => hop < 1 : false, ajv: { customOptions: { removeAdditional: false, coerceTypes: 'array' } } });
   app.decorateRequest('session', null);
+  const routes = collectRoutes(app);
+  app.decorate('routeTable', routes);
 
   app.addHook('onRequest', async (req, rep) => {
     const cfg = req.routeOptions.config;
@@ -78,6 +84,8 @@ export function buildServer(opts: Options) {
     if (!rep.hasHeader('cache-control')) rep.header('cache-control', 'no-store');
     if (!rep.hasHeader('content-security-policy')) rep.header('content-security-policy', "default-src 'none'; frame-ancestors 'none'");
     if (isGpc(req)) rep.header('x-gpc-honored', '1');
+    const dep = req.routeOptions.config?.deprecated;
+    if (dep) addDeprecationHeaders(rep, dep);
   });
   // One shape for every failure: { error: code from the shared list, message: the words people see } (D01-08).
   const fail = (rep: FastifyReply, status: number, code: ErrorCode, extra: Record<string, unknown> = {}) => rep.code(status).send({ error: code, message: ERRORS[code], ...extra });
@@ -92,10 +100,11 @@ export function buildServer(opts: Options) {
   });
   app.setNotFoundHandler({ preHandler: [] }, (_req, rep) => fail(rep, 404, 'NOT_FOUND'));
 
+  idempotency(app, db, opts.now ?? (() => new Date()));
   // Composition: ports built once from the options, then every module's controllers (ADR 0006).
   const deps: Deps = { ...opts, db, passkeys: webAuthnPasskeys(origin), oidc: opts.oauth ? oidcProvider(opts.oauth) : null };
   authRoutes(app, deps);
-  for (const register of [identityRoutes, privacyRoutes, ingestionRoutes, feedRoutes, safetyRoutes, circleRoutes]) register(app, deps);
+  for (const register of [identityRoutes, privacyRoutes, ingestionRoutes, feedRoutes, safetyRoutes, circleRoutes, releaseRoutes]) register(app, deps);
   app.get('/.well-known/gpc.json', { config: { public: true } }, async () => ({ gpc: true, lastUpdate: '2026-12-02' }));
   app.get('/healthz', { config: { public: true, probe: true } }, async () => ({ ok: true }));
   app.get('/readyz', { config: { public: true, probe: true } }, async (_req, rep) => {

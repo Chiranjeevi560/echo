@@ -5,7 +5,7 @@ import { cleanText, guardCapture, isSecretText, isSpecialCategory } from '../../
 import { body, HttpError, session, type Deps } from '../../infrastructure/http/context.ts';
 import { idParam, int, runner, self, UUID } from '../../infrastructure/http/kit.ts';
 
-interface Ev { event_id: string; type: string; surface: string; occurred_at: string; entity_id?: number; card_id?: number; dwell_ms?: number; scroll_pct?: number; query?: string }
+interface Ev { event_id: string; type: string; surface: string; occurred_at: string; entity_id?: number; card_id?: number; dwell_ms?: number; scroll_pct?: number; query?: string; session_id?: string }
 const family = (ua = '') => (/Firefox/.test(ua) ? 'Firefox' : /Edg\//.test(ua) ? 'Edge' : /Chrome/.test(ua) ? 'Chrome' : /Safari/.test(ua) ? 'Safari' : 'Other') + (/Mobile|Android|iPhone/.test(ua) ? ' mobile' : ' desktop');
 
 /** Captures, the private log and behavior events. */
@@ -52,6 +52,7 @@ export function ingestionRoutes(app: FastifyInstance, { now = () => new Date(), 
     schema: { body: body(['events'], { events: { type: 'array', minItems: 1, maxItems: 50, items: body(['event_id', 'type', 'surface', 'occurred_at'], {
       event_id: { type: 'string', pattern: UUID }, type: { enum: TYPES }, surface: { type: 'string', pattern: '^[a-z_]{1,32}$' }, occurred_at: { type: 'string', pattern: '^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d{1,3})?Z$' },
       entity_id: int(9007199254740991), card_id: int(9007199254740991), dwell_ms: int(86_400_000), scroll_pct: int(100), query: { type: 'string', maxLength: 120 },
+      session_id: { type: 'string', pattern: UUID }, // the client's foreground session (D05-07)
     }) } }) },
   }, async (req) => {
     const rows = req.body.events.map((e) => {

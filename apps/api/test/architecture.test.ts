@@ -54,3 +54,20 @@ describe('architecture fitness rules', () => {
     expect(files.length).toBeGreaterThan(10);
   });
 });
+
+describe('decisions and configuration are documented', () => {
+  const root = new URL('../../..', import.meta.url).pathname;
+  it('every ADR is listed in the index', () => {
+    const files = readdirSync(join(root, 'docs/adr')).filter((f) => /^\d{4}-.*\.md$/.test(f));
+    const index = readFileSync(join(root, 'docs/adr/README.md'), 'utf8');
+    expect(files.length).toBeGreaterThanOrEqual(8);
+    for (const f of files) expect([f, index.includes(`(${f})`)]).toEqual([f, true]);
+  });
+  it('every environment variable the API reads is in .env.example', () => {
+    const main = readFileSync(join(root, 'apps/api/src/main.ts'), 'utf8') + readFileSync(join(root, 'apps/api/src/domain/devAuth.ts'), 'utf8');
+    const used = new Set([...main.matchAll(/(?:process\.env\.|env\.|env\(')([A-Z_]{3,})/g)].map((m) => m[1]!).filter((v) => v !== 'NODE_ENV'));
+    const documented = readFileSync(join(root, '.env.example'), 'utf8');
+    expect(used.size).toBeGreaterThan(8);
+    for (const v of used) expect([v, new RegExp(`^${v}=`, 'm').test(documented)]).toEqual([v, true]);
+  });
+});

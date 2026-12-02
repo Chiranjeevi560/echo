@@ -160,6 +160,40 @@ CREATE FUNCTION app.outbox_retry(p_id bigint, p_error text) RETURNS void LANGUAG
   UPDATE app.outbox_events SET attempts = attempts + 1, last_error = left(p_error, 500),
     available_at = now() + least(interval '1 hour', interval '5 seconds' * power(2, attempts)) WHERE outbox_id = p_id $$;
 
+-- Push tokens (D02-15): registered by the phone after the person allows notifications. The outbox worker delivers.
+CREATE TABLE app.push_tokens (
+  token text PRIMARY KEY CHECK (token ~ '^ExponentPushToken\[[A-Za-z0-9_-]{10,200}\]$'),
+  user_id bigint NOT NULL REFERENCES app.users ON DELETE CASCADE,
+  platform text NOT NULL CHECK (platform IN ('ios', 'android')),
+  created_at timestamptz NOT NULL DEFAULT now(), last_sent_at timestamptz
+);
+CREATE INDEX ON app.push_tokens (user_id);
+CREATE POLICY own ON app.push_tokens TO echo_authenticated USING (user_id = app.uid()) WITH CHECK (user_id = app.uid());
+GRANT SELECT, DELETE ON app.push_tokens TO echo_authenticated;
+-- A token moves to whoever registers it last (a phone handed to someone else), at most 10 per person.
+CREATE FUNCTION app.register_push_token(p_token text, p_platform text) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+BEGIN
+  IF app.uid() IS NULL THEN RAISE EXCEPTION 'not signed in' USING ERRCODE = '28000'; END IF;
+  INSERT INTO app.push_tokens (token, user_id, platform) VALUES (p_token, app.uid(), p_platform)
+    ON CONFLICT (token) DO UPDATE SET user_id = app.uid(), platform = p_platform, created_at = now();
+  DELETE FROM app.push_tokens WHERE user_id = app.uid() AND token IN (
+    SELECT token FROM app.push_tokens WHERE user_id = app.uid() ORDER BY created_at DESC OFFSET 10);
+END $$;
+-- Who is told about an outbox event: friends who can see it, never the author, never someone who muted the author.
+CREATE FUNCTION app.push_targets(p_outbox bigint) RETURNS TABLE (user_id bigint, token text, author text)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT DISTINCT t.user_id, t.token, a.handle
+  FROM app.outbox_events o JOIN app.users a ON a.user_id = o.user_id
+  JOIN app.inner_circle i ON i.owner_id = o.user_id
+  JOIN app.push_tokens t ON t.user_id = i.member_id
+  WHERE o.outbox_id = p_outbox AND i.member_id <> o.user_id
+    AND NOT EXISTS (SELECT 1 FROM app.mutes m WHERE m.muter_id = i.member_id AND m.muted_id = o.user_id)
+    AND NOT EXISTS (SELECT 1 FROM app.blocks b WHERE (b.blocker_id, b.blocked_id) IN ((i.member_id, o.user_id), (o.user_id, i.member_id)))
+    AND (o.topic = 'CARD_PUBLISHED' OR EXISTS (SELECT 1 FROM app.published_cards p WHERE p.user_id = i.member_id AND p.entity_id = (o.payload->>'entity_id')::bigint))
+  LIMIT 500 $$;
+CREATE FUNCTION app.drop_push_token(p_token text) RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path = '' AS $$
+  DELETE FROM app.push_tokens WHERE token = p_token $$;
+
 -- 5. Feature flags (D01-11): typed, off by default, every change audited.
 CREATE TABLE app.feature_flags (
   name text PRIMARY KEY CHECK (name ~ '^FF_[A-Z_]{2,40}$'), enabled boolean NOT NULL DEFAULT false,
@@ -247,6 +281,7 @@ CREATE OR REPLACE FUNCTION app.export_me() RETURNS jsonb LANGUAGE sql STABLE SEC
       FROM app.reports r, me WHERE r.reporter_id = me.id),
     'recovery_codes', (SELECT jsonb_build_object('unused', count(*)) FROM app.recovery_codes c, me WHERE c.user_id = me.id),
     'moderators', (SELECT to_jsonb(EXISTS (SELECT 1 FROM app.moderators m WHERE m.user_id = me.id)) FROM me),
+    'push_tokens', (SELECT coalesce(jsonb_agg(jsonb_build_object('platform', t.platform, 'at', t.created_at)), '[]') FROM app.push_tokens t, me WHERE t.user_id = me.id),
     'idempotency_keys', (SELECT coalesce(jsonb_agg(jsonb_build_object('route', k.route, 'status', k.status, 'at', k.created_at)), '[]') FROM app.idempotency_keys k, me WHERE k.user_id = me.id),
     'outbox_events', (SELECT coalesce(jsonb_agg(jsonb_build_object('topic', o.topic, 'at', o.created_at, 'delivered_at', o.delivered_at)), '[]') FROM app.outbox_events o, me WHERE o.user_id = me.id),
     'feature_flags', (SELECT coalesce(jsonb_agg(jsonb_build_object('flag', f.name, 'enabled', f.enabled, 'at', f.updated_at)), '[]') FROM app.feature_flags f, me WHERE f.updated_by = me.id),
@@ -255,7 +290,7 @@ CREATE OR REPLACE FUNCTION app.export_me() RETURNS jsonb LANGUAGE sql STABLE SEC
 
 -- 9. Row-level security on every new table, forced, and the policies people need.
 DO $$ DECLARE t text; BEGIN
-  FOR t IN SELECT tablename FROM pg_tables WHERE schemaname = 'app' AND tablename IN ('user_behavior_events', 'user_behavior_events_default', 'event_ids', 'idempotency_keys', 'outbox_events', 'feature_flags') LOOP
+  FOR t IN SELECT tablename FROM pg_tables WHERE schemaname = 'app' AND tablename IN ('user_behavior_events', 'user_behavior_events_default', 'event_ids', 'idempotency_keys', 'outbox_events', 'feature_flags', 'push_tokens') LOOP
     EXECUTE format('ALTER TABLE app.%I ENABLE ROW LEVEL SECURITY; ALTER TABLE app.%I FORCE ROW LEVEL SECURITY', t, t);
   END LOOP;
 END $$;
@@ -269,5 +304,5 @@ ALTER ROLE echo_api SET statement_timeout = '15s';
 ALTER ROLE echo_api SET idle_in_transaction_session_timeout = '30s';
 
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA app FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION app.my_sessions(integer), app.unlink_device(uuid), app.flags(), app.set_flag(text, boolean) TO echo_authenticated;
-GRANT EXECUTE ON FUNCTION app.claim_outbox(integer), app.outbox_done(bigint), app.outbox_retry(bigint, text), app.flags() TO echo_api;
+GRANT EXECUTE ON FUNCTION app.my_sessions(integer), app.unlink_device(uuid), app.flags(), app.set_flag(text, boolean), app.register_push_token(text, text) TO echo_authenticated;
+GRANT EXECUTE ON FUNCTION app.claim_outbox(integer), app.outbox_done(bigint), app.outbox_retry(bigint, text), app.flags(), app.push_targets(bigint), app.drop_push_token(text) TO echo_api;

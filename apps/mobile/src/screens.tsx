@@ -115,7 +115,7 @@ export function ReportSheet({ target, ctx, onClose }: { target: { kind: 'CARD' |
   );
 }
 type ReportTarget = { kind: 'CARD' | 'MESSAGE' | 'USER'; id: number; what: string } | null;
-const blockOrMute = async (path: 'blocks' | 'mutes', userId: number) => { await api('POST', `/v1/${path}`, { userId }); };
+const blockOrMute = async (path: 'blocks' | 'mutes', userId: number) => { await api('POST', `/v1/${path}`, { userId }); if (path === 'mutes') track({ type: 'MUTE', surface: 'safety' }); };
 
 const getFeed = () => api<FeedResponse>('GET', '/v1/feed');
 export function Friends({ ctx }: { ctx: Ctx }) {
@@ -200,7 +200,7 @@ export function Log({ ctx }: { ctx: Ctx }) {
         <Btn testID="save" label="Save" onPress={() => void ctx.run(async () => {
           const r = await capture(api, { text: url, title });
           if (r === 'NEEDS_TITLE') { toast('Add a full https link and a title.'); return; }
-          setUrl(''); setTitle(''); await reload(); toast('Saved to your log');
+          track({ type: 'SAVE', surface: 'log' }); setUrl(''); setTitle(''); await reload(); toast('Saved to your log');
         })} />
       </Panel>
       {r && (r.items.length ? <Panel style={{ paddingVertical: 6, gap: 0 }}>{r.items.map((i, n) => (
@@ -215,7 +215,7 @@ export function Log({ ctx }: { ctx: Ctx }) {
 export const PURPOSES = SHARED_PURPOSES;
 const getCircle = () => Promise.all([api<{ people: Person[] }>('GET', '/v1/circle'), api<SafetyLists>('GET', '/v1/safety')]).then(([c, safety]) => ({ ...c, safety }));
 export function You({ ctx }: { ctx: Ctx }) {
-  const [r, reload] = useLoad(getCircle, ctx), [add, setAdd] = useState(''), [confirm, setConfirm] = useState(false), [codes, setCodes] = useState<string[] | null>(null), [reporting, setReporting] = useState<ReportTarget>(null), toast = useToast(), t = useTheme();
+  const [r, reload] = useLoad(getCircle, ctx), [add, setAdd] = useState(''), [confirm, setConfirm] = useState(false), [codes, setCodes] = useState<string[] | null>(null), [reporting, setReporting] = useState<ReportTarget>(null), [open, setOpen] = useState<number | null>(null), toast = useToast(), t = useTheme();
   const lists = r ? [...r.safety.blocked.map((p) => ['blocks', 'Blocked', 'Unblock', p] as const), ...r.safety.muted.map((p) => ['mutes', 'Muted', 'Unmute', p] as const)] : [];
   return (
     <Screen>
@@ -228,7 +228,18 @@ export function You({ ctx }: { ctx: Ctx }) {
         </View>
         {r?.people.map((p) => (
           <View key={p.id} style={[st.row, { borderTopWidth: StyleSheet.hairlineWidth, borderColor: t.line, paddingTop: 10 }]}>
-            <View style={{ flex: 1 }}><T>{`@${p.handle}`}</T><T kind="small" muted>{p.seesMe && p.iSee ? 'You see each other' : p.seesMe ? 'Sees your cards' : 'Shares with you'}</T></View>
+            <View style={{ flex: 1 }}>
+              {/* A profile visit (D05-03): opening a person shows what you share and how to mute them. */}
+              <Pressable accessibilityRole="button" accessibilityLabel={`@${p.handle}`} accessibilityState={{ expanded: open === p.id }} hitSlop={8}
+                onPress={() => { const o = open === p.id ? null : p.id; setOpen(o); if (o !== null) track({ type: 'PROFILE_VISIT', surface: 'circle' }); }}>
+                <T style={{ textDecorationLine: 'underline' }}>{`@${p.handle}`}</T>
+              </Pressable>
+              <T kind="small" muted>{p.seesMe && p.iSee ? 'You see each other' : p.seesMe ? 'Sees your cards' : 'Shares with you'}</T>
+              {open === p.id && <View style={{ gap: 6, paddingTop: 6 }}>
+                <T kind="small">{p.iSee ? 'Their cards reach your feed.' : 'Their cards do not reach your feed.'}</T>
+                <Btn small quiet label="Mute" a11y={`Mute ${p.handle}`} onPress={() => void ctx.run(async () => { await blockOrMute('mutes', p.id); await reload(); toast(`Muted @${p.handle}. They are not told.`); })} />
+              </View>}
+            </View>
             <Btn small quiet label="Remove" a11y={`Remove ${p.handle}`} onPress={() => void ctx.run(async () => { await api('DELETE', `/v1/circle/${p.id}`); await reload(); })} />
             <Btn small quiet label="Report" a11y={`Report ${p.handle}`} onPress={() => setReporting({ kind: 'USER', id: p.id, what: `@${p.handle}` })} />
             <Btn small quiet label="Block" a11y={`Block ${p.handle}`} onPress={() => void ctx.run(async () => { await blockOrMute('blocks', p.id); await reload(); toast(`Blocked @${p.handle}.`); })} />

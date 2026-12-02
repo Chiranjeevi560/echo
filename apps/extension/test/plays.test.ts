@@ -25,3 +25,15 @@ describe('plays', () => {
     expect(m.content_scripts[0].matches.join()).not.toMatch(/<all_urls>|\*:\/\/\*/);
   });
 });
+
+describe('pause after a play', () => {
+  it('reports the seconds really played, only once the item counted as a play', () => {
+    const t = new PlayTracker();
+    for (let s = 0; s <= 100; s += 1) t.tick('https://youtu.be/a', s, 180);
+    expect(t.playedOnPause('https://youtu.be/a')).toBe(100);
+    expect(t.playedOnPause('https://youtu.be/other')).toBe(0);
+    const fresh = new PlayTracker();
+    for (let s = 0; s <= 10; s += 1) fresh.tick('https://youtu.be/b', s, 180);
+    expect(fresh.playedOnPause('https://youtu.be/b')).toBe(0);
+  });
+});

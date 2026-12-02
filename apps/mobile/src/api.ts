@@ -27,10 +27,13 @@ export class ApiError extends Error {
   status: number; reason: string | undefined;
   constructor(status: number, code: string, reason?: string) { super(code); this.status = status; this.reason = reason; }
 }
+/** Every signed-in change carries a fresh Idempotency-Key, so a retried request is applied once (D01-09). */
+const idem = (method: string, path: string): Record<string, string> =>
+  method === 'GET' || /^\/v1\/(auth|dev)\//.test(path) ? {} : { 'idempotency-key': Crypto.randomUUID().replace(/-/g, '') };
 export async function api<T>(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
   let r: Response;
   try {
-    r = await fetch(API_URL + path, { method, headers: { ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...(token ? { authorization: `Bearer ${token}` } : {}), ...headers },
+    r = await fetch(API_URL + path, { method, headers: { ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...(token ? { authorization: `Bearer ${token}` } : {}), ...idem(method, path), ...headers },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
   } catch { throw new ApiError(0, 'OFFLINE'); }
   const j = await r.json().catch(() => ({})) as { error?: string; reason?: string };
@@ -51,11 +54,13 @@ export async function withStepUp<T>(fn: () => Promise<T>): Promise<T> {
 export const explain = (e: unknown): string => (e instanceof ApiError ? errorText(e.message, e.reason) : 'Something went wrong. Try again.');
 
 /* Telemetry. Nothing is queued until Personalization is on, and Ghost Mode stops it. */
-let on = false, queue: object[] = [], device: string | null = null;
+let on = false, queue: object[] = [], device: string | null = null, session = Crypto.randomUUID(); // one id per foreground visit (D05-07)
+/** Starts a new session id; called when the app comes to the foreground. */
+export const newSession = (): void => { session = Crypto.randomUUID(); };
 export function setTelemetry(enabled: boolean): void { if (!enabled) queue = []; on = enabled; }
 export function track(e: TrackEvent): void {
   if (!on) return;
-  queue.push({ ...e, event_id: Crypto.randomUUID(), occurred_at: new Date().toISOString() });
+  queue.push({ ...e, event_id: Crypto.randomUUID(), occurred_at: new Date().toISOString(), session_id: session });
   if (queue.length >= 25) void flush();
 }
 export async function flush(): Promise<void> {

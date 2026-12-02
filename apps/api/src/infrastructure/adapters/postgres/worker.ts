@@ -1,4 +1,5 @@
 import type pg from 'pg';
+import type { PushMessage, PushNotificationPort } from '../../../application/ports.ts';
 
 interface Log { info(o: object, m: string): void; error(o: object, m: string): void }
 /** Claims one due job with SKIP LOCKED and runs it in the same transaction; a failure backs the job off (ADR 0005). */
@@ -29,12 +30,59 @@ export async function runOneJob(pool: pg.Pool, log?: Log): Promise<string | null
   }
 }
 
-/** Runs every due job each tick. stop() waits for a tick in progress. */
-export function startWorker(pool: pg.Pool, log?: Log, everyMs = 60_000): { stop(): Promise<void> } {
+const TEXT: Record<string, (author: string) => string> = {
+  CARD_PUBLISHED: (a) => `@${a} posted today's card`, THREAD_MESSAGE: (a) => `@${a} replied in a thread`,
+};
+/** Delivers up to `batch` outbox events (D01-10), one transaction per event. The row is claimed with SKIP LOCKED and
+ *  stays locked until its COMMIT, so a crash before COMMIT leaves it for the next run: at least once, never lost.
+ *  One event per transaction keeps a slow push from holding many rows, and from being undone by the server's
+ *  idle-in-transaction limit together with deliveries that already succeeded. Tokens the push service rejects as
+ *  unregistered are dropped. */
+export async function deliverOutbox(pool: pg.Pool, push: PushNotificationPort, log?: Log, batch = 50): Promise<number> {
+  let done = 0;
+  for (let i = 0; i < batch; i++) {
+    const c = await pool.connect();
+    let broken: Error | undefined, claimed = false;
+    try {
+      await c.query('BEGIN');
+      const o = (await c.query('SELECT * FROM app.claim_outbox(1)')).rows[0] as { outbox_id: string; topic: string; payload: Record<string, unknown> } | undefined;
+      if (o) {
+        claimed = true;
+        await c.query('SAVEPOINT outbox');
+        try {
+          const targets = (await c.query('SELECT * FROM app.push_targets($1)', [o.outbox_id])).rows as { token: string; author: string }[];
+          const messages: PushMessage[] = targets.map((t) => ({ token: t.token, title: 'Echo', body: TEXT[o.topic]!(t.author),
+            data: { kind: o.topic, entityId: String(o.payload.entity_id ?? '') } }));
+          const results = messages.length ? await push.send(messages) : [];
+          for (const [j, r] of results.entries()) if (!r.ok && r.reason === 'INVALID_TOKEN') await c.query('SELECT app.drop_push_token($1)', [messages[j]!.token]);
+          const retry = results.some((r) => !r.ok && r.reason !== 'INVALID_TOKEN');
+          await c.query(retry ? 'SELECT app.outbox_retry($1, $2)' : 'SELECT app.outbox_done($1)', retry ? [o.outbox_id, 'push failed for some recipients'] : [o.outbox_id]);
+          if (!retry) done++;
+        } catch (e) {
+          await c.query('ROLLBACK TO SAVEPOINT outbox');
+          await c.query('SELECT app.outbox_retry($1, $2)', [o.outbox_id, (e as Error).message]);
+          log?.error({ outbox: o.outbox_id, err: e }, 'outbox delivery failed');
+        }
+      }
+      await c.query('COMMIT');
+    } catch (e) {
+      await c.query('ROLLBACK').catch((r: Error) => { broken = r; });
+      throw e;
+    } finally {
+      c.release(broken);
+    }
+    if (!claimed) break;
+  }
+  return done;
+}
+
+/** Runs every due job, then delivers the outbox, each tick. stop() waits for a tick in progress. */
+export function startWorker(pool: pg.Pool, log?: Log, everyMs = 60_000, push?: PushNotificationPort): { stop(): Promise<void> } {
   let current: Promise<void> = Promise.resolve(), stopped = false;
   const tick = () => {
     current = (async () => {
       for (let i = 0; i < 50 && !stopped; i++) if (!(await runOneJob(pool, log))) break;
+      if (push && !stopped) await deliverOutbox(pool, push, log);
     })().catch((e: Error) => log?.error({ err: e }, 'worker tick failed'));
   };
   tick();

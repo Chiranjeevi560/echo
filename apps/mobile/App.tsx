@@ -5,7 +5,7 @@ import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
-import { api, ApiError, explain, flush, loadToken, saveToken, setTelemetry, track } from './src/api';
+import { api, ApiError, explain, flush, loadToken, newSession, saveToken, setTelemetry, track } from './src/api';
 import { Friends, Log, PURPOSES, Tonight, You, type Ctx, type Me, type Privacy } from './src/screens';
 import { RecoverySignIn, TermsToggle } from './src/Recovery';
 import { useTheme } from './src/theme';
@@ -31,7 +31,7 @@ function Shell() {
   }, [toast]);
   // Runs once: boot only changes if toast does, and toast is stable.
   useEffect(() => { void Promise.resolve().then(boot); }, [boot]);
-  useEffect(() => { const sub = AppState.addEventListener('change', (st) => { if (st === 'active') track({ type: 'SESSION_START', surface: 'app' }); else { track({ type: 'SESSION_END', surface: 'app' }); void flush(); } }); return () => sub.remove(); }, []);
+  useEffect(() => { const sub = AppState.addEventListener('change', (st) => { if (st === 'active') { newSession(); track({ type: 'SESSION_START', surface: 'app' }); } else { track({ type: 'SESSION_END', surface: 'app' }); void flush(); } }); return () => sub.remove(); }, []);
   const setPrivacy = useCallback(async (p: Partial<Privacy>) => {
     const privacy = await api<Privacy>('PUT', '/v1/privacy', p);
     setMe((m) => (m ? { ...m, privacy, needsChoice: false } : m)); setTelemetry(privacy.taste && !privacy.ghost);

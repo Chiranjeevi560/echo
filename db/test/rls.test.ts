@@ -1,7 +1,9 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type pg from 'pg';
 import { createHash, randomUUID } from 'node:crypto';
-import { runOneJob } from '../../apps/api/src/infrastructure/adapters/postgres/worker.ts';
+import { deliverOutbox, runOneJob } from '../../apps/api/src/infrastructure/adapters/postgres/worker.ts';
+import { memoryPush } from '../../apps/api/src/infrastructure/adapters/memory/index.ts';
+import { pgDatabase } from '../../apps/api/src/infrastructure/adapters/postgres/database.ts';
 import { startPg, untilBlocked } from './pg.ts';
 import { asUser } from '../../apps/api/src/infrastructure/adapters/postgres/database.ts';
 
@@ -33,7 +35,7 @@ describe('roles', () => {
     for (const x of r.rows) expect([x.rolsuper, x.rolbypassrls]).toEqual([false, false]);
   });
   it('every table has RLS forced', async () => {
-    const r = await owner.query("SELECT relname FROM pg_class c JOIN pg_namespace s ON s.oid=c.relnamespace WHERE s.nspname='app' AND relkind='r' AND NOT (relrowsecurity AND relforcerowsecurity)");
+    const r = await owner.query("SELECT relname FROM pg_class c JOIN pg_namespace s ON s.oid=c.relnamespace WHERE s.nspname='app' AND relkind IN ('r','p') AND NOT (relrowsecurity AND relforcerowsecurity)");
     expect(r.rows).toEqual([]);
   });
   it('echo_api reads no table directly', async () => {
@@ -400,5 +402,175 @@ describe('terms, recovery and moderation in the database', () => {
     await asUser(api, m, (c) => c.query("SELECT app.mod_resolve($1,'DISMISS','not spam')", [id]));
     expect((await owner.query('SELECT DISTINCT status FROM app.reports WHERE card_id=$1', [card])).rows).toEqual([{ status: 'DISMISSED' }]);
     expect((await owner.query('SELECT 1 FROM app.published_cards WHERE card_id=$1', [card])).rowCount).toBe(1);
+  });
+});
+
+describe('wave 2A: storage', () => {
+  const month = (d: Date) => `user_behavior_events_y${d.getUTCFullYear()}m${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+  it('events land in their month, a resend is stored once whatever its time, and old months are dropped whole', async () => {
+    const id = randomUUID(), now = new Date();
+    expect(await ev(a, { event_id: id })).toBe(1);
+    expect(await ev(a, { event_id: id, occurred_at: new Date(Date.now() - 86_400_000 * 3) })).toBe(0);
+    expect((await owner.query(`SELECT tableoid::regclass::text t FROM app.user_behavior_events WHERE user_id=$1`, [a])).rows).toEqual([{ t: `app.${month(now)}` }]);
+    const old = new Date(Date.UTC(now.getUTCFullYear() - 2, 0, 15));
+    expect((await owner.query('SELECT app.ensure_event_partition($1) t', [old])).rows[0].t).toBe(month(old));
+    expect(await owner.query('SELECT app.drop_old_event_partitions() n')).toMatchObject({ rows: [{ n: 1 }] });
+    expect((await owner.query('SELECT to_regclass($1) r', [`app.${month(old)}`])).rows[0].r).toBeNull();
+  });
+  it('a new month moves rows out of the default partition before attaching', async () => {
+    const far = new Date(Date.UTC(new Date().getUTCFullYear() + 3, 5, 10));
+    await owner.query(`INSERT INTO app.user_behavior_events (user_id, event_id, type, surface, source, sensitive, ads_eligible, occurred_at) VALUES ($1, gen_random_uuid(), 'TAP', 'feed', 'APP', false, false, $2)`, [a, far]);
+    await owner.query('SELECT app.ensure_event_partition($1)', [far]);
+    expect((await owner.query(`SELECT tableoid::regclass::text t FROM app.user_behavior_events WHERE user_id=$1 AND occurred_at=$2`, [a, far])).rows).toEqual([{ t: `app.${month(far)}` }]);
+    const r = await owner.query('SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE relname=$1', [month(far)]);
+    expect(r.rows[0]).toEqual({ relrowsecurity: true, relforcerowsecurity: true });
+  });
+  it('the retention purge deletes only old rows, even where two partitions reuse the same row position', async () => {
+    const lastMonth = new Date(); lastMonth.setUTCMonth(lastMonth.getUTCMonth() - 1);
+    const ins = (at: Date, received: string) => owner.query(`INSERT INTO app.user_behavior_events (user_id, event_id, type, surface, source, sensitive, ads_eligible, occurred_at, received_at)
+      VALUES ($1, gen_random_uuid(), 'TAP', 'feed', 'APP', false, false, $2, ${received})`, [a, at]);
+    await owner.query(`TRUNCATE app.${month(lastMonth)}, app.${month(new Date())}`);
+    await ins(lastMonth, "now() - interval '14 months'"); await ins(new Date(), 'now()');
+    const pos = await owner.query(`SELECT ctid::text c FROM app.user_behavior_events WHERE user_id=$1`, [a]);
+    expect(new Set(pos.rows.map((x) => x.c)).size).toBe(1); // the same ctid in both partitions: the case a ctid-only delete gets wrong
+    await owner.query("UPDATE app.jobs SET next_run = now() + interval '1 day'"); await owner.query("UPDATE app.jobs SET next_run = now() WHERE name='PURGE_EVENTS'");
+    expect(await runOneJob(api)).toBe('PURGE_EVENTS');
+    expect((await owner.query('SELECT tableoid::regclass::text t FROM app.user_behavior_events WHERE user_id=$1', [a])).rows).toEqual([{ t: `app.${month(new Date())}` }]);
+  });
+  it('sessions rebuild in order from client session ids', async () => {
+    const s1 = randomUUID(), s2 = randomUUID(), t = Date.now() - 600_000;
+    for (const [i, [s, type]] of ([[s1, 'SESSION_START'], [s1, 'TAP'], [s1, 'SESSION_END'], [s2, 'SESSION_START']] as const).entries())
+      await ev(a, { session_id: s, type, occurred_at: new Date(t + i * 60_000) });
+    const r = (await asUser(api, a, (c) => c.query('SELECT * FROM app.my_sessions(10)'))).rows;
+    expect(r.map((x) => [x.client_session, x.types])).toEqual([[s2, ['SESSION_START']], [s1, ['SESSION_START', 'TAP', 'SESSION_END']]]);
+    expect((await asUser(api, b, (c) => c.query('SELECT * FROM app.my_sessions(10)'))).rows).toEqual([]);
+  });
+  it('unlinking a device keeps the events but drops the link, and only for its owner', async () => {
+    await ev(a);
+    const dev = '11111111-1111-4111-8111-111111111111';
+    expect((await asUser(api, b, (c) => c.query('SELECT app.unlink_device($1) ok', [dev]))).rows[0].ok).toBe(false);
+    expect((await asUser(api, a, (c) => c.query('SELECT app.unlink_device($1) ok', [dev]))).rows[0].ok).toBe(true);
+    expect((await events(a)).map((e) => e.device_id)).toEqual([null]);
+    expect((await owner.query('SELECT 1 FROM app.devices WHERE user_id=$1', [a])).rowCount).toBe(0);
+  });
+  it('hot tables update in place (HOT), thanks to fill factor 80', async () => {
+    expect((await owner.query("SELECT reloptions FROM pg_class WHERE relname='user_anomaly_baselines'")).rows[0].reloptions).toEqual(['fillfactor=80']);
+    await owner.query("INSERT INTO app.user_anomaly_baselines VALUES ($1,'MUSIC',0,0,0,0,0)", [a]);
+    for (let i = 0; i < 50; i++) await owner.query("UPDATE app.user_anomaly_baselines SET sample_count = sample_count + 1 WHERE user_id=$1 AND domain='MUSIC'", [a]);
+    await owner.query('SELECT pg_stat_force_next_flush()');
+    expect((await owner.query("SELECT n_tup_hot_upd FROM pg_stat_user_tables WHERE relname='user_anomaly_baselines'")).rows[0].n_tup_hot_upd).toMatch(/^[1-9]\d*$/); // bigint arrives as text
+  });
+  it('a slow per-person query is cancelled after 3 seconds', async () => {
+    const t = Date.now();
+    await expect(asUser(api, a, (c) => c.query('SELECT pg_sleep(5)'))).rejects.toMatchObject({ code: '57014' });
+    expect(Date.now() - t).toBeLessThan(4500);
+    expect((await owner.query("SELECT setconfig FROM pg_db_role_setting s JOIN pg_roles r ON r.oid = s.setrole WHERE r.rolname='echo_api'")).rows[0].setconfig).toContain('statement_timeout=15s');
+  }, 10_000);
+  it('nothing leaks from one transaction to the next on a shared connection (pooler-safe)', async () => {
+    const one = db.pool('echo_api', 1);
+    try {
+      await asUser(one, a, (c) => c.query('SELECT 1'), new Date('2026-01-01T00:00:00Z'));
+      const r = (await one.query("SELECT current_user u, current_setting('app.current_user_id', true) id, current_setting('app.now', true) at, current_setting('statement_timeout') t")).rows[0];
+      expect(r).toEqual({ u: 'echo_api', id: '', at: '', t: '15s' });
+      await expect(asUser(one, a, async (c) => { await c.query('SELECT 1'); throw new Error('boom'); })).rejects.toThrow('boom');
+      expect((await one.query("SELECT current_setting('app.current_user_id', true) id")).rows[0].id).toBe('');
+    } finally { await one.end(); }
+  });
+});
+
+describe('wave 2A: outbox and push', () => {
+  const token = (s: string) => `ExponentPushToken[${s.padEnd(12, 'x')}]`;
+  const reg = (u: number, t: string) => asUser(api, u, (c) => c.query("SELECT app.register_push_token($1,'ios')", [t]));
+  const pending = async () => (await owner.query('SELECT outbox_id, topic, user_id FROM app.outbox_events WHERE delivered_at IS NULL ORDER BY outbox_id')).rows;
+  beforeEach(async () => { await owner.query('UPDATE app.outbox_events SET delivered_at = now() WHERE delivered_at IS NULL'); });
+  it('is written in the same transaction: a rolled-back publish leaves no outbox row', async () => {
+    const d = (await draft(a))!;
+    await expect(asUser(api, a, async (c) => { await c.query("SELECT app.publish_draft($1,'x','rings')", [d]); throw new Error('crash after publish'); })).rejects.toThrow('crash');
+    expect(await pending()).toEqual([]);
+    await publish(a, d);
+    expect((await pending()).map((r) => r.topic)).toEqual(['CARD_PUBLISHED']);
+  });
+  it('tells friends who can see the card, never the author, a muter or a blocker, and drops dead tokens', async () => {
+    const c = await mk(), m = await mk(), stranger = await mk();
+    for (const u of [b, c, m]) await add(a, u);
+    for (const [u, t] of [[a, 'author'], [b, 'friend'], [c, 'dead'], [m, 'muter'], [stranger, 'stranger']] as const) await reg(u, token(t));
+    await asUser(api, m, (x) => x.query('SELECT app.mute_user($1)', [a]));
+    await publish(a, (await draft(a))!);
+    const push = memoryPush(new Set([token('dead')]));
+    expect(await deliverOutbox(api, push)).toBe(1);
+    expect(push.sent.map((x) => x.token)).toEqual([token('friend')]);
+    expect(push.sent[0]!.body).toBe(`@${await handle(a)} posted today's card`);
+    expect((await owner.query('SELECT 1 FROM app.push_tokens WHERE token=$1', [token('dead')])).rowCount).toBe(0);
+    expect(await pending()).toEqual([]);
+  });
+  it('survives a crash mid-delivery: the event is delivered on the next run, not lost', async () => {
+    await add(a, b); await reg(b, token('crash'));
+    await publish(a, (await draft(a))!);
+    const one = db.pool('echo_api', 1), c = await one.connect();
+    await c.query('BEGIN'); await c.query('SELECT * FROM app.claim_outbox(10)');
+    c.release(new Error('process died')); // the connection is destroyed before COMMIT
+    await one.end();
+    const push = memoryPush();
+    expect(await deliverOutbox(api, push)).toBe(1);
+    expect(push.sent.map((x) => x.token)).toEqual([token('crash')]);
+  });
+  it('two workers running at once deliver each event exactly once (SKIP LOCKED)', async () => {
+    await add(a, b); await reg(b, token('race'));
+    for (let i = 0; i < 6; i++) { const u = await mk(); await consent(u); await add(u, b); await publish(u, (await draft(u))!); }
+    const p1 = memoryPush(), p2 = memoryPush();
+    const [n1, n2] = await Promise.all([deliverOutbox(api, p1), deliverOutbox(api, p2)]);
+    expect(n1 + n2).toBe(6);
+    expect(p1.sent.length + p2.sent.length).toBe(6);
+  });
+  it('a failed push is retried later with backoff, and the outbox is private', async () => {
+    await add(a, b); await reg(b, token('flaky'));
+    await publish(a, (await draft(a))!);
+    const failing = { async send() { return [{ ok: false as const, reason: 'FAILED' as const }]; } };
+    expect(await deliverOutbox(api, failing)).toBe(0);
+    const r = (await owner.query('SELECT attempts, available_at > now() later, delivered_at FROM app.outbox_events WHERE user_id=$1 ORDER BY outbox_id DESC LIMIT 1', [a])).rows[0];
+    expect(r).toEqual({ attempts: 1, later: true, delivered_at: null });
+    await expect(asUser(api, a, (c) => c.query('SELECT * FROM app.outbox_events'))).rejects.toThrow(/permission/);
+    await expect(asUser(api, a, (c) => c.query('SELECT * FROM app.claim_outbox(1)'))).rejects.toThrow(/permission/);
+  });
+  it('one event whose delivery throws is retried alone; the others are delivered', async () => {
+    const c = await mk(); await consent(c);
+    await add(a, b); await add(c, b); await reg(b, token('mixed'));
+    await publish(a, (await draft(a))!); await publish(c, (await draft(c))!);
+    let calls = 0;
+    const flaky = { async send(m: readonly { token: string }[]) { if (calls++ === 0) throw new Error('network down'); return m.map(() => ({ ok: true as const })); } };
+    expect(await deliverOutbox(api, flaky)).toBe(1);
+    const left = (await owner.query('SELECT user_id, attempts, last_error FROM app.outbox_events WHERE delivered_at IS NULL')).rows;
+    expect(left).toEqual([{ user_id: String(a), attempts: 1, last_error: 'network down' }]);
+  });
+  it('a push token belongs to whoever registered it last, ten at most per person', async () => {
+    await reg(a, token('shared')); await reg(b, token('shared'));
+    expect((await owner.query('SELECT user_id FROM app.push_tokens WHERE token=$1', [token('shared')])).rows[0].user_id).toBe(String(b));
+    for (let i = 0; i < 12; i++) await reg(a, token(`many${i}`));
+    expect((await owner.query('SELECT count(*)::int n FROM app.push_tokens WHERE user_id=$1', [a])).rows[0].n).toBe(10);
+    await expect(reg(a, 'not-a-token')).rejects.toThrow(/check/);
+  });
+});
+
+describe('wave 2A: replica seam and flags', () => {
+  it('read-only work goes to the replica when one is configured, and cannot write there', async () => {
+    const replica = new (api.constructor as typeof pg.Pool)({ host: db.dir, user: 'echo_api', database: 'postgres', application_name: 'replica' });
+    try {
+      const port = pgDatabase(api, replica), at = new Date();
+      expect((await port.asUser(a, at, (c) => c.query("SELECT current_setting('application_name') n"), { readOnly: true })).rows[0].n).toBe('replica');
+      expect((await port.asUser(a, at, (c) => c.query("SELECT current_setting('application_name') n"))).rows[0].n).not.toBe('replica');
+      await expect(port.asUser(a, at, (c) => c.query('SELECT app.accept_terms(1)'), { readOnly: true })).rejects.toThrow(/read-only/);
+      expect((await pgDatabase(api).asUser(a, at, (c) => c.query("SELECT current_setting('application_name') n"), { readOnly: true })).rows[0].n).not.toBe('replica');
+    } finally { await replica.end(); }
+  });
+  it('flags default off; only a moderator changes them, and each change is audited', async () => {
+    expect((await asUser(api, a, (c) => c.query('SELECT * FROM app.flags()'))).rows.every((f) => f.enabled === false)).toBe(true);
+    await expect(asUser(api, a, (c) => c.query("SELECT app.set_flag('FF_TASTE_TWIN', true)"))).rejects.toThrow(/moderators only/);
+    await owner.query('INSERT INTO app.moderators VALUES ($1)', [a]);
+    await asUser(api, a, (c) => c.query("SELECT app.set_flag('FF_TASTE_TWIN', true)"));
+    await expect(asUser(api, a, (c) => c.query("SELECT app.set_flag('FF_NOPE', true)"))).rejects.toThrow(/no such flag/);
+    expect((await owner.query("SELECT enabled, updated_by FROM app.feature_flags WHERE name='FF_TASTE_TWIN'")).rows[0]).toEqual({ enabled: true, updated_by: String(a) });
+    expect((await owner.query("SELECT action, payload FROM app.audit_chain WHERE stream='FLAGS' ORDER BY seq DESC LIMIT 1")).rows[0]).toEqual({ action: 'ENABLE', payload: { flag: 'FF_TASTE_TWIN' } });
+    expect((await owner.query("SELECT app.audit_verify('FLAGS') ok")).rows[0].ok).toBe(true);
+    await asUser(api, a, (c) => c.query("SELECT app.set_flag('FF_TASTE_TWIN', false)"));
   });
 });

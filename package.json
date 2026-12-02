@@ -15,16 +15,18 @@
     "lint": "eslint .",
     "test": "vitest run",
     "matrix": "node scripts/matrix-score.ts",
-    "check": "node scripts/matrix-score.ts --check > /dev/null && npm run typecheck && npm run lint && npm run -w @echo/mobile lint && npm run test && npm run -w @echo/mobile test",
+    "check": "node scripts/matrix-score.ts --check > /dev/null && node scripts/openapi.ts --check && npm run typecheck && npm run lint && npm run -w @echo/mobile lint && npm run test && npm run -w @echo/mobile test",
     "build": "node apps/web/build.ts",
     "e2e": "npm run build && npm run -w @echo/mobile export:web && playwright test",
     "dev": "npm run build && node db/dev.ts",
     "mutate": "node db/test/mutate.ts",
     "dev:phone": "npm run build && node db/dev.ts --phone",
-    "phone": "npm run -w @echo/mobile start"
+    "phone": "npm run -w @echo/mobile start",
+    "openapi": "node scripts/openapi.ts"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
+    "@electric-sql/pglite": "0.5.16",
     "@playwright/test": "1.65.2",
     "@types/chrome": "0.3.9",
     "@types/node": "24.19.4",

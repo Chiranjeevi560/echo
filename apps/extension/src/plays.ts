@@ -9,6 +9,8 @@ export function prepare(url: string, title: string): { url: string; title: strin
 /** Adds up time really played, ignoring seeks. A restart of the same item is a new play. */
 export class PlayTracker {
   private key = ''; private last = 0; private played = 0; private sent = false;
+  /** Seconds really played of the current item, when it has counted as a play; otherwise 0. */
+  playedOnPause(key: string): number { return key === this.key && this.sent ? Math.round(this.played) : 0; }
   tick(key: string, time: number, duration: number): boolean {
     if (key !== this.key || time < Math.min(5, this.last - 10)) { this.key = key; this.played = 0; this.sent = false; this.last = time; return false; }
     const step = time - this.last;

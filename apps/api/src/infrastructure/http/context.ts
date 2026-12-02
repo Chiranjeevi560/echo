@@ -4,6 +4,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import { TERMS_VERSION } from '../../../../../packages/shared/src/contracts/api.ts';
 import type { DatabasePort, OAuthProviderPort, PasskeyPort, Sql } from '../../application/ports.ts';
 import type { PgPool } from '../adapters/postgres/database.ts';
+import type { DeprecationNotice } from './deprecation.ts';
 
 export interface OAuthConfig {
   issuer: string; clientId: string; clientSecret?: string;
@@ -32,7 +33,9 @@ export class HttpError extends Error {
 }
 declare module 'fastify' {
   interface FastifyRequest { session: Session | null }
-  interface FastifyContextConfig { public?: boolean; rate?: RateClass; stepUp?: boolean; extension?: boolean; probe?: boolean; static?: boolean }
+  interface FastifyInstance { routeTable: import('./openapi.ts').RouteInfo[] }
+  interface FastifyContextConfig { public?: boolean; rate?: RateClass; stepUp?: boolean; extension?: boolean; probe?: boolean; static?: boolean;
+    /** false: never store this route's responses (they hold secrets). */ idempotent?: boolean; deprecated?: DeprecationNotice }
 }
 export const hash = (t: string): Buffer => createHash('sha256').update(t).digest();
 export const secret = (): string => randomBytes(32).toString('base64url');

@@ -6,10 +6,13 @@ export class ApiError extends Error {
 const store = (k: string, make: () => string): string => {
   try { const v = localStorage.getItem(k) ?? make(); localStorage.setItem(k, v); return v; } catch { return make(); }
 };
+/** Every signed-in change carries a fresh Idempotency-Key, so a retried request is applied once (D01-09). */
+const idem = (method: string, path: string): Record<string, string> =>
+  method === 'GET' || /^\/v1\/(auth|dev)\//.test(path) ? {} : { 'idempotency-key': crypto.randomUUID().replace(/-/g, '') };
 export async function api<T>(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
   let r: Response;
   try {
-    r = await fetch(path, { method, headers: { ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...headers }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    r = await fetch(path, { method, headers: { ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...idem(method, path), ...headers }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
   } catch { throw new ApiError(0, 'OFFLINE'); }
   const j = await r.json().catch(() => ({})) as { error?: string; reason?: string };
   if (!r.ok) throw new ApiError(r.status, j.error ?? 'INTERNAL', j.reason);
@@ -18,11 +21,11 @@ export async function api<T>(method: string, path: string, body?: unknown, heade
 export const explain = (e: unknown): string => (e instanceof ApiError ? errorText(e.message, e.reason) : 'Something went wrong. Try again.');
 
 /* Telemetry. Nothing is queued until Personalization is on, and Ghost Mode stops it. */
-let on = false, queue: object[] = [];
+let on = false, queue: object[] = [], session = crypto.randomUUID(); // one id per visit in the foreground (D05-07)
 export function setTelemetry(enabled: boolean): void { if (!enabled) queue = []; on = enabled; }
 export function track(e: TrackEvent): void {
   if (!on) return;
-  queue.push({ ...e, event_id: crypto.randomUUID(), occurred_at: new Date().toISOString() });
+  queue.push({ ...e, event_id: crypto.randomUUID(), occurred_at: new Date().toISOString(), session_id: session });
   if (queue.length >= 25) void flush();
 }
 export async function flush(): Promise<void> {
@@ -34,7 +37,7 @@ export async function flush(): Promise<void> {
   } catch { if (on && queue.length < 200) queue.unshift(...events); }
 }
 setInterval(() => void flush(), 10_000);
-addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { track({ type: 'SESSION_END', surface: 'app' }); void flush(); } else track({ type: 'SESSION_START', surface: 'app' }); });
+addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { track({ type: 'SESSION_END', surface: 'app' }); void flush(); } else { session = crypto.randomUUID(); track({ type: 'SESSION_START', surface: 'app' }); } });
 
 /* Passkeys, using the browser's own JSON helpers. */
 interface PkJson { parseCreationOptionsFromJSON(o: unknown): PublicKeyCredentialCreationOptions; parseRequestOptionsFromJSON(o: unknown): PublicKeyCredentialRequestOptions }

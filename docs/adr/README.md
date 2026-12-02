@@ -1,0 +1,14 @@
+# Architecture decisions
+
+| ADR | Decision | Status |
+|---|---|---|
+| [0001](0001-charter-audit-and-corrections.md) | Charter audit and corrections | Accepted |
+| [0002](0002-architecture-and-wave-1-scope.md) | Architecture and Wave 1 scope | Accepted |
+| [0003](0003-telemetry-and-commercial-data.md) | Telemetry and commercial data: purposes and hard limits | Accepted by the product owner |
+| [0004](0004-mobile-app-and-shared-contracts.md) | Expo phone app, shared contracts, safety tools | Accepted |
+| [0005](0005-sprint-1-store-blockers.md) | Sprint 1: jobs, recovery codes, terms, moderation, export, operations | Accepted |
+| [0006](0006-owner-decisions-and-hexagonal-architecture.md) | Owner decisions (adults only, Topics dropped, `/v1`, 15 KB) and the hexagonal plan; two open conflicts | Accepted; conflicts open |
+| [0007](0007-automatic-capture-sources.md) | What automatic capture each platform allows, and the build order | Proposed |
+| [0008](0008-wave-2a-platform.md) | Wave 2A: ports and adapters, partitions, idempotency, outbox, flags, live threads | Accepted |
+
+A test (`apps/api/test/architecture.test.ts`) fails when an ADR file is missing from this index.

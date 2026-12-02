@@ -399,3 +399,45 @@ new classes; the queue's database test needed the new signature.
 
 **Open:** the web moderation screen and both phone and web feeds read only the first page (50), enough for a
 25-person circle. CI for this wave: see the next entry.
+
+**CI update for entry 15:** run 46935626073 on `53e1a63` passed all three jobs. Wave 1.5 is green.
+
+## 16. Wave 2A: architecture, data engine and telemetry, 2026-12-03
+
+**Asked:** the charter's Wave 2A, under the new 95+ exit gates, with no pausing for external accounts.
+
+**Done:**
+- *Hexagonal layout* (D01-04, D01-13): `domain`, `application` (ports), `infrastructure` (HTTP, adapters) and
+  `modules/*`. Lint enforces inward dependencies, bans vendor SDKs outside adapters and keeps the social modules
+  from importing ads or culture radar (D07-01); `architecture.test.ts` proves each rule bites.
+- *Ports* (D01-05): database, push, storage, AI, OAuth and ad exchange, each with a real and an in-memory adapter
+  passing one contract suite. The in-memory database is PGlite (Postgres in WebAssembly), which runs every migration.
+- *API standards*: `{ error, message }` from one list with a sweep test (D01-08); deprecation headers (D01-06);
+  idempotency keys with replay, reuse, race and property tests (D01-09); transactional outbox delivering pushes
+  (D01-10, and push tokens for D02-15); audited feature flags (D01-11); OpenAPI 3.1 generated and checked (D01-07);
+  ADR index (D01-12); `.env.example` checked against the code.
+- *Storage* (migration 0007): monthly event partitions with a dedupe table (D04-08); HOT-friendly fill factors
+  (D04-06); 3 s per-person query timeout (D04-12); pooler-safe settings (D04-11); replica seam (D04-13); live threads
+  over server-sent events (D04-05); upgrade test from the previous version with data (D04-02); query-plan gate
+  (D04-07); optional pgvector HNSW with an in-process LSH fallback (D04-09).
+- *Telemetry*: save, pause (extension), mute and profile-visit senders (D05-03); client session ids (D05-07);
+  devices listed and unlinked (D05-08); ingest benchmark, durable and ceiling (D05-09).
+
+**Checked:** 256 backend tests (pgvector test skipped locally, required in CI), 23 mobile, 30 browser (Chromium),
+typecheck, lint, matrix, OpenAPI. Mutations: 146 of 165 in the full run, then 26 of 26 on the retargeted and changed ones.
+
+**Self-audit (four angles) found and fixed:** the outbox held one long transaction across many pushes, so a slow
+push service could roll back deliveries that had succeeded and resend them every tick (now one event per
+transaction, with a test); one person could open unlimited live streams and multiply database work per message (now
+five, tested). Recorded, not fixed: a push token can be re-registered by anyone who learns it (Low: it needs the
+device's secret token). The plan gate found the feed hash-joining the whole entity table; it now looks entities up
+by key.
+
+**Went wrong:** I overwrote the moved sign-in file with the new identity module (same path) and restored it from
+the last commit, where it was unchanged. The ingest benchmark first lost counts (`x += await y` across concurrent
+workers) and then measured "durable" with macOS's plain fsync, which does not reach the disk; both fixed, and the
+durable number is about a quarter of the ceiling. Several tests were wrong at first: event order with equal
+timestamps, a mute test where row-level security already hid the message, a recursive test helper. Homebrew's
+pgvector covers only Postgres 18 and 19, so I installed and then removed it; pgvector runs in CI.
+
+**Open:** CI for this wave; then the controls move to verified. Push-token takeover hardening. Wave 2B next.

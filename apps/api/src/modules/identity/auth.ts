@@ -70,7 +70,7 @@ export function authRoutes(app: FastifyInstance, { db, passkeys, oidc, origin, d
     setCookie(rep, SESSION_COOKIE, '', 0);
     return { ok: true };
   });
-  app.post('/v1/extension/token', { config: { stepUp: true, rate: 'account' } }, async (req) => {
+  app.post('/v1/extension/token', { config: { stepUp: true, rate: 'account', idempotent: false } }, async (req) => {
     const token = secret();
     await db.query("SELECT app.create_session($1,$2,'EXTENSION')", [session(req).userId, hash(token)]);
     return { token };
@@ -80,7 +80,7 @@ export function authRoutes(app: FastifyInstance, { db, passkeys, oidc, origin, d
   // Recovery codes: shown once, stored hashed, each works once. Making new ones replaces the old (ADR 0005).
   const asMe = <T>(req: FastifyRequest, fn: (c: Sql) => Promise<T>) => db.asUser(session(req).userId, now(), fn);
   app.get('/v1/auth/recovery', async (req) => ({ unused: await asMe(req, async (c) => (await c.query('SELECT app.recovery_left() n')).rows[0].n as number) }));
-  app.post('/v1/auth/recovery', { config: { stepUp: true, rate: 'account' } }, async (req) => {
+  app.post('/v1/auth/recovery', { config: { stepUp: true, rate: 'account', idempotent: false } }, async (req) => {
     const codes = Array.from({ length: 10 }, () => recoveryCode());
     await asMe(req, (c) => c.query('SELECT app.set_recovery_codes($1)', [codes.map((x) => hash(x))]));
     return { codes };

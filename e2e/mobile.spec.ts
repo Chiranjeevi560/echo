@@ -227,3 +227,24 @@ test('updated terms are asked for again on the phone', async ({ browser }) => {
   expect((await owner.query('SELECT terms_version FROM app.users WHERE handle = $1', [h])).rows[0].terms_version).toBe(1);
   await clean(p);
 });
+
+test('phone: saves, mutes and profile visits are sent with a session id, and changes carry idempotency keys', async ({ browser }) => {
+  const p = await open(browser), q = await open(browser);
+  const me = await signUp(p), them = await signUp(q);
+  await call(p, 'POST', '/v1/circle', { handle: them }); await call(q, 'POST', '/v1/circle', { handle: me });
+  await p.getByTestId('n-log').click();
+  await p.getByLabel('Link or shared text').fill('https://youtu.be/abcdef8'); await p.getByLabel('Title (if it is not in the text)').fill('Clip');
+  await p.getByTestId('save').click();
+  await expect(p.getByText('Saved to your log')).toBeVisible();
+  await p.reload(); await p.getByTestId('n-you').click();
+  await p.getByRole('button', { name: `@${them}` }).click();
+  await p.getByRole('button', { name: `Mute ${them}` }).click();
+  await expect(p.getByText(`Muted @${them}`)).toBeVisible();
+  await p.evaluate(() => { Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true }); document.dispatchEvent(new Event('visibilitychange')); });
+  const id = Number((await owner.query('SELECT user_id FROM app.users WHERE handle=$1', [me])).rows[0].user_id);
+  await expect.poll(async () => (await owner.query("SELECT array_agg(DISTINCT type ORDER BY type) t FROM app.user_behavior_events WHERE user_id=$1 AND type IN ('SAVE','MUTE','PROFILE_VISIT')", [id])).rows[0].t, { timeout: 15_000 })
+    .toEqual(['MUTE', 'PROFILE_VISIT', 'SAVE']);
+  expect((await owner.query('SELECT count(*)::int n FROM app.user_behavior_events WHERE user_id=$1 AND client_session IS NULL', [id])).rows[0].n).toBe(0);
+  expect((await owner.query("SELECT count(*)::int n FROM app.idempotency_keys WHERE user_id=$1 AND route IN ('POST /v1/capture','POST /v1/mutes')", [id])).rows[0].n).toBe(2);
+  clean(p);
+});

@@ -18,7 +18,7 @@ jobs:
       - name: Install Postgres 17
         run: |
           sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
-          sudo apt-get install -y --no-install-recommends postgresql-17
+          sudo apt-get install -y --no-install-recommends postgresql-17 postgresql-17-pgvector
       - run: npm ci --ignore-scripts
       - name: Mastery matrix scores match its rows
         run: node scripts/matrix-score.ts --check
@@ -53,6 +53,6 @@ jobs:
       - name: Install Postgres 17
         run: |
           sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
-          sudo apt-get install -y --no-install-recommends postgresql-17
+          sudo apt-get install -y --no-install-recommends postgresql-17 postgresql-17-pgvector
       - run: npm ci --ignore-scripts
       - run: ${{ matrix.run }}

@@ -339,3 +339,28 @@ test('sign-up says what is wrong under the field while you type', async ({ brows
   await axe(p, 'sign-up with an error shown');
   await p.context().close();
 });
+
+test('saves, mutes and profile visits are sent with a session id, and changes carry idempotency keys', async ({ browser }) => {
+  const a = await dev(browser), b = await dev(browser);
+  await call(a.page, 'POST', '/v1/circle', { handle: b.handle }); await call(b.page, 'POST', '/v1/circle', { handle: a.handle });
+  const p = a.page;
+  await p.getByRole('link', { name: 'Log' }).click();
+  await p.getByLabel('Link').fill('https://youtu.be/abcdef9'); await p.getByLabel('Title').fill('A video'); await p.locator('#save').click();
+  await expect(p.getByText('Saved to your log')).toBeVisible();
+  await p.getByRole('link', { name: 'You' }).click();
+  const who = p.getByRole('button', { name: `@${b.handle}` });
+  await expect(who).toHaveAttribute('aria-expanded', 'false');
+  await who.click();
+  await expect(who).toHaveAttribute('aria-expanded', 'true');
+  await p.getByRole('button', { name: `Mute ${b.handle}` }).click();
+  await expect(p.getByText(`Muted @${b.handle}`)).toBeVisible();
+  await axe(p, 'person opened');
+  // Events are sent when the page is hidden; hide it now instead of waiting for the 10-second timer.
+  await p.evaluate(async () => { Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true }); document.dispatchEvent(new Event('visibilitychange')); });
+  const id = Number((await owner.query('SELECT user_id FROM app.users WHERE handle=$1', [a.handle])).rows[0].user_id);
+  await expect.poll(async () => (await owner.query("SELECT array_agg(DISTINCT type ORDER BY type) t FROM app.user_behavior_events WHERE user_id=$1 AND type IN ('SAVE','MUTE','PROFILE_VISIT')", [id])).rows[0].t, { timeout: 15_000 })
+    .toEqual(['MUTE', 'PROFILE_VISIT', 'SAVE']);
+  expect((await owner.query('SELECT count(*)::int n FROM app.user_behavior_events WHERE user_id=$1 AND client_session IS NULL', [id])).rows[0].n).toBe(0);
+  expect((await owner.query("SELECT array_agg(route ORDER BY route) r FROM app.idempotency_keys WHERE user_id=$1 AND route IN ('POST /v1/capture','POST /v1/mutes')", [id])).rows[0].r).toEqual(['POST /v1/capture', 'POST /v1/mutes']);
+  await clean(p);
+});

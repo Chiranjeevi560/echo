@@ -1,23 +1,25 @@
 # Echo project report
 
 Date: 2026-12-02. Branch: `feat/echo-foundation-wave-1`. **Not ready to launch.**
-Wave 1, sprint 1 and Wave 1.5 (six audit fixes) are built and pass locally and in CI, with the gaps below. Waves 2A to 6 of the execution charter are next.
+Wave 1, sprint 1 and Wave 1.5 pass locally and in CI. Wave 2A (hexagonal architecture, ports, storage, telemetry) passes locally; its CI run is recorded in the work log. Waves 2B to 6 follow.
 
 ## What was verified
 
 | Check | Result |
 |---|---|
-| Unit, property, database, API and extension-logic tests (real Postgres 17) | 168 of 168 locally (Wave 1.5) |
+| Unit, property, database, API, architecture and port-contract tests (real Postgres 17 and PGlite) | 256 of 256 locally, 1 skipped (pgvector, required in CI) |
 | Mobile unit, component and production-bundle tests (Jest) | 23 of 23 locally |
-| Browser tests in Chrome: passkeys, consent, drag, share target, threads, telemetry, block, report, recovery, moderation, sign-up messages | 28 of 28 locally |
+| Browser tests in Chrome: passkeys, consent, drag, share target, threads, telemetry senders, block, report, recovery, moderation, sign-up messages | 30 of 30 locally |
 | axe WCAG 2.2 AA, light and dark, 320 px wide | No violations on the screens tested |
-| Hand-written mutations | Wave 1.5: 129 of 138 in the full run; the 9 misses targeted code that migration 0006 replaced or text that changed. Retargeted at the live code, all 9 (and 8 others) were caught on a filtered re-run |
+| Hand-written mutations | Wave 2A: 146 of 165 in the full run; the 19 misses targeted code that migration 0007 or the module split had replaced. Retargeted at the live code, all were caught on a filtered re-run (26 of 26) |
 | GitHub Actions, run 46774812632 (before the phone app) | All three jobs passed: checks (112 tests), browser (14 passed in Chromium and Firefox, 1 screenshot-only test skipped), mutations (74 of 74) |
 | GitHub Actions, run 46875783023 (phone app) | Checks and mutations passed. Browser job failed: a race in the phone telemetry test |
 | GitHub Actions, runs 46927197331 and 46932709730 (sprint 1, iPhone fixes, handle messages) | All three jobs passed in both |
 | GitHub Actions, run 46879044727 (test fix and matrix) | **All three jobs passed**: checks (138 and 19 tests, matrix scores match), browser (22 passed in Chromium and Firefox), mutations (86 of 86) |
 | Typecheck, lint, `npm audit`, SBOM | Clean |
-| Web app JavaScript, gzip | 12.1 KB (budget 15); the on-device capture check added 1.5 KB |
+| Web app JavaScript, gzip | 12.5 KB (budget 15) |
+| Ingest throughput (`scripts/bench-ingest.ts`, Apple M2) | 38,315 events/s durable; 138,100/s with fsync off |
+| Query plans at scale (`db/test/plans.test.ts`) | Eight hot queries, tens of thousands of rows: no large sequential scan, each under 50 ms |
 | Local page load | LCP about 44 ms, CLS 0, on one laptop with no network |
 | Server entry point | Started and answered |
 
@@ -88,7 +90,7 @@ One reviewer, the author. This is not the independent multi-agent audit.
 ## Domain mastery matrix
 
 `docs/DOMAIN_MASTERY_MATRIX.md` is now the authoritative list: 15 domains, 227 controls, scored by a script
-from the rows. **Platform score 31 of 100** (57 verified, 35 partial, 119 not started, 16 blocked externally). Ten sprint-1 controls were verified by CI run 46927197331; security headers (D08-10) wait for a real security contact.
+from the rows. **Platform score 34 of 100** (57 verified, 50 partial, 104 not started, 16 blocked externally). The 24 Wave 2A controls are partial until CI passes on them.
 It is lower than the 37 below because it covers more ground, not because anything regressed. The table below is
 kept for history and will be retired once the matrix has been through a sprint.
 
@@ -127,7 +129,7 @@ Missing: hosting, domain, OAuth provider, backups, monitoring, legal review, sto
 
 ## Decisions
 
-`docs/adr/0001` (charter corrections), `0002` (architecture), `0003` (telemetry and commercial data), `0004` (mobile app, shared contracts, safety), `0005` (sprint 1), `0006` (owner decisions, hexagonal plan, open conflicts), `0007` (automatic capture, proposed).
+Indexed in `docs/adr/README.md`: 0001 to 0008. 0008 records the Wave 2A platform choices and measurements.
 
 ## Run it
 

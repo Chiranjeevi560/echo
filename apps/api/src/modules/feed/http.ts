@@ -3,12 +3,14 @@ import type { FeedResponse, Message } from '../../../../../packages/shared/src/c
 import { buildStackedFeed, feedCursor, type FriendCard } from '../../../../../packages/shared/src/math/collisionStacker.ts';
 import { cleanText } from '../../../../../packages/shared/src/privacy/sensitiveCategoryGuard.ts';
 import { isDraftHour as isOpen } from '../../domain/draftHour.ts';
-import { body, HttpError, type Deps } from '../../infrastructure/http/context.ts';
+import type { Sql } from '../../application/ports.ts';
+import { body, HttpError, session, type Deps } from '../../infrastructure/http/context.ts';
 import { FEED_PAGE, idParam, runner, self } from '../../infrastructure/http/kit.ts';
 
 /** Drafts, publishing, the friends feed and collision threads. */
 export function feedRoutes(app: FastifyInstance, { now = () => new Date(), ...deps }: Deps): void {
   const run = runner({ now, ...deps });
+  const db = deps.db;
   app.get('/v1/drafts', async (req) => run(req, async (c, _uid, at) => {
     const u = await self(c);
     await c.query('SELECT app.purge_expired_drafts()');
@@ -33,7 +35,7 @@ export function feedRoutes(app: FastifyInstance, { now = () => new Date(), ...de
   }));
   app.get<{ Querystring: { limit: number; cursor?: string } }>('/v1/feed', { schema: { querystring: FEED_PAGE } }, async (req) => { const at = now(); return run(req, async (c, uid) => {
     // The 72-hour window and the circle cap (25 people, one card a day) bound this; the LIMIT is a backstop.
-    const r = await c.query(`SELECT p.*, p.publish_day::text AS day, e.domain FROM app.published_cards p JOIN app.cultural_entities e USING (entity_id) WHERE p.created_at > app.clock() - interval '72 hours'
+    const r = await c.query(`SELECT p.*, p.publish_day::text AS day, (SELECT e.domain FROM app.cultural_entities e WHERE e.entity_id = p.entity_id) AS domain FROM app.published_cards p WHERE p.created_at > app.clock() - interval '72 hours'
       AND NOT EXISTS (SELECT 1 FROM app.mutes m WHERE m.muter_id = app.uid() AND m.muted_id = p.user_id) ORDER BY p.created_at DESC, p.card_id DESC LIMIT 2000`);
     const names = new Map<number, string>((await c.query('SELECT * FROM app.people()')).rows.map((x) => [Number(x.user_id), x.handle as string]));
     const cards = new Map(r.rows.map((x) => [Number(x.card_id), x]));
@@ -55,6 +57,44 @@ export function feedRoutes(app: FastifyInstance, { now = () => new Date(), ...de
       AND NOT EXISTS (SELECT 1 FROM app.mutes m WHERE m.muter_id = app.uid() AND m.muted_id = t.user_id) ORDER BY message_id DESC LIMIT 100) m ORDER BY message_id`, [req.params.id]);
     return { messages: r.rows.map((x): Message => ({ id: Number(x.message_id), userId: Number(x.user_id), who: Number(x.user_id) === uid ? 'You' : (names.get(Number(x.user_id)) ?? 'Friend'), body: x.body })) };
   }));
+  // Live thread (D04-05): server-sent events. Postgres NOTIFY carries only ids; each new message is re-read as this
+  // person, so row-level security and mutes apply exactly as on GET. Last-Event-ID resumes after a reconnect.
+  const newer = (c: Sql, entity: number, after: number, uid: number) => c.query(`SELECT t.message_id, t.user_id, t.body, p.handle FROM app.thread_messages t
+      LEFT JOIN app.people() p ON p.user_id = t.user_id WHERE t.entity_id = $1 AND t.message_id > $2
+      AND NOT EXISTS (SELECT 1 FROM app.mutes m WHERE m.muter_id = app.uid() AND m.muted_id = t.user_id) ORDER BY t.message_id LIMIT 100`, [entity, after])
+    .then((r) => r.rows.map((x): Message => ({ id: Number(x.message_id), userId: Number(x.user_id), who: Number(x.user_id) === uid ? 'You' : (x.handle ?? 'Friend'), body: x.body })));
+  // At most five open streams per person on this server: each message re-reads once per stream, so an unbounded number
+  // would let one person multiply the database work of every message.
+  const open = new Map<number, number>(), MAX_STREAMS = 5;
+  app.get<{ Params: { id: number } }>('/v1/threads/:id/stream', { schema: { params: idParam } }, async (req, rep) => {
+    const uid = session(req).userId, entity = req.params.id;
+    if ((open.get(uid) ?? 0) >= MAX_STREAMS) throw new HttpError(429, 'SLOW_DOWN');
+    const last = Number(/^\d{1,15}$/.exec(String(req.headers['last-event-id'] ?? ''))?.[0] ?? 0);
+    // Refuse before streaming if this person cannot see the thread at all.
+    const visible = await run(req, async (c) => (await c.query('SELECT 1 FROM app.published_cards WHERE entity_id = $1 LIMIT 1', [entity])).rowCount, undefined, true);
+    if (!visible) throw new HttpError(404, 'NOT_FOUND');
+    if ((open.get(uid) ?? 0) >= MAX_STREAMS) throw new HttpError(429, 'SLOW_DOWN'); // checked again after the await above
+    open.set(uid, (open.get(uid) ?? 0) + 1);
+    rep.hijack();
+    const res = rep.raw, stop = new AbortController();
+    res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store', connection: 'keep-alive', 'x-accel-buffering': 'no',
+      'x-content-type-options': 'nosniff', 'x-request-id': req.id });
+    let cursor = last, busy: Promise<void> = Promise.resolve();
+    const send = () => { busy = busy.then(async () => {
+      if (stop.signal.aborted) return;
+      for (const m of await db.asUser(uid, now(), (c) => newer(c, entity, cursor, uid), { readOnly: true })) {
+        cursor = m.id;
+        res.write(`id: ${m.id}\nevent: message\ndata: ${JSON.stringify(m)}\n\n`);
+      }
+    }).catch(() => stop.abort()); };
+    res.write(': open\n\n');
+    send(); // anything missed since Last-Event-ID
+    const beat = setInterval(() => res.write(': ping\n\n'), 25_000);
+    const limit = setTimeout(() => stop.abort(), 15 * 60_000); // clients reconnect with Last-Event-ID
+    req.raw.on('close', () => stop.abort());
+    stop.signal.addEventListener('abort', () => { clearInterval(beat); clearTimeout(limit); res.end(); const n = (open.get(uid) ?? 1) - 1; if (n) open.set(uid, n); else open.delete(uid); }, { once: true });
+    void db.listen('thread_messages', (p) => { if ((JSON.parse(p) as { entity_id: number }).entity_id === entity) send(); }, stop.signal).catch(() => stop.abort());
+  });
   app.post<{ Params: { id: number }; Body: { body: string } }>('/v1/threads/:id', { config: { rate: 'message' }, schema: { params: idParam, body: body(['body'], { body: { type: 'string', minLength: 1, maxLength: 300 } }) } }, async (req) => run(req, async (c, uid) => {
     const text = cleanText(req.body.body);
     if (!text) throw new HttpError(400, 'BAD_REQUEST');

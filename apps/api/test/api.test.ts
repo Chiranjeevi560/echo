@@ -34,7 +34,7 @@ beforeAll(async () => {
   const port = (idp.server.address() as { port: number }).port;
   db = startPg(); await db.migrate(); pool = db.pool('echo_api'); owner = db.pool('owner');
   const base = `http://localhost:${port}`;
-  app = buildServer({ pool, origin: ORIGIN, now: () => clock, devAuth: true, trustProxy: true, limits: { auth: BIG, capture: BIG, write: BIG, read: BIG, account: BIG },
+  app = buildServer({ pool, origin: ORIGIN, now: () => clock, devAuth: true, trustProxy: true, limits: { auth: BIG, capture: BIG, write: BIG, read: BIG, account: BIG, message: BIG, report: BIG, social: BIG, privacy: BIG, publish: BIG },
     oauth: { issuer: base, clientId: 'client', authorizationEndpoint: `${base}/authorize`, tokenEndpoint: `${base}/token`, jwksUri: `${base}/jwks` } });
 }, 60_000);
 afterAll(async () => { await app?.close(); await idp?.close(); await pool?.end(); await owner?.end(); db?.stop(); });
@@ -638,5 +638,156 @@ describe('wave 1.5: audit fixes', () => {
     const writes = [...src.matchAll(/'((?:UPDATE|DELETE FROM) app\.[^']+)'/g)].map((m) => m[1]!);
     expect(writes.length).toBeGreaterThanOrEqual(7);
     for (const w of writes) expect([w, /app\.uid\(\)/.test(w)]).toEqual([w, true]);
+  });
+});
+
+describe('wave 2A: API platform', () => {
+  const idem = (u: U, method: 'POST' | 'PUT' | 'DELETE', url: string, key: string, payload?: object) => call(method, url, u.ck, payload, { 'idempotency-key': key });
+  it('every error from every route is { error, message } with a code from the shared list', async () => {
+    const { ERRORS } = await import('../../../packages/shared/src/contracts/errors.ts');
+    const routes = app.routeTable.filter((r) => r.url.startsWith('/v1/') && !r.url.includes('/stream'));
+    expect(routes.length).toBeGreaterThan(40);
+    const signedIn = await user();
+    for (const r of routes) {
+      const url = r.url.replace(/:id/g, '999999999').replace(/:name/g, 'FF_NOPE');
+      for (const [ck, headers] of [[{}, { origin: 'https://evil.test' }], [signedIn.ck, {}]] as const) {
+        const res = await call(r.method as 'GET', url, ck, r.method === 'GET' ? undefined : { junk: true }, headers);
+        if (res.status < 400) continue;
+        expect([r.method, r.url, typeof res.body.error, res.body.message]).toEqual([r.method, r.url, 'string', ERRORS[res.body.error as keyof typeof ERRORS]]);
+      }
+    }
+  });
+  it('a database timeout becomes 503 UNAVAILABLE, not an internal error', async () => {
+    const s = buildServer({ pool, origin: ORIGIN, limits: { read: BIG } });
+    s.get('/v1/slow-probe', { config: { public: true } }, async () => { await pool.query("SELECT set_config('statement_timeout', '50ms', false); SELECT pg_sleep(1)"); return {}; });
+    const r = await s.inject({ url: '/v1/slow-probe' });
+    expect([r.statusCode, r.json()]).toEqual([503, { error: 'UNAVAILABLE', message: 'Echo is busy. Try again shortly.' }]);
+    await s.close();
+  });
+  it('deprecation headers follow RFC 9745, 8594 and 8288, and bad notices are refused', async () => {
+    const { addDeprecationHeaders } = await import('../src/infrastructure/http/deprecation.ts');
+    const f = Fastify();
+    f.get('/old', async (_q, rep) => { addDeprecationHeaders(rep, { deprecatedAt: new Date('2027-01-01T00:00:00Z'), sunsetAt: new Date('2027-07-01T00:00:00Z'), link: 'https://echo.app/changes/v2' }); return {}; });
+    const r = await f.inject({ url: '/old' });
+    expect([r.headers.deprecation, r.headers.sunset, r.headers.link]).toEqual(['@1798761600', 'Thu, 01 Jul 2027 00:00:00 GMT', '<https://echo.app/changes/v2>; rel="deprecation"; type="text/html"']);
+    const bad = (n: object) => () => addDeprecationHeaders({ header: () => undefined } as never, n as never);
+    expect(bad({ deprecatedAt: new Date(2), sunsetAt: new Date(1), link: 'https://x.y' })).toThrow(/after/);
+    expect(bad({ deprecatedAt: new Date(1), sunsetAt: new Date(2), link: 'http://x.y' })).toThrow(/https/);
+    await f.close();
+  });
+  it('an idempotency key replays the first response, refuses reuse for a different request, and is per person', async () => {
+    const a = await user(), b = await user(), key = randomUUID();
+    const first = await idem(a, 'PUT', '/v1/privacy', key, { ghost: true });
+    const again = await idem(a, 'PUT', '/v1/privacy', key, { ghost: true });
+    expect([again.status, again.body, again.headers['idempotent-replayed']]).toEqual([first.status, first.body, 'true']);
+    expect((await idem(a, 'PUT', '/v1/privacy', key, { ghost: false })).body.error).toBe('IDEMPOTENCY_REUSED');
+    const other = await idem(b, 'PUT', '/v1/privacy', key, { ghost: false }); // same key, another person: no replay of a's answer
+    expect([other.status, other.body.ghost, other.headers['idempotent-replayed']]).toEqual([200, false, undefined]);
+    for (const k of ['short', 'x'.repeat(65), 'bad key with spaces!!']) expect((await idem(a, 'PUT', '/v1/privacy', k, {})).body.error).toBe('BAD_REQUEST');
+  });
+  it('two racing requests with one key: exactly one runs', async () => {
+    const [a, f] = await (async () => { const x = await user(), y = await user(); await call('POST', '/v1/circle', x.ck, { handle: y.handle }); await call('POST', '/v1/circle', y.ck, { handle: x.handle }); return [x, y] as const; })();
+    await publish(f);
+    const entity = (await call('GET', '/v1/feed', a.ck)).body.items[0].entityId, key = randomUUID();
+    const rs = await Promise.all(Array.from({ length: 5 }, () => idem(a, 'POST', `/v1/threads/${entity}`, key, { body: 'once' })));
+    expect(rs.every((r) => [200, 409].includes(r.status))).toBe(true);
+    expect((await owner.query("SELECT count(*)::int n FROM app.thread_messages WHERE user_id=$1 AND body='once'", [a.id])).rows[0].n).toBe(1);
+  });
+  it('responses holding secrets are never stored for replay', async () => {
+    const a = await user(), key = randomUUID();
+    const r1 = await idem(a, 'POST', '/v1/auth/recovery', key, {});
+    expect(r1.body.codes).toHaveLength(10);
+    expect((await owner.query('SELECT 1 FROM app.idempotency_keys WHERE user_id=$1', [a.id])).rowCount).toBe(0);
+  });
+  it('replays hold for random sequences of keys and bodies (property)', async () => {
+    const fc = (await import('fast-check')).default;
+    await fc.assert(fc.asyncProperty(fc.array(fc.tuple(fc.integer({ min: 0, max: 2 }), fc.boolean()), { minLength: 1, maxLength: 8 }), async (seq) => {
+      const u = await user(), keys = [randomUUID(), randomUUID(), randomUUID()], firsts = new Map<number, { ghost: boolean; body: unknown }>();
+      for (const [k, ghost] of seq) {
+        const r = await idem(u, 'PUT', '/v1/privacy', keys[k]!, { ghost });
+        const f = firsts.get(k);
+        if (!f) { expect(r.status).toBe(200); firsts.set(k, { ghost, body: r.body }); }
+        else if (f.ghost === ghost) expect(r.body).toEqual(f.body);
+        else expect(r.body.error).toBe('IDEMPOTENCY_REUSED');
+      }
+    }), { numRuns: 15 });
+  }, 60_000);
+  it('devices are listed and unlinked by their owner only; sessions rebuild in order', async () => {
+    const a = await user(), b = await user(), dev = randomUUID(), s1 = randomUUID();
+    const sent = await call('POST', '/v1/events', a.ck, { events: [ev({ session_id: s1, type: 'SESSION_START', occurred_at: new Date(Date.now() - 60_000).toISOString() }), ev({ session_id: s1 })] }, { 'x-echo-device': dev });
+    expect([sent.status, sent.body]).toEqual([200, { stored: 2 }]);
+    expect((await call('GET', '/v1/devices', a.ck)).body.devices.map((d: { id: string }) => d.id)).toEqual([dev]);
+    expect((await call('GET', '/v1/sessions', a.ck)).body.sessions).toMatchObject([{ id: s1, events: 2, types: ['SESSION_START', 'TAP'] }]);
+    expect((await call('DELETE', `/v1/devices/${dev}`, b.ck)).status).toBe(404);
+    expect((await call('DELETE', `/v1/devices/${dev}`, a.ck)).status).toBe(200);
+    expect((await call('GET', '/v1/devices', a.ck)).body.devices).toEqual([]);
+    expect((await call('DELETE', '/v1/devices/not-a-uuid', a.ck)).status).toBe(400);
+  });
+  it('push tokens register, move to the last person, and delete only for their owner', async () => {
+    const a = await user(), b = await user(), t = 'ExponentPushToken[abcdefghijkl]';
+    expect((await call('POST', '/v1/push/tokens', a.ck, { token: t, platform: 'ios' })).status).toBe(200);
+    expect((await call('POST', '/v1/push/tokens', a.ck, { token: 'nope', platform: 'ios' })).status).toBe(400);
+    await call('DELETE', '/v1/push/tokens', b.ck, { token: t });
+    expect((await owner.query('SELECT user_id FROM app.push_tokens WHERE token=$1', [t])).rows[0].user_id).toBe(String(a.id));
+    await call('DELETE', '/v1/push/tokens', a.ck, { token: t });
+    expect((await owner.query('SELECT 1 FROM app.push_tokens WHERE token=$1', [t])).rowCount).toBe(0);
+  });
+  it('flags read off by default; only a freshly signed-in moderator changes one', async () => {
+    const a = await user(), mod = await user();
+    expect((await call('GET', '/v1/flags', a.ck)).body.flags).toEqual({ FF_ADS_SERVING: false, FF_ADS_AUDIENCES: false, FF_ADS_RETARGETING: false, FF_ADS_PARTNER_EXCHANGE: false, FF_TASTE_TWIN: false, FF_CULTURE_RADAR: false });
+    expect((await call('PUT', '/v1/ops/flags/FF_CULTURE_RADAR', a.ck, { enabled: true })).status).toBe(403);
+    await owner.query('INSERT INTO app.moderators VALUES ($1)', [mod.id]);
+    await owner.query("UPDATE app.sessions SET auth_at = now() - interval '301 seconds' WHERE user_id=$1", [mod.id]);
+    expect((await call('PUT', '/v1/ops/flags/FF_CULTURE_RADAR', mod.ck, { enabled: true })).body.error).toBe('STEP_UP');
+    await owner.query('UPDATE app.sessions SET auth_at = now() WHERE user_id=$1', [mod.id]);
+    expect((await call('PUT', '/v1/ops/flags/FF_CULTURE_RADAR', mod.ck, { enabled: true })).body.flags.FF_CULTURE_RADAR).toBe(true);
+    expect((await call('PUT', '/v1/ops/flags/FF_NOT_REAL', mod.ck, { enabled: true })).status).toBe(400);
+    await call('PUT', '/v1/ops/flags/FF_CULTURE_RADAR', mod.ck, { enabled: false });
+  });
+  it('a live thread streams new messages to friends, respects mutes, resumes from Last-Event-ID, and hides unseen threads', async () => {
+    const x = await user(), y = await user(), z = await user();
+    // z is in y's circle, so only the mute can keep z's message out of y's stream.
+    for (const [p, q] of [[x, y], [y, x], [x, z], [z, x], [y, z], [z, y]] as const) await call('POST', '/v1/circle', p.ck, { handle: q.handle });
+    await publish(x); await publish(y);
+    const entity = (await call('GET', '/v1/feed', y.ck)).body.items[0].entityId;
+    await call('POST', '/v1/mutes', y.ck, { userId: z.id });
+    const live = buildServer({ pool, origin: ORIGIN, now: () => clock, limits: { read: BIG } });
+    await live.listen({ port: 0, host: '127.0.0.1' });
+    const port = (live.server.address() as { port: number }).port;
+    const open = (u: U, id: number, last?: string) => new Promise<{ chunks: string[]; close: () => void; status: number }>((resolve) => {
+      const req = request({ port, host: '127.0.0.1', path: `/v1/threads/${id}/stream`, headers: { cookie: `${S}=${u.ck[S]}`, origin: ORIGIN, ...(last ? { 'last-event-id': last } : {}) } }, (res) => {
+        const chunks: string[] = [];
+        res.on('data', (d: Buffer) => chunks.push(d.toString()));
+        resolve({ chunks, close: () => req.destroy(), status: res.statusCode ?? 0 });
+      });
+      req.end();
+    });
+    const until = async (f: () => boolean) => { for (let i = 0; i < 200 && !f(); i++) await new Promise((r) => setTimeout(r, 20)); return f(); };
+    const s = await open(y, entity);
+    expect(s.status).toBe(200);
+    await call('POST', `/v1/threads/${entity}`, x.ck, { body: 'live hello' });
+    await call('POST', `/v1/threads/${entity}`, z.ck, { body: 'from the muted one' });
+    expect(await until(() => s.chunks.join('').includes('live hello'))).toBe(true);
+    const firstId = /id: (\d+)/.exec(s.chunks.join(''))![1]!;
+    await call('POST', `/v1/threads/${entity}`, x.ck, { body: 'second' });
+    expect(await until(() => s.chunks.join('').includes('second'))).toBe(true);
+    expect(s.chunks.join('')).not.toContain('from the muted one');
+    s.close();
+    const resumed = await open(y, entity, firstId);
+    expect(await until(() => resumed.chunks.join('').includes('second'))).toBe(true);
+    expect(resumed.chunks.join('')).not.toContain('live hello');
+    resumed.close();
+    const stranger = await user();
+    expect((await open(stranger, entity)).status).toBe(404);
+    // A sixth stream at once is refused; closing one frees a slot.
+    const five = await Promise.all(Array.from({ length: 5 }, () => open(y, entity)));
+    expect(five.map((x) => x.status)).toEqual([200, 200, 200, 200, 200]);
+    expect((await open(y, entity)).status).toBe(429);
+    five[0]!.close();
+    await new Promise((r) => setTimeout(r, 200)); // the server notices the closed socket
+    const again = await open(y, entity);
+    expect(again.status).toBe(200);
+    for (const x of [...five, again]) x.close();
+    await live.close();
   });
 });

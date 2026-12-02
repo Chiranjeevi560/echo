@@ -9,3 +9,9 @@ document.addEventListener('timeupdate', (e) => {
   const p = link ? prepare(link, title) : null;
   if (p) void chrome.runtime.sendMessage({ type: 'play', ...p });
 }, true);
+// A pause after a counted play (D05-03): how long it was really played, never what or where beyond the play itself.
+document.addEventListener('pause', (e) => {
+  if (!(e.target instanceof HTMLMediaElement)) return;
+  const secs = t.playedOnPause(location.href.split('#')[0]!);
+  if (secs > 0) void chrome.runtime.sendMessage({ type: 'pause', seconds: secs });
+}, true);
