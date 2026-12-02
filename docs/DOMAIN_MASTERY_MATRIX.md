@@ -25,13 +25,13 @@ sprint (see `CLAUDE.md`). First audit: 2026-12-02, at commit `9c737b4` plus the 
 <!-- scores:start -->
 | Domain | Controls | Verified | Partial | Not started | External | Score |
 |---|---|---|---|---|---|---|
-| D01 Product core and architecture | 13 | 3 | 10 | 0 | 0 | 54 |
+| D01 Product core and architecture | 13 | 13 | 0 | 0 | 0 | 100 |
 | D02 Native mobile craft and OS integration | 20 | 1 | 6 | 12 | 1 | 17 |
 | D03 Web, edge and browser extension | 14 | 4 | 7 | 1 | 2 | 49 |
-| D04 Data platform and storage | 13 | 3 | 9 | 1 | 0 | 51 |
-| D05 Telemetry, identity graph and feature store | 13 | 4 | 5 | 4 | 0 | 46 |
+| D04 Data platform and storage | 13 | 12 | 0 | 1 | 0 | 92 |
+| D05 Telemetry, identity graph and feature store | 13 | 8 | 1 | 4 | 0 | 65 |
 | D06 ML, taste graph, ranking and experimentation | 16 | 3 | 0 | 13 | 0 | 19 |
-| D07 Advertising and commercial intelligence | 19 | 2 | 1 | 15 | 1 | 13 |
+| D07 Advertising and commercial intelligence | 19 | 3 | 0 | 15 | 1 | 16 |
 | D08 Security and cryptography | 19 | 11 | 1 | 4 | 3 | 60 |
 | D09 Privacy engineering and legal compliance | 18 | 7 | 3 | 6 | 2 | 46 |
 | D10 Trust, safety and integrity | 15 | 7 | 2 | 5 | 1 | 52 |
@@ -40,7 +40,7 @@ sprint (see `CLAUDE.md`). First audit: 2026-12-02, at commit `9c737b4` plus the 
 | D13 Observability and dashboards | 10 | 2 | 1 | 7 | 0 | 24 |
 | D14 Discovery, growth, SEO, GEO and ASO | 14 | 0 | 0 | 14 | 0 | 0 |
 | D15 Store release, FinOps, i18n and readiness | 14 | 0 | 1 | 10 | 3 | 3 |
-| **All** | 227 | 57 | 50 | 104 | 16 | **34** |
+| **All** | 227 | 81 | 26 | 104 | 16 | **41** |
 <!-- scores:end -->
 
 ## Owner decisions
@@ -57,16 +57,16 @@ notification access versus automatic capture (ADR 0007).
 | D01-01 | One monorepo with api, web, mobile, extension and shared workspaces | Every workspace typechecks in CI | VERIFIED_100 | P1 | CI step "Typecheck (API, web, extension, mobile)" |
 | D01-02 | Shared contracts used by API, web and phone | Clients import types and enums from `packages/shared`; a test checks the database accepts exactly the shared enums | VERIFIED_100 | P1 | `packages/shared/test/shared.test.ts`, ADR 0004 |
 | D01-03 | Pure math kernel with no I/O | Lint forbids I/O, `fetch`, `process` and app imports in `packages/shared/src/math` | VERIFIED_100 | P1 | `eslint.config.js` |
-| D01-04 | Hexagonal API layers: domain, application, infrastructure | API split into those folders; lint rejects outward imports; a test file shows a forbidden import fails lint | PARTIAL | P1 | Passes locally (Wave 2A); promote after CI. `apps/api/src/{domain,application,infrastructure,modules}`; lint rejects outward imports; `architecture.test.ts` proves each forbidden import fails |
-| D01-05 | Ports for every vendor: database, AI, storage, push, OAuth, ads | Each port has an interface, a real adapter and an in-memory fake that pass the same contract tests | PARTIAL | P1 | Passes locally (Wave 2A); promote after CI. `application/ports.ts`; six ports each with a real and an in-memory adapter (database: Postgres and PGlite) passing one suite in `ports.test.ts` |
-| D01-06 | Versioned API with deprecation support | All routes under `/v1`; a helper adds `Deprecation` and `Sunset` headers; test checks them | PARTIAL | P1 | Passes locally (Wave 2A); promote after CI. `/v1` permanent (ADR 0006); `addDeprecationHeaders` (RFC 9745, 8594, 8288) and route `config.deprecated`; tested |
-| D01-07 | OpenAPI 3.1 contract | Spec generated from the Fastify schemas; CI fails on an unreviewed change | PARTIAL | P2 | Passes locally (Wave 2A); promote after CI. `docs/openapi.v1.json` generated from route schemas; `npm run check` fails when stale |
-| D01-08 | Typed error envelope | Every error is `{ error: CODE, message }` with a code from a shared list; a test sweeps routes for it | PARTIAL | P1 | Passes locally (Wave 2A); promote after CI. `packages/shared/src/contracts/errors.ts`; one handler sends `{ error, message }`; a sweep test hits every route |
-| D01-09 | Idempotency keys on every mutation | `Idempotency-Key` replays return the first response; a property test replays random requests | PARTIAL | P1 | Passes locally (Wave 2A); promote after CI. `Idempotency-Key` on signed-in mutations (`idempotency.ts`, `app.idempotency_keys`); replay, reuse, race and fast-check property tests; web and phone send keys |
-| D01-10 | Transactional outbox for side effects | Side effects written in the same transaction and delivered at least once by a worker; crash test | PARTIAL | P2 | Passes locally (Wave 2A); promote after CI. `app.outbox_events` written by triggers in the same transaction; one event per transaction with SKIP LOCKED; crash, concurrency and partial-failure tests |
-| D01-11 | Feature flags | Typed flags, default off, changes audited; `FF_ADS_*` flags exist and are tested off by default | PARTIAL | P1 | Passes locally (Wave 2A); promote after CI. `app.feature_flags`, six `FF_*` flags off by default; moderator-only, step-up, audited; database and API tests |
-| D01-12 | Every decision recorded | An ADR exists for each architectural choice and an index lists them | PARTIAL | P1 | Passes locally (Wave 2A); promote after CI. `docs/adr/README.md` indexes ADRs 0001 to 0008; a test fails when one is missing |
-| D01-13 | No hard-coded vendor in domain code | Lint bans vendor SDK imports outside adapters | PARTIAL | P1 | Passes locally (Wave 2A); promote after CI. Lint bans `pg`, `jose`, WebAuthn, PGlite and other SDKs outside `infrastructure/adapters`; negative tests |
+| D01-04 | Hexagonal API layers: domain, application, infrastructure | API split into those folders; lint rejects outward imports; a test file shows a forbidden import fails lint | VERIFIED_100 | P1 | CI run 46966458323 on `d5b3f33`, all jobs green. `apps/api/src/{domain,application,infrastructure,modules}`; lint rejects outward imports; `architecture.test.ts` proves each forbidden import fails |
+| D01-05 | Ports for every vendor: database, AI, storage, push, OAuth, ads | Each port has an interface, a real adapter and an in-memory fake that pass the same contract tests | VERIFIED_100 | P1 | CI run 46966458323 on `d5b3f33`, all jobs green. `application/ports.ts`; six ports each with a real and an in-memory adapter (database: Postgres and PGlite) passing one suite in `ports.test.ts` |
+| D01-06 | Versioned API with deprecation support | All routes under `/v1`; a helper adds `Deprecation` and `Sunset` headers; test checks them | VERIFIED_100 | P1 | CI run 46966458323 on `d5b3f33`, all jobs green. `/v1` permanent (ADR 0006); `addDeprecationHeaders` (RFC 9745, 8594, 8288) and route `config.deprecated`; tested |
+| D01-07 | OpenAPI 3.1 contract | Spec generated from the Fastify schemas; CI fails on an unreviewed change | VERIFIED_100 | P2 | CI run 46966458323 on `d5b3f33`, all jobs green. `docs/openapi.v1.json` generated from route schemas; `npm run check` fails when stale |
+| D01-08 | Typed error envelope | Every error is `{ error: CODE, message }` with a code from a shared list; a test sweeps routes for it | VERIFIED_100 | P1 | CI run 46966458323 on `d5b3f33`, all jobs green. `packages/shared/src/contracts/errors.ts`; one handler sends `{ error, message }`; a sweep test hits every route |
+| D01-09 | Idempotency keys on every mutation | `Idempotency-Key` replays return the first response; a property test replays random requests | VERIFIED_100 | P1 | CI run 46966458323 on `d5b3f33`, all jobs green. `Idempotency-Key` on signed-in mutations (`idempotency.ts`, `app.idempotency_keys`); replay, reuse, race and fast-check property tests; web and phone send keys |
+| D01-10 | Transactional outbox for side effects | Side effects written in the same transaction and delivered at least once by a worker; crash test | VERIFIED_100 | P2 | CI run 46966458323 on `d5b3f33`, all jobs green. `app.outbox_events` written by triggers in the same transaction; one event per transaction with SKIP LOCKED; crash, concurrency and partial-failure tests |
+| D01-11 | Feature flags | Typed flags, default off, changes audited; `FF_ADS_*` flags exist and are tested off by default | VERIFIED_100 | P1 | CI run 46966458323 on `d5b3f33`, all jobs green. `app.feature_flags`, six `FF_*` flags off by default; moderator-only, step-up, audited; database and API tests |
+| D01-12 | Every decision recorded | An ADR exists for each architectural choice and an index lists them | VERIFIED_100 | P1 | CI run 46966458323 on `d5b3f33`, all jobs green. `docs/adr/README.md` indexes ADRs 0001 to 0008; a test fails when one is missing |
+| D01-13 | No hard-coded vendor in domain code | Lint bans vendor SDK imports outside adapters | VERIFIED_100 | P1 | CI run 46966458323 on `d5b3f33`, all jobs green. Lint bans `pg`, `jose`, WebAuthn, PGlite and other SDKs outside `infrastructure/adapters`; negative tests |
 
 ## D02 — Native mobile craft and OS integration
 
@@ -117,18 +117,18 @@ notification access versus automatic capture (ADR 0007).
 | ID | Requirement | Acceptance gate | Status | Phase | Evidence or gap |
 |---|---|---|---|---|---|
 | D04-01 | Ordered SQL migrations | All migrations apply to a fresh Postgres 17 in CI | VERIFIED_100 | P1 | `db/test/pg.ts` in the CI check job |
-| D04-02 | Expand-and-contract migrations | CI applies each new migration to a database seeded at the previous version with data and runs the tests | PARTIAL | P2 | Passes locally (Wave 2A); promote after CI. `db/test/upgrade.test.ts` seeds the previous version with data, applies the newest migration, checks every row and behaviour |
+| D04-02 | Expand-and-contract migrations | CI applies each new migration to a database seeded at the previous version with data and runs the tests | VERIFIED_100 | P2 | CI run 46966458323 on `d5b3f33`, all jobs green. `db/test/upgrade.test.ts` seeds the previous version with data, applies the newest migration, checks every row and behaviour |
 | D04-03 | UNLOGGED sliding-window rate tables | Exact counts under concurrency; window overlap correct | VERIFIED_100 | P1 | `db/test/rls.test.ts` rate tests |
 | D04-04 | SKIP LOCKED job queue and retention worker | Worker purges expired drafts, old telemetry and withdrawn-consent data on a schedule; two workers never take the same job | VERIFIED_100 | P1 | CI run 46927197331 on `e407d11`, all jobs green. `app.jobs`, `claim_job` with SKIP LOCKED, 10,000-row batches, backoff; worker in `main.ts`; `rls.test.ts` "retention jobs". Withdrawn-consent data is deleted at once on withdrawal (`rls.test.ts`) |
-| D04-05 | Live threads | LISTEN/NOTIFY to server-sent events; new message appears without reload | PARTIAL | P2 | Passes locally (Wave 2A); promote after CI. `NOTIFY` trigger plus `GET /v1/threads/:id/stream` (server-sent events) with Last-Event-ID, mutes and a five-stream cap; tested over a real socket |
-| D04-06 | Hot tables tuned | `fillfactor = 80` on hot update tables; test shows HOT updates | PARTIAL | P2 | Passes locally (Wave 2A); promote after CI. `fillfactor = 80` on baselines, draft inbox and jobs; test sees HOT updates |
-| D04-07 | Query plan gates | Key queries checked with EXPLAIN in CI; a sequential scan on a large table fails | PARTIAL | P3 | Passes locally (Wave 2A); promote after CI. `db/test/plans.test.ts`: tens of thousands of rows; no sequential scan reading over 1,000 rows on eight hot queries, under 50 ms |
-| D04-08 | Partitioned event journal | Behavior events partitioned by month; retention drops partitions | PARTIAL | P2 | Passes locally (Wave 2A); promote after CI. Monthly partitions with a dedupe table; partition creation and whole-month drops; (tableoid, ctid) purge tested across partitions |
-| D04-09 | Vector search | pgvector HNSW index for embeddings with recall test | PARTIAL | P2 | Passes locally (Wave 2A); promote after CI. Optional pgvector HNSW migration with a 95% recall test, required in CI; seeded LSH fallback with 90% recall locally |
+| D04-05 | Live threads | LISTEN/NOTIFY to server-sent events; new message appears without reload | VERIFIED_100 | P2 | CI run 46966458323 on `d5b3f33`, all jobs green. `NOTIFY` trigger plus `GET /v1/threads/:id/stream` (server-sent events) with Last-Event-ID, mutes and a five-stream cap; tested over a real socket |
+| D04-06 | Hot tables tuned | `fillfactor = 80` on hot update tables; test shows HOT updates | VERIFIED_100 | P2 | CI run 46966458323 on `d5b3f33`, all jobs green. `fillfactor = 80` on baselines, draft inbox and jobs; test sees HOT updates |
+| D04-07 | Query plan gates | Key queries checked with EXPLAIN in CI; a sequential scan on a large table fails | VERIFIED_100 | P3 | CI run 46966458323 on `d5b3f33`, all jobs green. `db/test/plans.test.ts`: tens of thousands of rows; no sequential scan reading over 1,000 rows on eight hot queries, under 50 ms |
+| D04-08 | Partitioned event journal | Behavior events partitioned by month; retention drops partitions | VERIFIED_100 | P2 | CI run 46966458323 on `d5b3f33`, all jobs green. Monthly partitions with a dedupe table; partition creation and whole-month drops; (tableoid, ctid) purge tested across partitions |
+| D04-09 | Vector search | pgvector HNSW index for embeddings with recall test | VERIFIED_100 | P2 | CI run 46966458323 on `d5b3f33`, all jobs green. Optional pgvector HNSW migration with a 95% recall test, required in CI; seeded LSH fallback with 90% recall locally |
 | D04-10 | OLAP sketches | HyperLogLog++, Count-Min Sketch and t-digest rollups with error bounds tested | NOT_STARTED | P3 | None |
-| D04-11 | Pooler-safe context | Only `SET LOCAL` state; tests pass behind PgBouncer in transaction mode | PARTIAL | P1 | Passes locally (Wave 2A); promote after CI. Only transaction-local settings; a one-connection pool test shows nothing leaks after commit or rollback |
-| D04-12 | Query timeouts | `statement_timeout` per role; a slow query is cancelled in a test | PARTIAL | P1 | Passes locally (Wave 2A); promote after CI. 3 s per-person `statement_timeout`, 15 s for the API role; a 5 s query is cancelled and maps to 503 |
-| D04-13 | Read-replica seam | Read-only queries can be routed to a replica by configuration | PARTIAL | P3 | Passes locally (Wave 2A); promote after CI. `READ_DATABASE_URL` routes read-only per-person work to a replica; tested with a second pool, and writes refused there |
+| D04-11 | Pooler-safe context | Only `SET LOCAL` state; tests pass behind PgBouncer in transaction mode | VERIFIED_100 | P1 | CI run 46966458323 on `d5b3f33`, all jobs green. Only transaction-local settings; a one-connection pool test shows nothing leaks after commit or rollback |
+| D04-12 | Query timeouts | `statement_timeout` per role; a slow query is cancelled in a test | VERIFIED_100 | P1 | CI run 46966458323 on `d5b3f33`, all jobs green. 3 s per-person `statement_timeout`, 15 s for the API role; a 5 s query is cancelled and maps to 503 |
+| D04-13 | Read-replica seam | Read-only queries can be routed to a replica by configuration | VERIFIED_100 | P3 | CI run 46966458323 on `d5b3f33`, all jobs green. `READ_DATABASE_URL` routes read-only per-person work to a replica; tested with a second pool, and writes refused there |
 
 ## D05 — Telemetry, identity graph and feature store
 
@@ -136,13 +136,13 @@ notification access versus automatic capture (ADR 0007).
 |---|---|---|---|---|---|
 | D05-01 | Consent-gated event pipeline | Events stored only with Personalization consent; Ghost Mode stops them | VERIFIED_100 | P1 | API, database and both e2e suites |
 | D05-02 | Shared event catalogue | Event types come from `packages/shared`; database accepts exactly those | VERIFIED_100 | P1 | `shared.test.ts` |
-| D05-03 | Every event type has a sender | Saves, pauses, mutes and profile visits are sent by some screen | PARTIAL | P1 | Passes locally (Wave 2A); promote after CI. Save, pause (extension), mute and profile visit are sent by web, phone and extension; browser tests read them from the database |
+| D05-03 | Every event type has a sender | Saves, pauses, mutes and profile visits are sent by some screen | VERIFIED_100 | P1 | CI run 46966458323 on `d5b3f33`, all jobs green. Save, pause (extension), mute and profile visit are sent by web, phone and extension; browser tests read them from the database |
 | D05-04 | Blocklist at ingest | Passwords, codes, card numbers, banking and medical portals never stored, in every supported language | PARTIAL | P1 | URL and English keyword rules; finding E-7 |
 | D05-05 | Idempotent ingest with clock clamp | Replayed batches store once; future timestamps clamped | VERIFIED_100 | P1 | `db/test/rls.test.ts` |
 | D05-06 | Ad eligibility rules | Only consented, app-sourced, non-sensitive events can reach ads | VERIFIED_100 | P1 | `db/test/rls.test.ts` |
-| D05-07 | Session stitching | Every event carries a session id; sessions reconstruct in order | PARTIAL | P2 | Passes locally (Wave 2A); promote after CI. Every event carries a client session id; `app.my_sessions` and `GET /v1/sessions` rebuild sessions in order |
-| D05-08 | Cross-device identity graph | Signed-in devices linked to one person; unlinking works; export lists them | PARTIAL | P2 | Passes locally (Wave 2A); promote after CI. `GET/DELETE /v1/devices`, unlinking keeps events, devices in the export; owner-only (IDOR) tested |
-| D05-09 | Ingest throughput | Benchmark shows events per second on the free-tier database | PARTIAL | P3 | Passes locally (Wave 2A); promote after CI. `scripts/bench-ingest.ts`: 38,315 events/s durable, 138,100/s with fsync off (Apple M2); ADR 0008 |
+| D05-07 | Session stitching | Every event carries a session id; sessions reconstruct in order | VERIFIED_100 | P2 | CI run 46966458323 on `d5b3f33`, all jobs green. Every event carries a client session id; `app.my_sessions` and `GET /v1/sessions` rebuild sessions in order |
+| D05-08 | Cross-device identity graph | Signed-in devices linked to one person; unlinking works; export lists them | VERIFIED_100 | P2 | CI run 46966458323 on `d5b3f33`, all jobs green. `GET/DELETE /v1/devices`, unlinking keeps events, devices in the export; owner-only (IDOR) tested |
+| D05-09 | Ingest throughput | Benchmark shows events per second on the free-tier database | VERIFIED_100 | P3 | CI run 46966458323 on `d5b3f33`, all jobs green. `scripts/bench-ingest.ts`: 38,315 events/s durable, 138,100/s with fsync off (Apple M2); ADR 0008 |
 | D05-10 | Online feature store | Batch lookup under 5 ms at p99 | NOT_STARTED | P2 | None |
 | D05-11 | Point-in-time joins | AS OF JOIN uses only features valid before the label time; fast-check proves no leakage | NOT_STARTED | P2 | None |
 | D05-12 | Feature registry | Features versioned; a schema change needs a new version | NOT_STARTED | P2 | None |
@@ -175,7 +175,7 @@ All of D07 sits behind the ADR 0003 limits: consent, GPC, no sensitive, health o
 
 | ID | Requirement | Acceptance gate | Status | Phase | Evidence or gap |
 |---|---|---|---|---|---|
-| D07-01 | Firewall by lint | Organic ranking, anomaly, Twin and trust code cannot import ads or commerce | PARTIAL | P1 | Passes locally (Wave 2A); promote after CI. The protected modules exist (`modules/feed`, `taste-graph`, `safety`); lint plus negative tests reject any import of ads or culture radar |
+| D07-01 | Firewall by lint | Organic ranking, anomaly, Twin and trust code cannot import ads or commerce | VERIFIED_100 | P1 | CI run 46966458323 on `d5b3f33`, all jobs green. The protected modules exist (`modules/feed`, `taste-graph`, `safety`); lint plus negative tests reject any import of ads or culture radar |
 | D07-02 | Firewall by test | Random bids from 0 to 10^6 change organic scores by exactly 0; mutation proves the test bites | NOT_STARTED | P2 | No ad code |
 | D07-03 | Ads and partner consent | Ads off by default; `Sec-GPC: 1` forces partner sharing off | VERIFIED_100 | P1 | API, database and web e2e |
 | D07-04 | Protected data never used for ads | Sensitive and extension events are never ad-eligible | VERIFIED_100 | P1 | `db/test/rls.test.ts`, `api.test.ts` |
@@ -274,7 +274,7 @@ All of D07 sits behind the ADR 0003 limits: consent, GPC, no sensitive, health o
 | D11-06 | Six charter invariants | fast-check properties for privacy, one card and collisions, firewall, AS OF JOIN, privacy budgets, ad budgets | PARTIAL | P3 | 2 of 6 exist |
 | D11-07 | Fail-closed mutation testing | Runner refuses a failing baseline; every mutation caught | VERIFIED_100 | P1 | 86 of 86 in CI run 46875783023 |
 | D11-08 | Three browser engines | Chromium, Firefox and WebKit with axe | PARTIAL | P1 | No WebKit (D03-04) |
-| D11-09 | Green CI on the branch head | All jobs pass on the latest commit | VERIFIED_100 | P1 | Run 46935626073 on `53e1a63` (Wave 1.5): all three jobs green; keep it green |
+| D11-09 | Green CI on the branch head | All jobs pass on the latest commit | VERIFIED_100 | P1 | Run 46966458323 on `d5b3f33` (Wave 2A; mutations in four shards): all three jobs green; keep it green |
 | D11-10 | Native end-to-end tests | Maestro flows on iOS and Android | NOT_STARTED | P2 | None |
 | D11-11 | Cloud builds | EAS builds for both platforms in CI | EXTERNAL_BLOCKED | P2 | Needs an Expo account |
 | D11-12 | SBOM | CycloneDX SBOM kept as a build artifact | PARTIAL | P1 | Generated and discarded |

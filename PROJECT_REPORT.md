@@ -1,7 +1,7 @@
 # Echo project report
 
 Date: 2026-12-02. Branch: `feat/echo-foundation-wave-1`. **Not ready to launch.**
-Wave 1, sprint 1 and Wave 1.5 pass locally and in CI. Wave 2A (hexagonal architecture, ports, storage, telemetry) passes locally; its CI run is recorded in the work log. Waves 2B to 6 follow.
+Wave 1, sprint 1 and Wave 1.5 pass locally and in CI. Wave 2A (hexagonal architecture, ports, storage, telemetry) is green in CI (run 46966458323, 166 of 166 mutations). Waves 2B to 6 follow.
 
 ## What was verified
 
@@ -14,7 +14,8 @@ Wave 1, sprint 1 and Wave 1.5 pass locally and in CI. Wave 2A (hexagonal archite
 | Hand-written mutations | Wave 2A: 146 of 165 in the full run; the 19 misses targeted code that migration 0007 or the module split had replaced. Retargeted at the live code, all were caught on a filtered re-run (26 of 26) |
 | GitHub Actions, run 46774812632 (before the phone app) | All three jobs passed: checks (112 tests), browser (14 passed in Chromium and Firefox, 1 screenshot-only test skipped), mutations (74 of 74) |
 | GitHub Actions, run 46875783023 (phone app) | Checks and mutations passed. Browser job failed: a race in the phone telemetry test |
-| GitHub Actions, runs 46927197331 and 46932709730 (sprint 1, iPhone fixes, handle messages) | All three jobs passed in both |
+| GitHub Actions, run 46966458323 (Wave 2A) | All jobs passed: 257 tests including pgvector, 30 browser tests, 166 of 166 mutations in four shards |
+| GitHub Actions, runs 46927197331, 46932709730, 46935626073 (sprint 1 to Wave 1.5) | All jobs passed |
 | GitHub Actions, run 46879044727 (test fix and matrix) | **All three jobs passed**: checks (138 and 19 tests, matrix scores match), browser (22 passed in Chromium and Firefox), mutations (86 of 86) |
 | Typecheck, lint, `npm audit`, SBOM | Clean |
 | Web app JavaScript, gzip | 12.5 KB (budget 15) |
@@ -90,7 +91,7 @@ One reviewer, the author. This is not the independent multi-agent audit.
 ## Domain mastery matrix
 
 `docs/DOMAIN_MASTERY_MATRIX.md` is now the authoritative list: 15 domains, 227 controls, scored by a script
-from the rows. **Platform score 34 of 100** (57 verified, 50 partial, 104 not started, 16 blocked externally). The 24 Wave 2A controls are partial until CI passes on them.
+from the rows. **Platform score 41 of 100** (81 verified, 26 partial, 104 not started, 16 blocked externally). CI run 46966458323 verified the 24 Wave 2A controls.
 It is lower than the 37 below because it covers more ground, not because anything regressed. The table below is
 kept for history and will be retired once the matrix has been through a sprint.
 

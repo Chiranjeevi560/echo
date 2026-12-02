@@ -452,3 +452,12 @@ cause. Migration 0007 was edited in place: it has never run outside tests.
 **CI update (run 46956995012):** the check job passed, so turning JIT off fixed the plan test; the browser job
 passed. The mutation job ran into its 50-minute limit: 165 mutations, each running a suite that now seeds tens of
 thousands of rows. The runner now takes `MUTATE_SHARD=i/n`, and CI runs four shards in parallel.
+
+**CI update (run 46966458323 on `d5b3f33`, green):** check (257 tests, including the pgvector recall test with
+`CI` set), browser, and four mutation shards: 42, 42, 41 and 41 caught, 166 of 166. The 24 Wave 2A controls moved
+to `VERIFIED_100` with this run. Score 41 of 100 (was 31 before the wave), from `npm run matrix -- --write`.
+
+**Wave 2A exit gates (self-graded):** continuity: every new table has forced row-level security, export, deletion
+by cascade, retention and the request clock; security: IDOR, replay, race and permission tests on each new route
+and table; mutations: 166 of 166 in CI; performance: plan gate at tens of thousands of rows and the ingest benchmark;
+clean code: lint rules, OpenAPI and ADRs current. Open below Medium: push-token re-registration (Low).
