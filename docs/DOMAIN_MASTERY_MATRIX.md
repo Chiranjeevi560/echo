@@ -43,16 +43,12 @@ sprint (see `CLAUDE.md`). First audit: 2026-12-02, at commit `9c737b4` plus the 
 | **All** | 227 | 57 | 35 | 119 | 16 | **31** |
 <!-- scores:end -->
 
-## Decisions this matrix needs from the product owner
+## Owner decisions
 
-1. **Minors.** Blueprint layer 79 lets minors use Echo in a contextual-ads-only mode. ADR 0003 says adults only,
-   and the database refuses minors. India's DPDP Act requires verifiable parental consent for under-18s, which
-   Echo cannot do yet. The matrix keeps adults only (D09-11) until you decide otherwise.
-2. **Topics API and Protected Audience.** Google has announced it is retiring both. D07-15 stays blocked until
-   their status is checked; building on them now may be wasted work.
-3. **API paths.** The blueprint writes `/api/v1/*`; the API serves `/v1/*`. Changing it breaks every client for no
-   user benefit. D01-06 keeps `/v1` and needs an ADR to record that.
-4. **Web budget.** The blueprint gives three budgets (10 KB, 15 KB and 140 KB gzip). The matrix uses 15 KB.
+Recorded in `docs/adr/0006-owner-decisions-and-hexagonal-architecture.md`: adults only (D09-11 stays blocked);
+Topics and Protected Audience dropped (D07-15); `/v1` is permanent (D01-06); the web budget is 15 KB gzip (D03-01).
+Two conflicts there still need the owner: unavoidable store and domain costs versus "$0 a month", and Android
+notification access versus automatic capture (ADR 0007).
 
 ## D01 — Product core and architecture
 
@@ -193,7 +189,7 @@ All of D07 sits behind the ADR 0003 limits: consent, GPC, no sensitive, health o
 | D07-12 | Look-alike audiences | Cohorts of at least 100, enforced in SQL | NOT_STARTED | P3 | None |
 | D07-13 | Incrementality | 10 percent ghost-ad holdout; iROAS with 95 percent interval | NOT_STARTED | P3 | None |
 | D07-14 | OpenRTB 2.6 outbound | Behind a default-off flag; IP truncated; 60 ms timeout | NOT_STARTED | P3 | None |
-| D07-15 | Topics and Protected Audience | Only if Google still supports them | EXTERNAL_BLOCKED | P3 | Google announced their retirement; check first |
+| D07-15 | Topics and Protected Audience | Only if Google still supports them | EXTERNAL_BLOCKED | P3 | Dropped by the product owner (ADR 0006): Google is retiring both; never built |
 | D07-16 | Conversions API and pixel | Signed, idempotent, deduplicated by conversion id | NOT_STARTED | P3 | None |
 | D07-17 | Affiliate links | `rel="sponsored noopener noreferrer"` and a visible disclosure | NOT_STARTED | P2 | None |
 | D07-18 | Money ledger | Double-entry ledger for spend and commissions; balances always sum to zero | NOT_STARTED | P2 | None |

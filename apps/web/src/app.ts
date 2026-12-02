@@ -1,4 +1,5 @@
-import { COUNTRY_HINT, countryProblem, ERROR_TEXT, HANDLE_HINT, handleProblem, PURPOSES, REPORT_LABELS, REPORT_REASONS, TERMS_VERSION, type Draft, type ModReport, type FeedItem, type Me, type Message, type Privacy, type SafetyLists } from '../../../packages/shared/src/contracts/api.ts';
+import { guardCapture } from '../../../packages/shared/src/privacy/sensitiveCategoryGuard.ts';
+import { COUNTRY_HINT, countryProblem, ERROR_TEXT, errorText, HANDLE_HINT, handleProblem, PURPOSES, REPORT_LABELS, REPORT_REASONS, TERMS_VERSION, type Draft, type ModReport, type FeedItem, type Me, type Message, type Privacy, type SafetyLists } from '../../../packages/shared/src/contracts/api.ts';
 import { api, ApiError, explain, passkeyAssert, passkeyRegister, passkeysWork, setTelemetry, track } from './api.ts';
 
 type Item = FeedItem;
@@ -355,7 +356,12 @@ async function pendingShare(): Promise<{ url: string; title: string } | null> {
 async function log(): Promise<Kid[]> {
   const s = await pendingShare(), { items } = await api<{ items: { id: number; title: string; proof: string; sensitive: boolean }[] }>('GET', '/v1/log');
   return [h('h1', {}, 'Your log'), h('p', { class: 'muted' }, 'Friends never see this.'),
-    h('form', { class: 'panel', onsubmit: (e: Event) => { e.preventDefault(); void act(async () => { await api('POST', '/v1/capture', { url: val('url'), title: val('title') }); await render(); toast('Saved to your log'); }); } },
+    h('form', { class: 'panel', onsubmit: (e: Event) => { e.preventDefault(); void act(async () => {
+      // Checked here first, so a banking page, a medical record or a password never leaves the browser (E-8).
+      // The server checks again.
+      const item = { url: val('url'), title: val('title') }, g = guardCapture(item);
+      if (!g.allowed) { toast(errorText('BLOCKED', g.reason)); return; }
+      await api('POST', '/v1/capture', item); await render(); toast('Saved to your log'); }); } },
       h('h2', {}, s ? 'Save this share?' : 'Share to Echo'), field('url', 'Link', { type: 'url', required: true, value: s?.url ?? '', maxlength: 2000 }), field('title', 'Title', { required: true, value: s?.title ?? '', maxlength: 200 }),
       h('button', { class: 'btn', id: 'save' }, 'Save')),
     items.length ? h('ul', { class: 'list panel' }, ...items.map((i) => h('li', {}, h('div', {}, i.title, h('p', { class: 'muted small' }, i.sensitive ? 'Sensitive' : i.proof === 'VERIFIED' ? 'Captured automatically' : 'Logged by hand')),

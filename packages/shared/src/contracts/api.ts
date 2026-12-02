@@ -29,7 +29,7 @@ export interface Draft { id: number; type: string; proof: 'LOGGED' | 'VERIFIED';
 export interface DraftsResponse { open: boolean; posted: boolean; drafts: Draft[] }
 export interface FeedCard { cardId: number; userId: number; who: string; mine: boolean; title: string; domain: string; take: string | null; theme: CardTheme; proof: 'LOGGED' | 'VERIFIED'; explanation: Explanation }
 export interface FeedItem { kind: 'SINGLE_CARD' | 'COLLISION_STACK'; entityId: number; cards: FeedCard[] }
-export interface FeedResponse { items: FeedItem[] }
+export interface FeedResponse { items: FeedItem[]; nextCursor: string | null }
 export interface Message { id: number; userId: number; who: string; body: string }
 export interface LogItem { id: number; title: string; proof: 'LOGGED' | 'VERIFIED'; sensitive: boolean; domain: string }
 export interface Person { id: number; handle: string; seesMe: boolean; iSee: boolean }

@@ -1,4 +1,4 @@
-# ADR 0006: Automatic capture — what each platform allows, and the build order
+# ADR 0007: Automatic capture — what each platform allows, and the build order
 
 Status: **proposed**. Needs the product owner's decision. Date: 2026-12-02.
 Research done on 2026-12-02 with web search. Every claim marked *unverified* must be checked against the provider's

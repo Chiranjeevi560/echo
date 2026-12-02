@@ -53,3 +53,20 @@ export function buildStackedFeed(cards: readonly FriendCard[], nowMs: number): F
   }
   return items.sort((a, b) => b.rankScore - a.rankScore || a.entityId - b.entityId);
 }
+
+/* Keyset pages over the ranked feed. rankScore = base * exp(-(now - latest) / day), so ln(rankScore) + now / day is
+   the same at every instant: the order between two items never changes as time passes, and a cursor made on one
+   request stays valid on the next. Rounded so the same item always yields the same key. */
+const DAY_MS = 86_400_000;
+const keyOf = (i: FeedItem, nowMs: number): number => Math.round((Math.log(i.rankScore) + nowMs / DAY_MS) * 1e9) / 1e9;
+export function feedCursor(items: readonly FeedItem[], nowMs: number, cursor: string | undefined, limit: number): { items: FeedItem[]; nextCursor: string | null } | null {
+  let after: [number, number] | null = null;
+  if (cursor !== undefined) {
+    const m = /^(-?\d+(?:\.\d+)?|-Infinity)_(\d+)$/.exec(cursor);
+    if (!m) return null;
+    after = [Number(m[1]), Number(m[2])];
+  }
+  const rest = after === null ? [...items] : items.filter((i) => { const k = keyOf(i, nowMs); return k < after[0] || (k === after[0] && i.entityId > after[1]); });
+  const page = rest.slice(0, limit), last = page.at(-1);
+  return { items: page, nextCursor: rest.length > limit && last ? `${keyOf(last, nowMs)}_${last.entityId}` : null };
+}

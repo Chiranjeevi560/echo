@@ -354,7 +354,7 @@ Android-only and invalid on the web; autofill is now off for a new handle.
 **Asked:** the owner wants real automatic capture (Netflix, Prime Video, YouTube, songs, time on Reels), not the Expo
 Go prototype; Health is set aside. Research what each platform allows before building.
 
-**Done:** `docs/adr/0006-automatic-capture-sources.md` (status: proposed), with sources. Findings: iPhone cannot see
+**Done:** `docs/adr/0007-automatic-capture-sources.md` (status: proposed), with sources. Findings: iPhone cannot see
 inside other apps, and Screen Time numbers cannot leave the phone; Apple Music history and a one-tap Share button
 are the iPhone routes. Android can read what is playing and minutes per app with permissions Google Play reviews;
 screen reading is ruled out. Spotify allows 5 people in development mode, and wider access needs a business with
@@ -366,3 +366,36 @@ real builds and accounts, Android capture, iPhone Share and Apple Music, history
 
 **Open:** owner's decisions on the build order, on accounts and costs (hosting, domain, Apple $99/yr, Google Play
 $25), and on an Android test phone. CI run 46932709730 on `445057f` still running at the time of writing.
+
+## 15. Wave 1.5: six audit fixes, owner decisions and exit gates, 2026-12-02
+
+**Asked:** the execution charter: record the owner decisions (ADR 0006), close six audit findings, add the "95+
+Phase Exit Gate" and the autonomy rule to `CLAUDE.md`, then go through Waves 2A to 6 without pausing for external
+accounts.
+
+**Done:**
+1. *One clock.* `app.clock()` reads a transaction-local `app.now` set by the API from its injected clock; drafts,
+   publishing, expiry, captures and the feed use it, so the server and the database agree on "today". Test crosses
+   23:59 to 00:01 in Kolkata and checks the stored days.
+2. *Bounded pages.* `GET /v1/feed` and `GET /v1/ops/reports` take `limit` (50 default, 100 max) and a keyset
+   `cursor`. The feed cursor is `ln(score) + now/day`, which is the same at every instant, so a cursor stays valid
+   hours later (unit test pages while the clock moves).
+3. *Rate classes.* `message`, `report`, `social`, `privacy` and `publish`; static pages and `security.txt` skip the
+   database entirely (E-13).
+4. *Owner predicates.* Every UPDATE and DELETE in `routes.ts` also names `app.uid()`; a test reads the file to keep it so.
+5. *Web pre-block* (E-8): the browser runs `guardCapture` first; a browser test proves no request is sent.
+6. *Report synced* with entries 11 to 13.
+ADR 0006 records decisions 1 to 4 and two open conflicts (store fees versus "$0 a month"; Android notification
+access versus the "no restricted permissions" check). The capture research became ADR 0007. Step 1 checklist in
+`docs/runbooks/`.
+
+**Checked:** 168 backend and shared tests, 23 mobile, 28 browser (Chromium), typecheck, lint, matrix. Mutations:
+129 of 138 in the full run.
+
+**Went wrong:** the 9 misses were my fault. Migration 0006 replaces four functions from 0001 and the moderation
+queue from 0005, so the mutations that broke the old copies changed nothing. Three more pointed at route text I had
+edited. Retargeted at the live code and re-run with a new `MUTATE_FILTER`: 17 of 17 caught. A rate test needed the
+new classes; the queue's database test needed the new signature.
+
+**Open:** the web moderation screen and both phone and web feeds read only the first page (50), enough for a
+25-person circle. CI for this wave: see the next entry.

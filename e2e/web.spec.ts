@@ -169,8 +169,12 @@ test('share target, blocklist and Ghost Mode', async ({ browser, browserName }) 
   expect(p.url()).toBe(`${ORIGIN}/#log`);
   await p.locator('#save').click();
   await expect(p.getByRole('listitem').getByText('Espresso')).toBeVisible();
+  // The browser checks first, so a blocked page is never sent to the server at all (E-8).
+  const sent: string[] = [];
+  p.on('request', (r) => { if (r.url().endsWith('/v1/capture')) sent.push(r.postData() ?? ''); });
   await p.getByLabel('Link').fill('https://mybank.com/a'); await p.getByLabel('Title').fill('Statement'); await p.locator('#save').click();
   await expect(p.getByText('Blocked: this looks like a banking or payment page')).toBeVisible();
+  expect(sent).toEqual([]);
   await p.locator('#ghost').click(); await expect(p.locator('#ghost')).toHaveText('Ghost on');
   await p.getByLabel('Link').fill('https://youtu.be/abcdef1'); await p.getByLabel('Title').fill('V'); await p.locator('#save').click();
   await expect(p.getByText('Ghost Mode is on, so nothing was saved.')).toBeVisible();

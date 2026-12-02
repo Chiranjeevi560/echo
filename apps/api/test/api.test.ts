@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -344,12 +344,14 @@ describe('block, mute and report over HTTP', () => {
 });
 describe('limits and edges', () => {
   it('limits every class, per person', async () => {
-    const tight = buildServer({ pool, origin: ORIGIN, devAuth: true, limits: { auth: BIG, read: [3, 3600], write: [3, 3600], capture: [3, 3600], events: [3, 3600], account: [3, 3600] } });
+    const T: [number, number] = [3, 3600];
+    const tight = buildServer({ pool, origin: ORIGIN, devAuth: true, limits: { auth: BIG, read: T, write: T, capture: T, events: T, account: T, message: T, report: T, social: T, privacy: T, publish: T } });
     const a = await user(), b = await user();
     const hit = async (u: U, method: 'GET' | 'POST' | 'PUT', url: string) => (await tight.inject({ method, url, headers: { origin: ORIGIN, cookie: `${S}=${u.ck[S]}` }, ...(method === 'GET' ? {} : { payload: {} }) })).statusCode;
     // The shared counters already hold this user's set-up write, so count from a clean slate.
     await owner.query('DELETE FROM app.rate_windows');
-    for (const [m, u] of [['GET', '/v1/me'], ['PUT', '/v1/privacy'], ['POST', '/v1/capture'], ['POST', '/v1/events'], ['GET', '/v1/export']] as const) {
+    for (const [m, u] of [['GET', '/v1/me'], ['PUT', '/v1/privacy'], ['POST', '/v1/capture'], ['POST', '/v1/events'], ['GET', '/v1/export'], ['POST', '/v1/threads/1'], ['POST', '/v1/reports'],
+      ['POST', '/v1/blocks'], ['POST', '/v1/drafts/1/publish']] as const) {
       const r: number[] = [];
       for (let i = 0; i < 4; i++) r.push(await hit(a, m, u));
       expect(r.slice(0, 3)).not.toContain(429); expect(r[3]).toBe(429);
@@ -561,4 +563,80 @@ describe('sprint 1: operations', () => {
     expect(await exited).toBe(0);
     expect(out).toContain('"shutting down"'); expect(out).toContain('"stopped"');
   }, 30_000);
+});
+
+describe('wave 1.5: audit fixes', () => {
+  const friends = async () => { const a = await user(), b = await user(); await call('POST', '/v1/circle', a.ck, { handle: b.handle }); await call('POST', '/v1/circle', b.ck, { handle: a.handle }); return [a, b] as const; };
+  const postOn = async (u: U, track: string) => {
+    for (let i = 0; i < 6; i++) await cap(u, `${track}w${i}`, `Warm ${i}`);
+    for (let i = 0; i < 7; i++) await cap(u, track, `Track ${track}`);
+    const d = (await drafts(u)).drafts.find((x: { title: string }) => x.title === `Track ${track}`);
+    return call('POST', `/v1/drafts/${d.id}/publish`, u.ck, { theme: 'rings' });
+  };
+  it('server and database agree on the day across midnight (23:59 to 00:01 in Kolkata)', async () => {
+    const a = await user();
+    try {
+      clock = new Date('2026-12-02T18:29:00Z'); // 23:59 on 2 December in Kolkata
+      expect((await postOn(a, 'late')).status).toBe(200);
+      expect((await owner.query('SELECT publish_day::text d, created_at FROM app.published_cards WHERE user_id=$1', [a.id])).rows[0])
+        .toEqual({ d: '2026-12-02', created_at: new Date('2026-12-02T18:29:00Z') });
+      expect((await owner.query('SELECT DISTINCT (captured_at AT TIME ZONE \'Asia/Kolkata\')::date::text d FROM app.captures WHERE user_id=$1', [a.id])).rows).toEqual([{ d: '2026-12-02' }]);
+      expect((await drafts(a)).posted).toBe(true);
+      clock = new Date('2026-12-02T18:31:00Z'); // 00:01 on 3 December
+      expect(await drafts(a)).toEqual({ open: false, posted: false, drafts: [] });
+      expect((await call('GET', '/v1/feed', a.ck)).body.items).toHaveLength(1); // yesterday's card is still within 72 hours
+      clock = new Date('2026-12-03T15:30:00Z'); // 21:00 on 3 December: a new day, so a new card is allowed
+      expect((await drafts(a)).posted).toBe(false);
+      expect((await postOn(a, 'next')).status).toBe(200);
+      expect((await owner.query('SELECT publish_day::text d FROM app.published_cards WHERE user_id=$1 ORDER BY card_id', [a.id])).rows.map((r) => r.d)).toEqual(['2026-12-02', '2026-12-03']);
+    } finally { clock = NINE; }
+  });
+  it('the feed is paged with a stable cursor, 50 by default and never more than 100', async () => {
+    const [a, b] = await friends();
+    try {
+      clock = new Date('2026-12-04T15:30:00Z');
+      expect((await postOn(a, 'pa')).status).toBe(200); expect((await postOn(b, 'pb')).status).toBe(200);
+      const all = (await call('GET', '/v1/feed', a.ck)).body;
+      expect(all.items).toHaveLength(2); expect(all.nextCursor).toBeNull();
+      const p1 = (await call('GET', '/v1/feed?limit=1', a.ck)).body;
+      expect(p1.items).toHaveLength(1); expect(typeof p1.nextCursor).toBe('string');
+      clock = new Date('2026-12-04T17:00:00Z'); // the next page is read later; the order must not change
+      const p2 = (await call('GET', `/v1/feed?limit=1&cursor=${p1.nextCursor}`, a.ck)).body;
+      expect([...p1.items, ...p2.items].map((i: { entityId: number }) => i.entityId)).toEqual(all.items.map((i: { entityId: number }) => i.entityId));
+      expect(p2.nextCursor).toBeNull();
+      for (const q of ['limit=0', 'limit=101', 'cursor=abc', 'cursor=1_1_1']) expect((await call('GET', `/v1/feed?${q}`, a.ck)).status).toBe(400);
+    } finally { clock = NINE; }
+  });
+  it('the moderation queue is paged by report id', async () => {
+    const mod = await user();
+    await owner.query('INSERT INTO app.moderators VALUES ($1)', [mod.id]);
+    for (let i = 0; i < 3; i++) { const [a, b] = await friends(); await call('POST', '/v1/reports', b.ck, { kind: 'USER', id: a.id, reason: 'SPAM' }); }
+    const full = (await call('GET', '/v1/ops/reports?limit=100', mod.ck)).body.reports.map((r: { id: number }) => r.id);
+    expect(full.length).toBeGreaterThanOrEqual(3);
+    const seen: number[] = []; let cursor: string | null = null;
+    do {
+      const r: { reports: { id: number }[]; nextCursor: string | null } = (await call('GET', `/v1/ops/reports?limit=2${cursor ? `&cursor=${cursor}` : ''}`, mod.ck)).body;
+      expect(r.reports.length).toBeLessThanOrEqual(2);
+      seen.push(...r.reports.map((x) => x.id)); cursor = r.nextCursor;
+    } while (cursor);
+    expect(seen).toEqual(full); expect([...seen].sort((x, y) => x - y)).toEqual(seen);
+    expect((await call('GET', '/v1/ops/reports?limit=101', mod.ck)).status).toBe(400);
+  });
+  it('static pages never touch the database, and every sensitive write has its own rate class', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'echoweb-'));
+    for (const f of ['index.html', 'terms.html', 'app.js']) writeFileSync(join(dir, f), 'x');
+    const s = buildServer({ pool, origin: ORIGIN, webRoot: dir, securityContact: 'mailto:security@echo.test' });
+    await owner.query('DELETE FROM app.rate_windows');
+    for (const url of ['/', '/terms', '/app.js', '/.well-known/security.txt']) expect((await s.inject({ url })).statusCode).toBe(200);
+    expect((await owner.query('SELECT count(*)::int n FROM app.rate_windows')).rows[0].n).toBe(0);
+    await s.inject({ url: '/v1/me' });
+    expect((await owner.query('SELECT count(*)::int n FROM app.rate_windows')).rows[0].n).toBe(1); // and the API still counts
+    await s.close();
+  });
+  it('every UPDATE and DELETE in the routes names its owner, on top of row-level security', () => {
+    const src = readFileSync(new URL('../src/routes.ts', import.meta.url), 'utf8');
+    const writes = [...src.matchAll(/'((?:UPDATE|DELETE FROM) app\.[^']+)'/g)].map((m) => m[1]!);
+    expect(writes.length).toBeGreaterThanOrEqual(7);
+    for (const w of writes) expect([w, /app\.uid\(\)/.test(w)]).toEqual([w, true]);
+  });
 });

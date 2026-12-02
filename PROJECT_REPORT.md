@@ -1,22 +1,23 @@
 # Echo project report
 
 Date: 2026-12-02. Branch: `feat/echo-foundation-wave-1`. **Not ready to launch.**
-The five Wave 1 items are built and pass locally and in CI, with the gaps listed below. Waves 2 to 5 are not started.
+Wave 1, sprint 1 and Wave 1.5 (six audit fixes) are built and pass locally and in CI, with the gaps below. Waves 2A to 6 of the execution charter are next.
 
 ## What was verified
 
 | Check | Result |
 |---|---|
-| Unit, property, database, API and extension-logic tests (real Postgres 17) | 159 of 159 locally (sprint 1) |
-| Mobile unit, component and production-bundle tests (Jest) | 19 of 19 locally |
-| Browser tests in Chrome: passkeys, consent, drag, share target, threads, telemetry, block and report | 20 of 20 locally (13 web, 7 phone build) |
+| Unit, property, database, API and extension-logic tests (real Postgres 17) | 168 of 168 locally (Wave 1.5) |
+| Mobile unit, component and production-bundle tests (Jest) | 23 of 23 locally |
+| Browser tests in Chrome: passkeys, consent, drag, share target, threads, telemetry, block, report, recovery, moderation, sign-up messages | 28 of 28 locally |
 | axe WCAG 2.2 AA, light and dark, 320 px wide | No violations on the screens tested |
-| Hand-written mutations | 126 of 127 locally after sprint 1; the survivor's test was fixed and seen to fail on it, but the full run was not repeated |
+| Hand-written mutations | Wave 1.5: 129 of 138 in the full run; the 9 misses targeted code that migration 0006 replaced or text that changed. Retargeted at the live code, all 9 (and 8 others) were caught on a filtered re-run |
 | GitHub Actions, run 46774812632 (before the phone app) | All three jobs passed: checks (112 tests), browser (14 passed in Chromium and Firefox, 1 screenshot-only test skipped), mutations (74 of 74) |
 | GitHub Actions, run 46875783023 (phone app) | Checks and mutations passed. Browser job failed: a race in the phone telemetry test |
+| GitHub Actions, runs 46927197331 and 46932709730 (sprint 1, iPhone fixes, handle messages) | All three jobs passed in both |
 | GitHub Actions, run 46879044727 (test fix and matrix) | **All three jobs passed**: checks (138 and 19 tests, matrix scores match), browser (22 passed in Chromium and Firefox), mutations (86 of 86) |
 | Typecheck, lint, `npm audit`, SBOM | Clean |
-| Web app JavaScript, gzip | 10.0 KB (budget 15) |
+| Web app JavaScript, gzip | 12.1 KB (budget 15); the on-device capture check added 1.5 KB |
 | Local page load | LCP about 44 ms, CLS 0, on one laptop with no network |
 | Server entry point | Started and answered |
 
@@ -33,8 +34,10 @@ shared contract and OKLCH tokens in `packages/shared` (ADR 0004).
 - 7 phone flow tests on the Expo web build against the real API, with accessibility checks.
 - Block, Mute and Report work on phone and web, backed by the database.
 
-It has not run on a real phone, simulator or emulator; native-only parts (keychain, haptics, the native gesture
-recognizer) are untested. Passkeys, the share sheet and notifications need a development build and a real domain.
+It has run on the product owner's iPhone in Expo Go (work log 12 and 13): sign-up, sheets and handle messages
+were tried there and three bugs found and fixed. No development build exists yet, so the keychain, haptics and
+native gestures are untested on a device. Passkeys, the share sheet and notifications need a development build
+and a real domain.
 
 ## Not verified
 
@@ -73,12 +76,12 @@ One reviewer, the author. This is not the independent multi-agent audit.
 | E-1 to E-4 | High to medium | Title hijack, draft cap, expiry, retention after withdrawal | Fixed, tested |
 | E-5, E-6 | High | No sign-in; no rate limits | Fixed, tested |
 | E-7 | Medium | Sensitive and blocked checks use English keywords and URLs, so some sensitive items will be stored as ordinary and could reach ads | Open |
-| E-8 | Medium | In the web app, blocked links reach the server before being dropped. The extension checks on the device | Open |
-| E-9 | High | No block or report tool. App stores require both for social apps | Fixed: block, mute and report on phone and web; no moderator console yet |
+| E-8 | Medium | In the web app, blocked links reach the server before being dropped | Fixed (Wave 1.5): the web app runs the same guard first; a browser test proves no request is sent |
+| E-9 | High | No block or report tool. App stores require both for social apps | Fixed: block, mute and report on phone and web; moderator queue (sprint 1) |
 | E-10 | Low | Audit chain has no external anchor | Open |
 | E-11 | Low | Withdrawing and re-granting consent resets the draft cap | Accepted |
 | E-12 | Medium | Losing the only passkey means losing the account | Fixed: recovery codes (sprint 1, CI green) |
-| E-13 | Low | Every request does a rate-limit write, static files included | Open |
+| E-13 | Low | Every request does a rate-limit write, static files included | Fixed (Wave 1.5): static pages skip the database; every sensitive write has its own class |
 | E-14 | Medium | Event retention has a 13-month function but no scheduler | Fixed: SKIP LOCKED job worker (sprint 1, CI green) |
 | E-15 | Medium | Age is self-declared | Open; legal review |
 
@@ -120,11 +123,11 @@ Not produced: nothing is deployed and no traffic has been measured. Telemetry is
 
 ## Production checklist
 
-Missing: hosting, domain, OAuth provider, backups, monitoring, scheduler, moderator console, account recovery, account deletion in the phone app, legal review.
+Missing: hosting, domain, OAuth provider, backups, monitoring, legal review, store accounts (`docs/runbooks/step-1-accounts-and-hosting.md`). Done since: scheduler, moderator queue, account recovery, phone deletion in development builds.
 
 ## Decisions
 
-`docs/adr/0001` (charter corrections), `0002` (architecture), `0003` (telemetry and commercial data), `0004` (mobile app, shared contracts, safety), `0005` (sprint 1).
+`docs/adr/0001` (charter corrections), `0002` (architecture), `0003` (telemetry and commercial data), `0004` (mobile app, shared contracts, safety), `0005` (sprint 1), `0006` (owner decisions, hexagonal plan, open conflicts), `0007` (automatic capture, proposed).
 
 ## Run it
 

@@ -31,7 +31,8 @@ export function buildServer(opts: Options) {
   app.addHook('onRequest', async (req, rep) => {
     const cfg = req.routeOptions.config;
     rep.header('x-request-id', req.id);
-    if (cfg.probe) return; // liveness must not depend on the database
+    // Liveness must not depend on the database, and static pages are served from memory without touching it (E-13).
+    if (cfg.probe || cfg.static) return;
     const bearer = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(req.headers.authorization ?? '')?.[1];
     const token = bearer ?? cookie(req, SESSION_COOKIE);
     if (token) {
@@ -87,7 +88,7 @@ export function buildServer(opts: Options) {
   });
   if (securityContact) {
     if (!/^(mailto:|https:\/\/)/.test(securityContact)) throw new Error('ECHO_SECURITY_CONTACT must be a mailto: or https: address');
-    app.get('/.well-known/security.txt', { config: { public: true } }, async (_req, rep) => {
+    app.get('/.well-known/security.txt', { config: { public: true, static: true } }, async (_req, rep) => {
       const expires = new Date(Date.now() + 180 * 86_400_000).toISOString();
       return rep.type('text/plain; charset=utf-8').send(`Contact: ${securityContact}\nExpires: ${expires}\nPreferred-Languages: en\nCanonical: ${origin}/.well-known/security.txt\n`);
     });
@@ -102,7 +103,7 @@ export function buildServer(opts: Options) {
       const data = readFileSync(join(webRoot, f));
       // index.html is the app; other pages (terms, guidelines, account deletion) are served without their extension.
       const path = f === 'index.html' ? '/' : f.endsWith('.html') ? `/${f.slice(0, -5)}` : `/${f}`;
-      app.get(path, { config: { public: true } }, async (_req, rep) =>
+      app.get(path, { config: { public: true, static: true } }, async (_req, rep) =>
         rep.headers({ 'content-type': type, 'content-security-policy': PAGE_CSP, 'cache-control': 'no-cache' }).send(data));
     }
   }

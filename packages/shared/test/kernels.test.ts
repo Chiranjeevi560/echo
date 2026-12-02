@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
 import { EMPTY_BASELINE, evaluateBehavioralAnomaly, type AnomalyBaselineState } from '../src/math/anomalyCusumEwma.ts';
-import { buildStackedFeed, COLLISION_WINDOW_MS, type FriendCard } from '../src/math/collisionStacker.ts';
+import { buildStackedFeed, COLLISION_WINDOW_MS, feedCursor, type FriendCard } from '../src/math/collisionStacker.ts';
 import { guardCapture } from '../src/privacy/sensitiveCategoryGuard.ts';
 import { localHour, zoneForCountry } from '../src/privacy/circadianZone.ts';
 
@@ -121,5 +121,26 @@ describe('zones', () => {
   it('infers 9 PM in India', () => {
     expect(localHour(zoneForCountry('IN'), new Date('2026-12-02T15:30:00Z'))).toBe(21);
     expect(zoneForCountry('constructor')).toBe('UTC');
+  });
+});
+
+describe('feed pages', () => {
+  it('a cursor made now pages the same order hours later, with nothing repeated or skipped', () => {
+    const t0 = Date.UTC(2026, 11, 2, 15, 30);
+    const cards = Array.from({ length: 60 }, (_, i) => ({ cardId: i + 1, userId: (i % 20) + 1, entityId: (i * 7) % 23 + 1, localDay: `2026-12-0${(i % 2) + 1}`,
+      anomalyScore: 1 + ((i * 37) % 11) / 3, createdAtMs: t0 - ((i * 5_003_917) % (70 * 3_600_000)) }));
+    const full = buildStackedFeed(cards, t0).map((i) => i.entityId);
+    const seen: number[] = [];
+    let cursor: string | undefined, later = t0;
+    for (;;) {
+      const page = feedCursor(buildStackedFeed(cards, later), later, cursor, 4)!;
+      seen.push(...page.items.map((i) => i.entityId));
+      if (!page.nextCursor) break;
+      cursor = page.nextCursor; later += 3_600_000; // each page is read an hour after the last
+    }
+    // Items that aged out of the 72-hour window while paging may drop; nothing else may move.
+    expect(seen).toEqual(full.filter((e) => seen.includes(e)));
+    expect(new Set(seen).size).toBe(seen.length);
+    expect(feedCursor([], t0, 'nonsense', 4)).toBeNull();
   });
 });

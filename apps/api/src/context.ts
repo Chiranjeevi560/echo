@@ -7,10 +7,12 @@ export interface OAuthConfig {
   issuer: string; clientId: string; clientSecret?: string;
   authorizationEndpoint: string; tokenEndpoint: string; jwksUri: string;
 }
-export type RateClass = 'auth' | 'read' | 'write' | 'capture' | 'events' | 'account';
+export type RateClass = 'auth' | 'read' | 'write' | 'capture' | 'events' | 'account' | 'message' | 'report' | 'social' | 'privacy' | 'publish';
 /** [requests, seconds]. Starting values: generous for people, tight for credential and account routes. */
 export const LIMITS: Record<RateClass, [number, number]> = {
   auth: [20, 60], read: [240, 60], write: [60, 60], capture: [60, 60], events: [60, 60], account: [10, 3600],
+  // Per person, sliding window over the UNLOGGED app.rate_windows table (E-13).
+  message: [30, 60], report: [20, 3600], social: [30, 60], privacy: [20, 60], publish: [10, 60],
 };
 export interface Options {
   pool: pg.Pool; origin: string; now?: () => Date; devAuth?: boolean; oauth?: OAuthConfig;
@@ -25,7 +27,7 @@ export class HttpError extends Error {
 }
 declare module 'fastify' {
   interface FastifyRequest { session: Session | null }
-  interface FastifyContextConfig { public?: boolean; rate?: RateClass; stepUp?: boolean; extension?: boolean; probe?: boolean }
+  interface FastifyContextConfig { public?: boolean; rate?: RateClass; stepUp?: boolean; extension?: boolean; probe?: boolean; static?: boolean }
 }
 export const hash = (t: string): Buffer => createHash('sha256').update(t).digest();
 export const secret = (): string => randomBytes(32).toString('base64url');

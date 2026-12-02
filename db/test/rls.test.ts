@@ -393,7 +393,7 @@ describe('terms, recovery and moderation in the database', () => {
     const m = await mk(); await add(a, m);
     const d = (await draft(a))!; const card = Number((await publish(a, d)).rows[0].id);
     for (const u of [b, m]) await asUser(api, u, (c) => c.query("SELECT app.report('CARD',$1,'SPAM','')", [card]));
-    await expect(asUser(api, b, (c) => c.query('SELECT * FROM app.mod_queue()'))).rejects.toThrow(/moderators only/);
+    await expect(asUser(api, b, (c) => c.query('SELECT * FROM app.mod_queue(NULL, 50)'))).rejects.toThrow(/moderators only/);
     await owner.query('INSERT INTO app.moderators VALUES ($1)', [m]);
     const id = Number((await owner.query('SELECT report_id FROM app.reports WHERE card_id=$1 AND reporter_id=$2', [card, b])).rows[0].report_id);
     await expect(asUser(api, m, (c) => c.query("SELECT app.mod_resolve($1,'BAN','')", [id]))).rejects.toThrow(/unknown action/);
