@@ -1,4 +1,4 @@
-import { PURPOSES, REPORT_LABELS, REPORT_REASONS, TERMS_VERSION, type Draft, type ModReport, type FeedItem, type Me, type Message, type Privacy, type SafetyLists } from '../../../packages/shared/src/contracts/api.ts';
+import { COUNTRY_HINT, countryProblem, ERROR_TEXT, HANDLE_HINT, handleProblem, PURPOSES, REPORT_LABELS, REPORT_REASONS, TERMS_VERSION, type Draft, type ModReport, type FeedItem, type Me, type Message, type Privacy, type SafetyLists } from '../../../packages/shared/src/contracts/api.ts';
 import { api, ApiError, explain, passkeyAssert, passkeyRegister, passkeysWork, setTelemetry, track } from './api.ts';
 
 type Item = FeedItem;
@@ -77,24 +77,60 @@ const val = (id: string) => ($(`#${id}`) as HTMLInputElement).value.trim();
 /* Sign in */
 function signupFields(): HTMLElement {
   const region = /-([A-Z]{2})\b/.exec(navigator.language)?.[1] ?? 'IN';
-  return h('div', { class: 'stack' }, field('handle', 'Handle', { pattern: '[a-z0-9_]{3,20}', maxlength: 20, required: true, autocapitalize: 'none', spellcheck: 'false' }),
-    h('p', { class: 'muted small' }, '3 to 20 lowercase letters, numbers or underscores.'),
-    field('country', 'Country code', { value: region, pattern: '[A-Z]{2}', maxlength: 2, required: true }),
+  return h('div', { class: 'stack' }, field('handle', 'Handle', { maxlength: 20, autocapitalize: 'none', spellcheck: 'false', 'aria-describedby': 'handle-note' }),
+    h('p', { id: 'handle-note', class: 'muted small', 'aria-live': 'polite' }, HANDLE_HINT),
+    field('country', 'Country code', { value: region, maxlength: 2, 'aria-describedby': 'country-note' }),
+    h('p', { id: 'country-note', class: 'muted small', 'aria-live': 'polite' }, COUNTRY_HINT),
     h('label', { class: 'check', for: 'adult' }, h('input', { id: 'adult', type: 'checkbox', required: true }), 'I am 18 or older'),
     termsCheck());
 }
 const termsCheck = () => h('label', { class: 'check', for: 'terms' }, h('input', { id: 'terms', type: 'checkbox', required: true }),
   h('span', {}, 'I agree to the ', h('a', { href: '/guidelines', target: '_blank' }, 'community guidelines'), ' and ', h('a', { href: '/terms', target: '_blank' }, 'terms'),
     '. Echo does not tolerate abuse or objectionable content.'));
+/* Says what is wrong under each field while people type, in the same words as the phone app. Returns true when
+   everything is fine; with `done`, also reports "too short" and moves focus to the first field that needs work. */
+const CHECKS = [['handle', HANDLE_HINT, handleProblem, (v: string) => v.toLowerCase()], ['country', COUNTRY_HINT, countryProblem, (v: string) => v.toUpperCase()]] as const;
+function showProblem(id: string, hint: string, problem: string | null): void {
+  const input = $(`#${id}`) as HTMLInputElement, note = $(`#${id}-note`)!;
+  note.textContent = problem ?? hint; note.className = problem ? 'small alert' : 'muted small';
+  if (problem) input.setAttribute('aria-invalid', 'true'); else input.removeAttribute('aria-invalid');
+}
+function checkFields(done: boolean): boolean {
+  let first: HTMLInputElement | null = null;
+  for (const [id, hint, problem] of CHECKS) {
+    const input = $(`#${id}`) as HTMLInputElement | null;
+    if (!input) continue;
+    const p = problem(input.value, done || input.dataset.left === '1');
+    showProblem(id, hint, p);
+    if (p && !first) first = input;
+  }
+  if (done && first) first.focus();
+  return !first;
+}
+function liveChecks(): void {
+  for (const [id, , , shape] of CHECKS) {
+    const input = $(`#${id}`) as HTMLInputElement | null;
+    if (!input) continue;
+    input.addEventListener('input', () => { const at = input.selectionStart; input.value = shape(input.value); input.setSelectionRange(at, at); checkFields(false); });
+    input.addEventListener('blur', () => { input.dataset.left = '1'; checkFields(false); });
+  }
+}
 const signup = () => ({ handle: val('handle'), country: val('country').toUpperCase(), adult: ($('#adult') as HTMLInputElement).checked, terms: TERMS_VERSION });
 async function signIn(): Promise<void> {
   const m = await api<{ oauth: boolean; dev: boolean }>('GET', '/v1/auth/methods');
   const finish = location.hash === '#finish';
   const submit = (path: 'passkey' | 'oauth') => async (e: Event) => {
     e.preventDefault();
+    if (!checkFields(true)) return;
     await act(async () => {
       const s = signup();
-      if (path === 'oauth') await api('POST', '/v1/auth/oauth/finish', s); else await passkeyRegister(s);
+      try {
+        if (path === 'oauth') await api('POST', '/v1/auth/oauth/finish', s); else await passkeyRegister(s);
+      } catch (err) {
+        // A taken handle is shown under the handle field, where the fix is made.
+        if (err instanceof ApiError && err.message === 'HANDLE_TAKEN') { showProblem('handle', HANDLE_HINT, ERROR_TEXT.HANDLE_TAKEN ?? null); ($('#handle') as HTMLInputElement).focus(); return; }
+        throw err;
+      }
       location.hash = '#tonight';
       await boot();
     });
@@ -106,6 +142,7 @@ async function signIn(): Promise<void> {
       h('button', { class: 'btn', id: 'create' }, finish ? 'Create account' : 'Create account with a passkey')),
     !passkeysWork() && !m.oauth && h('p', {}, 'This browser does not support passkeys. Update it and try again.'),
     !finish && btn('Lost your passkey? Use a recovery code', recover, 'link', { id: 'recover' })));
+  liveChecks();
 }
 function recover(): void {
   dialog('Use a recovery code', (close) => [h('form', { class: 'stack', onsubmit: (e: Event) => { e.preventDefault(); void act(async () => {

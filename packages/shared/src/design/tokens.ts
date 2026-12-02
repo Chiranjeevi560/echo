@@ -11,10 +11,10 @@ export const COLLIDE: readonly Oklch[] = [CARD.MUSIC!, CARD.BOOKS!, CARD.VIDEO!,
 /** Text on cards. Dark ink reads on every card color in both themes. */
 export const INK = '#14171c';
 
-const neutral = (bg: Oklch, surface: Oklch, fg: Oklch, muted: Oklch, line: Oklch, action: Oklch, on: Oklch, focus: Oklch, danger: Oklch) =>
-  ({ bg, surface, fg, muted, line, action, on, focus, danger });
-export const LIGHT = neutral([0.96, 0.006, 210], [1, 0, 0], [0.25, 0.03, 230], [0.45, 0.025, 230], [0.85, 0.012, 220], [0.25, 0.03, 230], [1, 0, 0], [0.45, 0.2, 265], [0.45, 0.17, 20]);
-export const DARK = neutral([0.21, 0.02, 230], [0.27, 0.025, 230], [0.95, 0.008, 210], [0.76, 0.02, 220], [0.4, 0.03, 230], [0.95, 0.008, 210], [0.25, 0.03, 230], [0.78, 0.12, 270], [0.5, 0.18, 20]);
+const neutral = (bg: Oklch, surface: Oklch, fg: Oklch, muted: Oklch, line: Oklch, action: Oklch, on: Oklch, focus: Oklch, danger: Oklch, alert: Oklch) =>
+  ({ bg, surface, fg, muted, line, action, on, focus, danger, alert });
+export const LIGHT = neutral([0.96, 0.006, 210], [1, 0, 0], [0.25, 0.03, 230], [0.45, 0.025, 230], [0.85, 0.012, 220], [0.25, 0.03, 230], [1, 0, 0], [0.45, 0.2, 265], [0.45, 0.17, 20], [0.45, 0.17, 20]);
+export const DARK = neutral([0.21, 0.02, 230], [0.27, 0.025, 230], [0.95, 0.008, 210], [0.76, 0.02, 220], [0.4, 0.03, 230], [0.95, 0.008, 210], [0.25, 0.03, 230], [0.78, 0.12, 270], [0.5, 0.18, 20], [0.78, 0.13, 20]);
 export type Palette = { [K in keyof typeof LIGHT]: string };
 
 /** OKLCH to sRGB hex (Björn Ottosson's OKLab matrices), clipped to the sRGB gamut. */

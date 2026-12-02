@@ -315,3 +315,23 @@ test('guidelines, terms and the account deletion page are public and accessible 
   }
   await clean(p);
 });
+
+test('sign-up says what is wrong under the field while you type', async ({ browser }) => {
+  const p = await open(browser);
+  await p.goto(ORIGIN);
+  const handle = p.getByLabel('Handle');
+  await handle.fill('Chiru_18');
+  await expect(handle).toHaveValue('chiru_18');
+  await handle.fill('chiru-18');
+  await expect(handle).toHaveAttribute('aria-invalid', 'true');
+  await expect(p.locator('#handle-note')).toHaveText('\u201c-\u201d cannot be used. Use letters, numbers or underscores.');
+  await handle.fill('ch'); await p.getByLabel('Country code').focus();
+  await expect(p.locator('#handle-note')).toHaveText('Use at least 3 characters. You have 2.');
+  await p.getByLabel('I am 18 or older').check(); await p.getByLabel(/I agree to the community guidelines/).check();
+  await p.getByRole('button', { name: /^Create account/ }).click(); // nothing is sent; focus returns to the field to fix
+  await expect(handle).toBeFocused();
+  await handle.fill('chiru_18');
+  await expect(handle).not.toHaveAttribute('aria-invalid');
+  await axe(p, 'sign-up with an error shown');
+  await p.context().close();
+});

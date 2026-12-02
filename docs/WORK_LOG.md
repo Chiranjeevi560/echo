@@ -322,3 +322,29 @@ returned 200; 27 of 27 browser tests pass (Chromium). The full mutation run was 
 
 **Mistake:** one of my edits briefly put a comment where JSX cannot have one; Metro showed a parse error on the phone
 until the next edit. Typecheck caught it before any commit.
+
+**CI update (run 46927197331 on `e407d11`, green):** check, browser and mutation jobs pass. Ten sprint-1 controls
+moved to `VERIFIED_100` with this run: D03-01, D04-04, D08-06, D09-07, D10-07, D10-08, D12-01, D12-08, D13-01, D13-02.
+D08-10 stays partial: `security.txt` is only served once a real contact is configured. D09-09 stays partial (store
+builds need phone passkeys). D11-09 now cites this run. Score 31 of 100 (was 28), from `npm run matrix -- --write`.
+The iPhone fixes above (`15a9f3e`) came after this run and are not in it.
+
+## 13. Say what is wrong with a handle while people type, 2026-12-02
+
+**Asked:** the owner typed `Chiru_18`, missed "lowercase" in the hint, and only learned it failed afterwards. Show a
+clear message the moment something is wrong, as iOS does.
+
+**Done (phone and web, same words from `packages/shared`):** capitals are lowered as people type, so they are never an
+error. Any other problem appears in red under the field while typing and is announced by screen readers: spaces,
+the exact bad character, more than 20 characters. "Too short" waits until the person leaves the field or presses
+the button. A taken handle appears under the field instead of a passing toast, and clears on the next edit. Create
+stays disabled on the phone until the handle is valid; the web moves focus to the field to fix. Country code gets
+the same treatment. New `alert` color token, because the existing red was 2.67:1 on the dark background; `alert` is
+at least 7:1 on both themes, with a test.
+
+**Checked:** `handleProblem` is tested against the database's own pattern on valid and invalid handles; 162 backend
+and shared tests, 23 mobile tests, 28 of 28 browser tests (Chromium), typecheck and lint. Web app 10.6 KB of 15.
+
+**Went wrong:** my new browser test expected focus on the handle, but the browser's own check of the unticked 18+
+box ran first; the test now ticks the boxes. The accessibility check caught `autocomplete="username-new"`, which is
+Android-only and invalid on the web; autofill is now off for a new handle.

@@ -6,6 +6,23 @@ export interface Me { userId: number; handle: string; privacy: Privacy; needsCho
 
 /** Bump when the terms or community guidelines change; everyone is asked to accept again. */
 export const TERMS_VERSION = 1;
+/** Handles: the same rule the database enforces. Capitals are lowered as people type, so they are never an error. */
+export const HANDLE_PATTERN = '^[a-z0-9_]{3,20}$';
+export const HANDLE_HINT = '3 to 20 letters, numbers or underscores.';
+export const COUNTRY_HINT = 'Two letters, like IN or US.';
+/** What is wrong with a handle, in words a person can act on, or null when it is fine. `done` says the person has
+ *  finished typing (left the field or pressed the button), so "too short" waits until then. */
+export function handleProblem(raw: string, done = false): string | null {
+  const v = raw.toLowerCase();
+  if (v.includes(' ')) return 'Spaces cannot be used. Try an underscore instead.';
+  const bad = [...v].find((ch) => !/[a-z0-9_]/.test(ch));
+  if (bad) return `“${bad}” cannot be used. Use letters, numbers or underscores.`;
+  if (v.length > 20) return 'Use 20 characters or fewer.';
+  if (done && v.length < 3) return v.length ? `Use at least 3 characters. You have ${v.length}.` : 'Choose a handle.';
+  return null;
+}
+export const countryProblem = (v: string, done = false): string | null =>
+  /[^A-Za-z]/.test(v) ? 'Use letters only, like IN.' : done && v.length !== 2 ? 'Use the two-letter code, like IN.' : null;
 export interface ModReport { id: number; kind: 'CARD' | 'MESSAGE' | 'USER'; reason: string; note: string | null; snapshot: string | null; target: string | null; at: string }
 export interface Explanation { count: number; usual: number; unit: string; z?: number }
 export interface Draft { id: number; type: string; proof: 'LOGGED' | 'VERIFIED'; explanation: Explanation; title: string; domain: string }

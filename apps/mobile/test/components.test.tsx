@@ -2,6 +2,7 @@ import { CARD, hex } from '@echo/shared/tokens';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { StyleSheet } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { DevSignIn } from '../src/DevSignIn';
 import { RecoverySignIn } from '../src/Recovery';
 import { ReportSheet, type Ctx } from '../src/screens';
 import { DOMAIN } from '../src/theme';
@@ -72,5 +73,33 @@ describe('Sheets can always be left', () => {
     await fireEvent.press(screen.getByTestId('recover'));
     await fireEvent.press(screen.getByTestId('sheet-scrim', { includeHiddenElements: true }));
     expect(screen.queryByTestId('recover-go')).toBeNull();
+  });
+});
+
+describe('Sign-up says what is wrong while you type', () => {
+  const run = async (fn: () => Promise<unknown>) => { await fn(); };
+  const ready = async () => { await fireEvent(screen.getByLabelText('I am 18 or older'), 'valueChange', true); await fireEvent(screen.getByLabelText('I agree to the community guidelines and terms'), 'valueChange', true); };
+  it('lowers capitals, explains a bad character, and waits for "too short" until you leave the field', async () => {
+    await wrap(<DevSignIn onDone={async () => undefined} run={run} />); await ready();
+    const field = screen.getByTestId('handle');
+    await fireEvent.changeText(field, 'Chiru_18');
+    expect(field.props.value).toBe('chiru_18');
+    expect(screen.getByTestId('create').props.accessibilityState).toMatchObject({ disabled: false });
+    await fireEvent.changeText(field, 'chiru 18');
+    expect(screen.getByText('Spaces cannot be used. Try an underscore instead.')).toBeTruthy();
+    expect(screen.getByTestId('create').props.accessibilityState).toMatchObject({ disabled: true });
+    await fireEvent.changeText(field, 'ch');
+    expect(screen.queryByText(/at least 3/)).toBeNull();
+    await fireEvent(field, 'blur');
+    expect(screen.getByText('Use at least 3 characters. You have 2.')).toBeTruthy();
+  });
+  it('shows a taken handle under the field, and clears it when you edit', async () => {
+    api.mockRejectedValueOnce(new Error('HANDLE_TAKEN'));
+    await wrap(<DevSignIn onDone={async () => undefined} run={run} />); await ready();
+    await fireEvent.changeText(screen.getByTestId('handle'), 'chiru_18');
+    await fireEvent.press(screen.getByTestId('create'));
+    expect(await screen.findByText('That handle is taken. Pick another.')).toBeTruthy();
+    await fireEvent.changeText(screen.getByTestId('handle'), 'chiru_19');
+    expect(screen.queryByText('That handle is taken. Pick another.')).toBeNull();
   });
 });

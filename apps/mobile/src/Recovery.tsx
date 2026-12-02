@@ -11,7 +11,7 @@ export function RecoverySignIn({ onDone, run }: { onDone: () => Promise<void>; r
     <>
       <Btn quiet testID="recover" label="Use a recovery code" onPress={() => setOpen(true)} />
       <Sheet title="Use a recovery code" visible={open} onClose={() => setOpen(false)}>
-        <Field label="Handle" value={handle} onChangeText={setHandle} autoCapitalize="none" maxLength={20} />
+        <Field label="Handle" value={handle} onChangeText={(v) => setHandle(v.toLowerCase())} autoCapitalize="none" maxLength={20} />
         <Field label="Recovery code" value={code} onChangeText={setCode} autoCapitalize="characters" placeholder="XXXX-XXXX-XXXX-XXXX" maxLength={24} />
         <T kind="small" muted>Each code works once.</T>
         <View style={{ flexDirection: 'row', gap: 12 }}>

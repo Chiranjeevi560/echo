@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { EVENT_TYPES, REPORT_REASONS } from '../src/contracts/api.ts';
+import { countryProblem, EVENT_TYPES, HANDLE_PATTERN, handleProblem, REPORT_REASONS } from '../src/contracts/api.ts';
 import { CARD, COLLIDE, css, DARK, hex, LIGHT } from '../src/design/tokens.ts';
 
 const contrast = (a: string, b: string) => {
@@ -34,5 +34,23 @@ describe('contracts', () => {
     const sql = ['0002_identity_telemetry', '0004_safety'].map((f) => readFileSync(new URL(`../../../db/migrations/${f}.sql`, import.meta.url), 'utf8')).join('\n');
     for (const t of EVENT_TYPES) expect(sql).toContain(`'${t}'`);
     for (const r of REPORT_REASONS) expect(sql).toContain(`'${r}'`);
+  });
+});
+
+describe('handle and country messages', () => {
+  it('say exactly what is wrong, and agree with the rule the database enforces', () => {
+    expect(handleProblem('Chiru_18')).toBeNull(); // capitals are lowered as people type
+    expect(handleProblem('chiru 18')).toMatch(/^Spaces cannot be used/);
+    expect(handleProblem('chiru-18')).toBe('\u201c-\u201d cannot be used. Use letters, numbers or underscores.');
+    expect(handleProblem('ch')).toBeNull(); // still typing
+    expect(handleProblem('ch', true)).toBe('Use at least 3 characters. You have 2.');
+    expect(handleProblem('', true)).toBe('Choose a handle.');
+    expect(handleProblem('a'.repeat(21))).toBe('Use 20 characters or fewer.');
+    for (const v of ['abc', 'a_1', 'x'.repeat(20), 'ab', 'a b', 'é_x', 'a'.repeat(21), 'ok!', ''])
+      expect([v, handleProblem(v, true) === null]).toEqual([v, new RegExp(HANDLE_PATTERN).test(v)]);
+    expect(countryProblem('IN', true)).toBeNull(); expect(countryProblem('I', true)).toMatch(/two-letter/); expect(countryProblem('I1')).toMatch(/letters only/);
+  });
+  it('error text is readable on both themes', () => {
+    for (const p of [LIGHT, DARK]) for (const ground of [p.bg, p.surface]) expect(contrast(hex(p.alert), hex(ground))).toBeGreaterThanOrEqual(4.5);
   });
 });

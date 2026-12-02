@@ -20,12 +20,18 @@ export function Btn({ label, onPress, quiet, danger, small, disabled, a11y, test
     </Pressable>
   );
 }
-export function Field({ label, ...p }: TextInputProps & { label: string }) {
+/* A labelled text field. `hint` sits under it; `error` replaces the hint in red, is announced by screen readers,
+   and turns the border red, so people see what is wrong while they type rather than after a failed try. */
+export function Field({ label, hint, error, ...p }: TextInputProps & { label: string; hint?: string; error?: string | null }) {
   const t = useTheme();
+  const note = error ?? hint;
   return (
     <View style={{ gap: 6 }}>
       <T kind="bold">{label}</T>
-      <TextInput accessibilityLabel={label} placeholderTextColor={t.muted} autoCorrect={false} {...p} style={[s.field, { borderColor: t.muted, color: t.fg, backgroundColor: t.bg }]} />
+      <TextInput accessibilityLabel={label} accessibilityHint={note ?? undefined} aria-invalid={Boolean(error)} placeholderTextColor={t.muted} autoCorrect={false} {...p}
+        style={[s.field, { borderColor: error ? t.alert : t.muted, borderWidth: error ? 2 : 1.5, color: t.fg, backgroundColor: t.bg }]} />
+      {note ? <Text accessibilityLiveRegion={error ? 'polite' : 'none'} role={error ? 'alert' : undefined}
+        style={[s.small, { color: error ? t.alert : t.muted, fontWeight: error ? '600' : '400' }]}>{note}</Text> : null}
     </View>
   );
 }
