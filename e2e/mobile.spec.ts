@@ -143,6 +143,8 @@ test('log blocks bank pages, Ghost Mode stops saving, privacy switches work', as
 test('telemetry is sent with consent and stops in Ghost Mode', async ({ browser }) => {
   const p = await open(browser), h = await signUp(p); await obsess(p);
   await p.getByTestId('b-post').click(); await p.getByTestId('publish').click();
+  // Wait for the feed to show the card, so its impression is sent before leaving (CI run 46875783023 raced here).
+  await expect(p.getByRole('button', { name: 'Delete my card' })).toBeVisible();
   await p.getByTestId('n-you').click();
   const types = async () => (await owner.query('SELECT type FROM app.user_behavior_events JOIN app.users USING (user_id) WHERE handle=$1', [h])).rows.map((r) => r.type);
   await expect.poll(types, { timeout: 15_000 }).toEqual(expect.arrayContaining(['SESSION_START', 'DRAFT_OPEN', 'PUBLISH', 'IMPRESSION', 'DWELL', 'TAP']));
