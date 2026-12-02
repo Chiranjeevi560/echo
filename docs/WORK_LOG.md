@@ -206,3 +206,39 @@ reporter deleting their account).
   From now on, deliberate breakages are restored from a saved copy, never from git.
 
 **Not verified:** still nothing on a real phone, simulator or emulator. CI has not run this round (not pushed).
+
+## 10. Push, CI result and the domain mastery matrix (2026-12-02)
+
+**Asked:** push the phone-app commits. Then: lock the product owner's 15-domain plan into the repo as
+`docs/DOMAIN_MASTERY_MATRIX.md` (about 200 controls, each with a gate, an honest status and a phase), register it in
+`CLAUDE.md`, audit the repo to fill in statuses, and stop after committing it. The owner also asked to "build all
+these" at once; the plan itself says to do the matrix first and then one domain a week, which is what this entry does.
+
+**Done:**
+
+- Pushed 4 commits. CI run 46875783023: check job passed (138 backend, 19 mobile tests), mutation job passed
+  (86 of 86), **browser job failed**: 21 passed, 1 failed, 1 skipped.
+- The failure was a race in my test, not the app. After posting, the phone telemetry test left the Friends tab
+  before the feed had loaded, so no impression was recorded on the slower CI machine. The test now waits for the
+  posted card. Seen to pass 5 of 5 times locally.
+- `docs/DOMAIN_MASTERY_MATRIX.md`: 15 domains, 227 controls. Each row cites the test that proves it or says what
+  is missing. Four decisions are listed for the product owner (minors, Topics API, `/v1` paths, web budget).
+- `scripts/matrix-score.ts` computes the scores from the rows. `npm run check` and a new CI step fail if a row is
+  malformed, out of order, or the summary does not match. Seen to fail on a hand-edited status and a misnumbered
+  row, then restored from a copy.
+- `docs/ECHO_18_DOMAIN_ROADMAP.md`: the owner's 24-week schedule; the matrix maps its 18 domains to the 15.
+- `CLAUDE.md`: the matrix is mandatory reading before a sprint.
+
+**Scores:** 26 of 100 overall. 46 controls verified, 38 partial, 127 not started, 16 blocked on accounts, a domain
+or a lawyer. This is lower than the 37 in `PROJECT_REPORT.md` because the matrix covers far more ground (growth,
+SRE, observability, store release), not because anything got worse.
+
+**Found by the audit:**
+
+- The phone app has no Delete Account. Apple guideline 5.1.1(v) and Google Play require it. The web app has it.
+- The data export leaves out consents, blocks, mutes, reports, sign-in identities and passkeys.
+- HSTS lacks `preload`; there is no `security.txt`, no health probes and no request ids.
+
+**Not done (by instruction):** no feature code. The recommended first sprint is at the end of the matrix.
+
+**Not verified:** CI has not yet run the test fix or the new matrix step (not pushed).

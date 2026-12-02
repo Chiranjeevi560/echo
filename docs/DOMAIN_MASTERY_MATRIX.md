@@ -1,0 +1,390 @@
+# Echo domain mastery matrix
+
+The single list of everything Echo must do to be launch-grade, and its honest state. Mandatory reading before any
+sprint (see `CLAUDE.md`). First audit: 2026-12-02, at commit `9c737b4` plus the CI run 46875783023.
+
+## How to read and change it
+
+- Every control has an ID (`D02-07`), a requirement, an acceptance gate, a status and a target phase.
+- **Status** means:
+  - `VERIFIED_100`: the gate is met and an automated check that runs in CI proves it.
+  - `PARTIAL`: some of it is built or tested, but the gate is not fully met. The evidence column says what is missing.
+  - `NOT_STARTED`: nothing usable exists.
+  - `EXTERNAL_BLOCKED`: needs an account, a domain, money, a lawyer or a decision by the product owner.
+- A control moves to `VERIFIED_100` only in the commit that adds its proof, and the evidence column names the test.
+  Running locally is not enough: CI must have passed on it.
+- **Scores** are computed by `node scripts/matrix-score.ts --write`, never typed: verified counts 1, partial 0.4,
+  the others 0. A domain's score is the average over its controls; the platform score is the average of the domains.
+  `npm run check` fails if the summary below does not match the rows.
+- **Phases** follow `docs/ECHO_18_DOMAIN_ROADMAP.md`: P1 foundation, P2 store launch, P3 hyperscale depth, P4 final hardening and audit.
+  The roadmap numbers 18 domains; the map at the end of this file shows where each one lives here.
+- Rows are never deleted. A control that is dropped stays, with its reason and status `EXTERNAL_BLOCKED`.
+
+## Scores
+
+<!-- scores:start -->
+| Domain | Controls | Verified | Partial | Not started | External | Score |
+|---|---|---|---|---|---|---|
+| D01 Product core and architecture | 13 | 3 | 4 | 6 | 0 | 35 |
+| D02 Native mobile craft and OS integration | 20 | 1 | 6 | 12 | 1 | 17 |
+| D03 Web, edge and browser extension | 14 | 3 | 8 | 1 | 2 | 44 |
+| D04 Data platform and storage | 13 | 2 | 2 | 9 | 0 | 22 |
+| D05 Telemetry, identity graph and feature store | 13 | 4 | 4 | 5 | 0 | 43 |
+| D06 ML, taste graph, ranking and experimentation | 16 | 3 | 0 | 13 | 0 | 19 |
+| D07 Advertising and commercial intelligence | 19 | 2 | 1 | 15 | 1 | 13 |
+| D08 Security and cryptography | 19 | 10 | 1 | 5 | 3 | 55 |
+| D09 Privacy engineering and legal compliance | 18 | 6 | 3 | 7 | 2 | 40 |
+| D10 Trust, safety and integrity | 15 | 5 | 2 | 7 | 1 | 39 |
+| D11 CI/CD, supply chain and quality | 16 | 7 | 4 | 4 | 1 | 54 |
+| D12 Reliability and disaster recovery | 13 | 0 | 1 | 10 | 2 | 3 |
+| D13 Observability and dashboards | 10 | 0 | 1 | 9 | 0 | 4 |
+| D14 Discovery, growth, SEO, GEO and ASO | 14 | 0 | 0 | 14 | 0 | 0 |
+| D15 Store release, FinOps, i18n and readiness | 14 | 0 | 1 | 10 | 3 | 3 |
+| **All** | 227 | 46 | 38 | 127 | 16 | **26** |
+<!-- scores:end -->
+
+## Decisions this matrix needs from the product owner
+
+1. **Minors.** Blueprint layer 79 lets minors use Echo in a contextual-ads-only mode. ADR 0003 says adults only,
+   and the database refuses minors. India's DPDP Act requires verifiable parental consent for under-18s, which
+   Echo cannot do yet. The matrix keeps adults only (D09-11) until you decide otherwise.
+2. **Topics API and Protected Audience.** Google has announced it is retiring both. D07-15 stays blocked until
+   their status is checked; building on them now may be wasted work.
+3. **API paths.** The blueprint writes `/api/v1/*`; the API serves `/v1/*`. Changing it breaks every client for no
+   user benefit. D01-06 keeps `/v1` and needs an ADR to record that.
+4. **Web budget.** The blueprint gives three budgets (10 KB, 15 KB and 140 KB gzip). The matrix uses 15 KB.
+
+## D01 — Product core and architecture
+
+| ID | Requirement | Acceptance gate | Status | Phase | Evidence or gap |
+|---|---|---|---|---|---|
+| D01-01 | One monorepo with api, web, mobile, extension and shared workspaces | Every workspace typechecks in CI | VERIFIED_100 | P1 | CI step "Typecheck (API, web, extension, mobile)" |
+| D01-02 | Shared contracts used by API, web and phone | Clients import types and enums from `packages/shared`; a test checks the database accepts exactly the shared enums | VERIFIED_100 | P1 | `packages/shared/test/shared.test.ts`, ADR 0004 |
+| D01-03 | Pure math kernel with no I/O | Lint forbids I/O, `fetch`, `process` and app imports in `packages/shared/src/math` | VERIFIED_100 | P1 | `eslint.config.js` |
+| D01-04 | Hexagonal API layers: domain, application, infrastructure | API split into those folders; lint rejects outward imports; a test file shows a forbidden import fails lint | NOT_STARTED | P1 | Routes call SQL directly in `routes.ts` |
+| D01-05 | Ports for every vendor: database, AI, storage, push, OAuth, ads | Each port has an interface, a real adapter and an in-memory fake that pass the same contract tests | NOT_STARTED | P1 | None |
+| D01-06 | Versioned API with deprecation support | All routes under `/v1`; a helper adds `Deprecation` and `Sunset` headers; test checks them | PARTIAL | P1 | `/v1` exists; no headers; path choice needs an ADR |
+| D01-07 | OpenAPI 3.1 contract | Spec generated from the Fastify schemas; CI fails on an unreviewed change | NOT_STARTED | P2 | None |
+| D01-08 | Typed error envelope | Every error is `{ error: CODE, message }` with a code from a shared list; a test sweeps routes for it | PARTIAL | P1 | Database codes are mapped in `server.ts`; shape not tested across routes |
+| D01-09 | Idempotency keys on every mutation | `Idempotency-Key` replays return the first response; a property test replays random requests | PARTIAL | P1 | Event ingest is idempotent; other writes are not |
+| D01-10 | Transactional outbox for side effects | Side effects written in the same transaction and delivered at least once by a worker; crash test | NOT_STARTED | P2 | None |
+| D01-11 | Feature flags | Typed flags, default off, changes audited; `FF_ADS_*` flags exist and are tested off by default | NOT_STARTED | P1 | None |
+| D01-12 | Every decision recorded | An ADR exists for each architectural choice and an index lists them | PARTIAL | P1 | ADRs 0001 to 0004; no index; some choices unrecorded |
+| D01-13 | No hard-coded vendor in domain code | Lint bans vendor SDK imports outside adapters | NOT_STARTED | P1 | None |
+
+## D02 — Native mobile craft and OS integration
+
+| ID | Requirement | Acceptance gate | Status | Phase | Evidence or gap |
+|---|---|---|---|---|---|
+| D02-01 | Expo app on the New Architecture with Hermes | Development build reports Fabric and Hermes at runtime | PARTIAL | P1 | Expo SDK 58 app runs in Expo Go and on the web; no development build yet |
+| D02-02 | Native builds compile | `expo prebuild` then iOS and Android builds succeed in CI | NOT_STARTED | P1 | None |
+| D02-03 | Runs on a real iPhone and Android phone | Recorded smoke run of sign-in, draft, post, collide, block on both | NOT_STARTED | P1 | Never run on a device |
+| D02-04 | Swipe on the UI thread | Gesture Handler and Reanimated worklets; threshold, spring and velocity projection; web e2e drags | PARTIAL | P1 | Built; tested only in the web build |
+| D02-05 | 120 Hz smoothness | Under 1 percent dropped frames during a swipe on a ProMotion device and a budget Android phone | NOT_STARTED | P3 | Not measured |
+| D02-06 | Haptics at threshold, publish, discard and Ghost Mode | Calls fire at those moments; checked by hand on a device | PARTIAL | P1 | Code exists; never felt on a device |
+| D02-07 | Five-second undo on discard | E2E deletes, undoes and deletes for good | VERIFIED_100 | P1 | `e2e/mobile.spec.ts` "drag to delete, undo" |
+| D02-08 | Encrypted offline store | SQLite in WAL mode with SQLCipher; drafts and feed readable in airplane mode | NOT_STARTED | P2 | None |
+| D02-09 | Optimistic writes with an outbox | Local write under 16 ms; queued mutations replay with idempotency keys after reconnect | NOT_STARTED | P2 | None |
+| D02-10 | Tokens in Keychain and Keystore | `expo-secure-store` with device-only access; verified on both platforms | PARTIAL | P1 | Uses SecureStore; never run on a device |
+| D02-11 | Biometric step-up | Face ID or fingerprint before export and deletion; test with a mocked authenticator | NOT_STARTED | P2 | None |
+| D02-12 | iOS share extension | Config plugin creates a Swift share extension with an App Group; shared link captured in under 50 ms | NOT_STARTED | P2 | `src/capture.ts` is ready to receive it |
+| D02-13 | Android share receiver | Config plugin registers an `ACTION_SEND` activity; shared link reaches the outbox | NOT_STARTED | P2 | Same |
+| D02-14 | Virtualized feed | FlashList with stable keys; 500-item feed scrolls without dropped frames | NOT_STARTED | P2 | Uses a plain list |
+| D02-15 | Push notifications | APNs and FCM tokens stored; 9 PM local draft notification with quiet hours | NOT_STARTED | P2 | Needs developer accounts |
+| D02-16 | Universal Links and App Links | `/c/{id}` opens the app; falls back to the web page | EXTERNAL_BLOCKED | P2 | Needs a domain |
+| D02-17 | Text scaling and dark mode | No clipping at 200 percent font scale; dark mode readable | PARTIAL | P2 | Dark mode and 320 px checked on the web build; font scaling untested |
+| D02-18 | Screen readers | VoiceOver and TalkBack pass through every flow in order | PARTIAL | P2 | Labels exist and axe passes on the web build; no real screen reader |
+| D02-19 | Fast cold start | Under 600 ms to first frame on a mid-range Android phone | NOT_STARTED | P3 | Not measured |
+| D02-20 | Current Play target API level | Android build targets the level Play requires at submission | NOT_STARTED | P2 | Check at submission |
+
+## D03 — Web, edge and browser extension
+
+| ID | Requirement | Acceptance gate | Status | Phase | Evidence or gap |
+|---|---|---|---|---|---|
+| D03-01 | Small web client | Core JavaScript at or under 15 KB gzip, enforced in CI | PARTIAL | P1 | 9.1 KB, but the CI budget is 25 KB |
+| D03-02 | Core Web Vitals | LCP under 1.8 s, INP under 100 ms, CLS under 0.05, on a throttled profile in CI | PARTIAL | P2 | LCP and CLS checked locally with no throttling; INP not measured |
+| D03-03 | WCAG 2.2 AA | axe finds no violations on every screen, light and dark | VERIFIED_100 | P1 | `e2e/web.spec.ts` in Chromium and Firefox in CI |
+| D03-04 | Three browser engines | Playwright runs Chromium, Firefox and WebKit in CI | PARTIAL | P1 | No WebKit: it needs a TLS test host |
+| D03-05 | Shared OKLCH tokens | Web stylesheet matches the shared tokens; contrast checked | VERIFIED_100 | P1 | `packages/shared/test/shared.test.ts` |
+| D03-06 | Installable PWA with share target | Manifest with PNG icons; sharing a link captures it | PARTIAL | P1 | Share target tested; PNG icons missing |
+| D03-07 | Offline shell | Service worker serves the app shell offline; e2e with the network off | PARTIAL | P2 | `sw.ts` exists; offline untested |
+| D03-08 | Strict CSP | Nonce or hash-based CSP on every page, no inline script allowed; test reads the header | PARTIAL | P1 | CSP is set on pages and API; nonce use not verified |
+| D03-09 | Public card page | `/c/{id}` server-rendered with OpenGraph tags, only for cards the author made public | NOT_STARTED | P2 | None |
+| D03-10 | Edge caching | stale-while-revalidate for public pages | EXTERNAL_BLOCKED | P2 | Needs hosting and a domain |
+| D03-11 | MV3 extension captures locally | Loaded in a real browser, counts plays on listed media sites, blocklist runs on the device | PARTIAL | P1 | Logic tested; never loaded; site selectors are guesses |
+| D03-12 | Extension data never feeds ads | API and database refuse ad use of extension events | VERIFIED_100 | P1 | `apps/api/test/api.test.ts`, `db/test/rls.test.ts` |
+| D03-13 | Keyboard-only use | Every web flow completes with the keyboard alone in e2e | PARTIAL | P2 | Buttons replace drags; no keyboard-only e2e |
+| D03-14 | Extension store listing | Chrome Web Store listing with Limited Use disclosure | EXTERNAL_BLOCKED | P2 | Needs a developer account |
+
+## D04 — Data platform and storage
+
+| ID | Requirement | Acceptance gate | Status | Phase | Evidence or gap |
+|---|---|---|---|---|---|
+| D04-01 | Ordered SQL migrations | All migrations apply to a fresh Postgres 17 in CI | VERIFIED_100 | P1 | `db/test/pg.ts` in the CI check job |
+| D04-02 | Expand-and-contract migrations | CI applies each new migration to a database seeded at the previous version with data and runs the tests | NOT_STARTED | P2 | None |
+| D04-03 | UNLOGGED sliding-window rate tables | Exact counts under concurrency; window overlap correct | VERIFIED_100 | P1 | `db/test/rls.test.ts` rate tests |
+| D04-04 | SKIP LOCKED job queue and retention worker | Worker purges expired drafts, old telemetry and withdrawn-consent data on a schedule; two workers never take the same job | PARTIAL | P1 | Purge functions exist and are tested; no queue or scheduler (finding E-14) |
+| D04-05 | Live threads | LISTEN/NOTIFY to server-sent events; new message appears without reload | NOT_STARTED | P2 | Threads reload on demand |
+| D04-06 | Hot tables tuned | `fillfactor = 80` on hot update tables; test shows HOT updates | NOT_STARTED | P2 | None |
+| D04-07 | Query plan gates | Key queries checked with EXPLAIN in CI; a sequential scan on a large table fails | NOT_STARTED | P3 | None |
+| D04-08 | Partitioned event journal | Behavior events partitioned by month; retention drops partitions | NOT_STARTED | P2 | Single table |
+| D04-09 | Vector search | pgvector HNSW index for embeddings with recall test | NOT_STARTED | P2 | None |
+| D04-10 | OLAP sketches | HyperLogLog++, Count-Min Sketch and t-digest rollups with error bounds tested | NOT_STARTED | P3 | None |
+| D04-11 | Pooler-safe context | Only `SET LOCAL` state; tests pass behind PgBouncer in transaction mode | PARTIAL | P1 | Identity is transaction-scoped and tested; not run behind a pooler |
+| D04-12 | Query timeouts | `statement_timeout` per role; a slow query is cancelled in a test | NOT_STARTED | P1 | None |
+| D04-13 | Read-replica seam | Read-only queries can be routed to a replica by configuration | NOT_STARTED | P3 | None |
+
+## D05 — Telemetry, identity graph and feature store
+
+| ID | Requirement | Acceptance gate | Status | Phase | Evidence or gap |
+|---|---|---|---|---|---|
+| D05-01 | Consent-gated event pipeline | Events stored only with Personalization consent; Ghost Mode stops them | VERIFIED_100 | P1 | API, database and both e2e suites |
+| D05-02 | Shared event catalogue | Event types come from `packages/shared`; database accepts exactly those | VERIFIED_100 | P1 | `shared.test.ts` |
+| D05-03 | Every event type has a sender | Saves, pauses, mutes and profile visits are sent by some screen | PARTIAL | P1 | Accepted by the API; no screen sends them |
+| D05-04 | Blocklist at ingest | Passwords, codes, card numbers, banking and medical portals never stored, in every supported language | PARTIAL | P1 | URL and English keyword rules; finding E-7 |
+| D05-05 | Idempotent ingest with clock clamp | Replayed batches store once; future timestamps clamped | VERIFIED_100 | P1 | `db/test/rls.test.ts` |
+| D05-06 | Ad eligibility rules | Only consented, app-sourced, non-sensitive events can reach ads | VERIFIED_100 | P1 | `db/test/rls.test.ts` |
+| D05-07 | Session stitching | Every event carries a session id; sessions reconstruct in order | PARTIAL | P2 | Start and end events exist; no session id |
+| D05-08 | Cross-device identity graph | Signed-in devices linked to one person; unlinking works; export lists them | PARTIAL | P2 | Devices table only |
+| D05-09 | Ingest throughput | Benchmark shows events per second on the free-tier database | NOT_STARTED | P3 | None |
+| D05-10 | Online feature store | Batch lookup under 5 ms at p99 | NOT_STARTED | P2 | None |
+| D05-11 | Point-in-time joins | AS OF JOIN uses only features valid before the label time; fast-check proves no leakage | NOT_STARTED | P2 | None |
+| D05-12 | Feature registry | Features versioned; a schema change needs a new version | NOT_STARTED | P2 | None |
+| D05-13 | Drift monitors | PSI on numeric features and embeddings with alerts | NOT_STARTED | P3 | None |
+
+## D06 — ML, taste graph, ranking and experimentation
+
+| ID | Requirement | Acceptance gate | Status | Phase | Evidence or gap |
+|---|---|---|---|---|---|
+| D06-01 | O(1) EWMA and CUSUM anomaly engine | Ignores routine, fires once on spikes, detects shifts both ways; property tests | VERIFIED_100 | P1 | `packages/shared/test/kernels.test.ts` |
+| D06-02 | Calibrated thresholds | False-positive rate of z ≥ 2.5 and CUSUM h measured on real or realistic data | NOT_STARTED | P2 | Thresholds are untuned defaults |
+| D06-03 | Collision stacker | 72-hour window, log boost, order-independent; property tests | VERIFIED_100 | P1 | `kernels.test.ts` |
+| D06-04 | One card per friend per day | Database allows one card a day per person under concurrency | VERIFIED_100 | P1 | `db/test/rls.test.ts` |
+| D06-05 | Bi-temporal taste graph | Edges carry valid and transaction times; time-travel queries tested | NOT_STARTED | P2 | None |
+| D06-06 | In-session Markov model | First and second-order transitions with decay; next-tap prediction tested | NOT_STARTED | P3 | None |
+| D06-07 | GraphSAGE embeddings | Two-layer, Float32Array, deterministic; benchmark on 100k nodes | NOT_STARTED | P2 | None |
+| D06-08 | Taste Twin | Popularity-debiased match, mutual reveal, block exclusion, 30-day cooldown | NOT_STARTED | P2 | None |
+| D06-09 | Four-stage feed cascade | Candidate, pre-rank, multi-task rank, diversity; each stage within its latency budget | NOT_STARTED | P2 | Feed is a simple query |
+| D06-10 | Diversity and exploration | MMR or DPP diversity; LinUCB or Thompson sampling for cold start | NOT_STARTED | P2 | None |
+| D06-11 | Off-policy evaluation | Position-bias model and clipped doubly robust estimator, validated on simulated logs | NOT_STARTED | P3 | None |
+| D06-12 | Model registry | Immutable lineage: data hash, git hash, calibration, shadow and canary gates | NOT_STARTED | P2 | None |
+| D06-13 | Experiment assignment | Salted hash layers; SRM chi-squared halt at p < 0.001 | NOT_STARTED | P2 | None |
+| D06-14 | Variance reduction and sequential tests | CUPED and always-valid mSPRT keep false positives at or under 5 percent under peeking, by simulation | NOT_STARTED | P3 | None |
+| D06-15 | Uplift for notifications | X-learner suppresses nudges with negative lift | NOT_STARTED | P3 | None |
+| D06-16 | AutoTuner | Walk-forward ASHA or TPE with no look-ahead | NOT_STARTED | P3 | None |
+
+## D07 — Advertising and commercial intelligence
+
+All of D07 sits behind the ADR 0003 limits: consent, GPC, no sensitive, health or extension data.
+
+| ID | Requirement | Acceptance gate | Status | Phase | Evidence or gap |
+|---|---|---|---|---|---|
+| D07-01 | Firewall by lint | Organic ranking, anomaly, Twin and trust code cannot import ads or commerce | PARTIAL | P1 | Rule exists; the protected folders do not exist yet |
+| D07-02 | Firewall by test | Random bids from 0 to 10^6 change organic scores by exactly 0; mutation proves the test bites | NOT_STARTED | P2 | No ad code |
+| D07-03 | Ads and partner consent | Ads off by default; `Sec-GPC: 1` forces partner sharing off | VERIFIED_100 | P1 | API, database and web e2e |
+| D07-04 | Protected data never used for ads | Sensitive and extension events are never ad-eligible | VERIFIED_100 | P1 | `db/test/rls.test.ts`, `api.test.ts` |
+| D07-05 | Sponsored moment cards | Slot contract, "Sponsored" label, one per feed page at most | NOT_STARTED | P2 | None |
+| D07-06 | CTR and CVR models | FTRL-Proximal with log-loss tests on simulated data | NOT_STARTED | P2 | None |
+| D07-07 | Calibration | PAVA isotonic; ECE under 0.015 on held-out data | NOT_STARTED | P2 | None |
+| D07-08 | Delayed conversions | Survival-weighted CVR removes recency bias in simulation | NOT_STARTED | P3 | None |
+| D07-09 | Budget pacing | Primal-dual PID; spend never exceeds budget (property test) | NOT_STARTED | P2 | None |
+| D07-10 | Auction | GSP or VCG with reserve; truthfulness and revenue tests | NOT_STARTED | P2 | None |
+| D07-11 | Frequency caps and retargeting | At most 3 a day and 7 a week; purge on consent withdrawal | NOT_STARTED | P2 | None |
+| D07-12 | Look-alike audiences | Cohorts of at least 100, enforced in SQL | NOT_STARTED | P3 | None |
+| D07-13 | Incrementality | 10 percent ghost-ad holdout; iROAS with 95 percent interval | NOT_STARTED | P3 | None |
+| D07-14 | OpenRTB 2.6 outbound | Behind a default-off flag; IP truncated; 60 ms timeout | NOT_STARTED | P3 | None |
+| D07-15 | Topics and Protected Audience | Only if Google still supports them | EXTERNAL_BLOCKED | P3 | Google announced their retirement; check first |
+| D07-16 | Conversions API and pixel | Signed, idempotent, deduplicated by conversion id | NOT_STARTED | P3 | None |
+| D07-17 | Affiliate links | `rel="sponsored noopener noreferrer"` and a visible disclosure | NOT_STARTED | P2 | None |
+| D07-18 | Money ledger | Double-entry ledger for spend and commissions; balances always sum to zero | NOT_STARTED | P2 | None |
+| D07-19 | Culture Radar B2B API | Read-only, versioned, cohorts of at least 25, differential privacy (D09-17) | NOT_STARTED | P3 | None |
+
+## D08 — Security and cryptography
+
+| ID | Requirement | Acceptance gate | Status | Phase | Evidence or gap |
+|---|---|---|---|---|---|
+| D08-01 | Row-level security everywhere | Every table has FORCE RLS; request roles cannot bypass it; cross-user tests fail closed | VERIFIED_100 | P1 | `db/test/rls.test.ts` |
+| D08-02 | Identity per transaction | User id set with `SET LOCAL` and gone after the transaction | VERIFIED_100 | P1 | `rls.test.ts` "identity does not outlive the transaction" |
+| D08-03 | Passkeys on the web | Register, sign in, forged responses fail | VERIFIED_100 | P1 | API tests and Chrome virtual authenticator e2e |
+| D08-04 | OAuth with PKCE | Single-use state, bound to the starting browser | VERIFIED_100 | P1 | `api.test.ts` against a local provider |
+| D08-05 | Real sign-in providers | Sign in with Apple (with private relay email) and Google work end to end | EXTERNAL_BLOCKED | P2 | Needs developer accounts and a domain |
+| D08-06 | Recovery codes | Hashed, single-use codes restore access when every passkey is lost | NOT_STARTED | P1 | Finding E-12 |
+| D08-07 | Step-up within 300 seconds | Export, deletion and extension tokens need a recent sign-in of the same account | VERIFIED_100 | P1 | `api.test.ts` step-up tests |
+| D08-08 | Passkeys on the phone | Native passkey sign-in on iOS and Android | EXTERNAL_BLOCKED | P2 | Needs a domain for associated domains |
+| D08-09 | Rate limits | Per class and per person, plus sign-in per address | VERIFIED_100 | P1 | `api.test.ts` limit tests |
+| D08-10 | Security headers | HSTS with preload, COOP, CORP, CSP, Permissions-Policy, nosniff, and `/.well-known/security.txt` | PARTIAL | P1 | Headers set; HSTS lacks `preload`; no security.txt |
+| D08-11 | Session cookies and CSRF | `__Host-` cookie, HttpOnly, Secure, Lax; cross-site writes refused | VERIFIED_100 | P1 | `api.test.ts` |
+| D08-12 | Title hijack defense | Nobody else chooses the title on my card | VERIFIED_100 | P1 | `api.test.ts` |
+| D08-13 | SSRF defense | Any server-side fetch blocks private, local and metadata addresses | NOT_STARTED | P2 | No server-side fetcher exists yet |
+| D08-14 | Tamper-evident audit chain | SHA-256 chain, safe under concurrency, detects tampering | VERIFIED_100 | P1 | `rls.test.ts`; external anchor missing (E-10) |
+| D08-15 | Development sign-in locked out of production | Server refuses to start; production bundle lacks the code | VERIFIED_100 | P1 | `devAuth.test.ts`, `production-bundle.test.ts` |
+| D08-16 | DNS perimeter | DNSSEC, CAA, SPF `-all`, DMARC reject | EXTERNAL_BLOCKED | P2 | Needs a domain |
+| D08-17 | OWASP ASVS 5.0 level 2 | Every requirement mapped to a test or a written exception | NOT_STARTED | P3 | None |
+| D08-18 | OWASP MASVS L1 for the phone app | Every requirement mapped to a test or a written exception | NOT_STARTED | P3 | None |
+| D08-19 | Independent security audit | Ten-phase multi-agent audit ends with no critical or high findings | NOT_STARTED | P4 | Only a self-review so far |
+
+## D09 — Privacy engineering and legal compliance
+
+| ID | Requirement | Acceptance gate | Status | Phase | Evidence or gap |
+|---|---|---|---|---|---|
+| D09-01 | Symmetric consent | Three equal choices, same size, none preselected, no way past without choosing | VERIFIED_100 | P1 | Web e2e in Chromium and Firefox; phone e2e |
+| D09-02 | Sensitive items need their own consent | Accept all excludes sensitive items | VERIFIED_100 | P1 | API and web e2e |
+| D09-03 | Withdrawal as easy as consent | One switch; withdrawal deletes what it covered | VERIFIED_100 | P1 | `rls.test.ts` |
+| D09-04 | Global Privacy Control | `Sec-GPC: 1` turns partner sharing off and keeps it off; shown to the person; `/.well-known/gpc.json` | VERIFIED_100 | P1 | API, database and web e2e |
+| D09-05 | Consent ledger | Every change recorded with the notice version and readable by the person | PARTIAL | P1 | Consents stored; no notice version or ledger endpoint |
+| D09-06 | Itemized notice | Notice lists each purpose and data item before consent | PARTIAL | P1 | Purposes listed; wording not reviewed by counsel |
+| D09-07 | Complete export | Export includes every table holding the person's data; a test compares it against the schema | PARTIAL | P1 | Export misses consents, blocks, mutes, reports, identities and passkeys |
+| D09-08 | Full erasure | Deleting an account removes every row of the person | VERIFIED_100 | P1 | `rls.test.ts` erasure test |
+| D09-09 | Account deletion in the phone app | Delete Account in the app, with step-up; public web page for deletion requests | NOT_STARTED | P1 | Web has it; the phone app does not. Store blocker (Apple 5.1.1(v), Play) |
+| D09-10 | Adults only | Database refuses anyone under 18 | VERIFIED_100 | P1 | `rls.test.ts`; age is self-declared (E-15) |
+| D09-11 | Verified age or parental consent | DPDP Rule 10 compliant age assurance | EXTERNAL_BLOCKED | P2 | Product owner and counsel decision |
+| D09-12 | Grievance tickets | `GRV-YYYYMMDD-XXXX` ids; 24 h, 72 h and 15 day timers | NOT_STARTED | P2 | None |
+| D09-13 | DSA statements of reasons | Generated on every moderation action with legal hold and a 14-day appeal | NOT_STARTED | P2 | None |
+| D09-14 | DMCA notice and action | Sworn notice, takedown, counter-notice | NOT_STARTED | P2 | None |
+| D09-15 | Record of processing | RoPA and DPIA documents; endpoint generated from the schema | NOT_STARTED | P2 | None |
+| D09-16 | Inactivity erasure | Accounts inactive for 3 years are erased after notice | NOT_STARTED | P3 | None |
+| D09-17 | Differential privacy | HMAC-seeded Laplace noise, cohort floors, Rényi budget ledger; averaging attack test | NOT_STARTED | P3 | None |
+| D09-18 | Counsel review | Lawyer approves consent text, privacy policy and terms | EXTERNAL_BLOCKED | P2 | Needs a lawyer |
+
+## D10 — Trust, safety and integrity
+
+| ID | Requirement | Acceptance gate | Status | Phase | Evidence or gap |
+|---|---|---|---|---|---|
+| D10-01 | Block | Ends the connection both ways; no adding back; hides cards and messages | VERIFIED_100 | P1 | `rls.test.ts`, `api.test.ts` |
+| D10-02 | Mute | Private; hides a person's cards and messages from me only | VERIFIED_100 | P1 | `rls.test.ts`, `api.test.ts` |
+| D10-03 | Report | Cards, messages and people; snapshot; one open report per item; survives deletion | VERIFIED_100 | P1 | `rls.test.ts` |
+| D10-04 | Safety controls in both apps | Report, mute and block reachable from the feed on phone and web | VERIFIED_100 | P1 | Web and phone e2e |
+| D10-05 | Ids cannot be probed | Strangers cannot be blocked, muted or reported | VERIFIED_100 | P1 | `rls.test.ts` |
+| D10-06 | Blocks reach every surface | Blocked people absent from feed, threads, collisions and Taste Twin | PARTIAL | P1 | Feed and threads done; Twin not built |
+| D10-07 | Moderator console | Role-gated queue; every action audited | NOT_STARTED | P1 | Reports have no reader yet |
+| D10-08 | Community guidelines and terms at sign-up | Accepted before first use (Apple guideline 1.2) | NOT_STARTED | P1 | None |
+| D10-09 | Filter on takes | Toxicity and personal-data filter on one-line takes, in several languages | NOT_STARTED | P2 | None |
+| D10-10 | Multi-language sensitive detection | Sensitive items detected beyond English | PARTIAL | P3 | English keywords only (E-7) |
+| D10-11 | Sybil-resistant trust | Dinic max-flow; 1,000-bot attack stays under the cut bound | NOT_STARTED | P2 | None |
+| D10-12 | Fraud detection | Click and conversion fraud rules with replay protection | NOT_STARTED | P3 | None |
+| D10-13 | Image deduplication | 64-bit dHash or pHash | NOT_STARTED | P3 | No media uploads exist |
+| D10-14 | CSAM scanning | PhotoDNA or equivalent before any media upload | EXTERNAL_BLOCKED | P3 | Needs approval; no uploads exist |
+| D10-15 | Twin anti-stalking | 30-day cooldown; no re-match after a block | NOT_STARTED | P2 | None |
+
+## D11 — CI/CD, supply chain and quality
+
+| ID | Requirement | Acceptance gate | Status | Phase | Evidence or gap |
+|---|---|---|---|---|---|
+| D11-01 | Frozen installs | `npm ci --ignore-scripts` in every job | VERIFIED_100 | P1 | `.github/workflows/ci.yml` |
+| D11-02 | Pinned actions | Every action pinned to a commit | VERIFIED_100 | P1 | `ci.yml` |
+| D11-03 | Typecheck and lint everywhere | API, web, extension and mobile | VERIFIED_100 | P1 | `ci.yml` |
+| D11-04 | Real Postgres 17 in CI | Database tests on a fresh cluster | VERIFIED_100 | P1 | `ci.yml` |
+| D11-05 | Deterministic concurrency tests | Races forced, not timed; each seen to fail with its lock removed | VERIFIED_100 | P1 | Lock tests in `rls.test.ts` |
+| D11-06 | Six charter invariants | fast-check properties for privacy, one card and collisions, firewall, AS OF JOIN, privacy budgets, ad budgets | PARTIAL | P3 | 2 of 6 exist |
+| D11-07 | Fail-closed mutation testing | Runner refuses a failing baseline; every mutation caught | VERIFIED_100 | P1 | 86 of 86 in CI run 46875783023 |
+| D11-08 | Three browser engines | Chromium, Firefox and WebKit with axe | PARTIAL | P1 | No WebKit (D03-04) |
+| D11-09 | Green CI on the branch head | All jobs pass on the latest commit | PARTIAL | P1 | Run 46875783023: browser job failed on a test race, fixed in the commit that adds this file |
+| D11-10 | Native end-to-end tests | Maestro flows on iOS and Android | NOT_STARTED | P2 | None |
+| D11-11 | Cloud builds | EAS builds for both platforms in CI | EXTERNAL_BLOCKED | P2 | Needs an Expo account |
+| D11-12 | SBOM | CycloneDX SBOM kept as a build artifact | PARTIAL | P1 | Generated and discarded |
+| D11-13 | Build provenance | SLSA provenance with SHA-256 digests | NOT_STARTED | P2 | None |
+| D11-14 | Secret and licence scanning | Full-history secret scan and licence allowlist in CI | NOT_STARTED | P1 | None |
+| D11-15 | Vulnerability gate | `npm audit` fails on high severity | VERIFIED_100 | P1 | `ci.yml` |
+| D11-16 | Progressive rollout | Rings of 1, 5, 25 and 100 percent with automatic rollback on SLO breach | NOT_STARTED | P2 | None |
+
+## D12 — Reliability and disaster recovery
+
+| ID | Requirement | Acceptance gate | Status | Phase | Evidence or gap |
+|---|---|---|---|---|---|
+| D12-01 | Health probes | `/healthz` for liveness and `/readyz` checking the database | NOT_STARTED | P1 | None |
+| D12-02 | Written SLOs | 99.9 percent availability, feed p95 under 150 ms, capture p95 under 50 ms, with error budgets | NOT_STARTED | P2 | None |
+| D12-03 | Burn-rate alerts | Fast and slow burn alerts on each SLO | NOT_STARTED | P2 | None |
+| D12-04 | Timeouts everywhere | Every outbound call and query has a timeout; tested with a slow fake | NOT_STARTED | P1 | None |
+| D12-05 | Retries with backoff | Exponential backoff with jitter in clients and workers | NOT_STARTED | P2 | None |
+| D12-06 | Circuit breakers | External providers isolated; AI quota exhaustion falls back without errors | NOT_STARTED | P3 | No external providers yet |
+| D12-07 | Load shedding | Overload returns 429 or 503 with `Retry-After` | PARTIAL | P2 | Rate limits return 429; no overload shedding |
+| D12-08 | Graceful shutdown | In-flight requests finish on SIGTERM | NOT_STARTED | P1 | None |
+| D12-09 | Backups and restore drill | Point-in-time restore rehearsed every quarter | EXTERNAL_BLOCKED | P2 | No hosted database |
+| D12-10 | Chaos tests | Database loss and slowness injected; API degrades cleanly | NOT_STARTED | P3 | None |
+| D12-11 | Load tests | k6 to 10 times target load; capacity ceiling recorded | NOT_STARTED | P3 | None |
+| D12-12 | Runbooks | Failover, key rotation, traffic surge and urgent takedown | NOT_STARTED | P2 | None |
+| D12-13 | Cold-start masking | Free-tier spin-down hidden by edge cache | EXTERNAL_BLOCKED | P2 | Needs hosting |
+
+## D13 — Observability and dashboards
+
+| ID | Requirement | Acceptance gate | Status | Phase | Evidence or gap |
+|---|---|---|---|---|---|
+| D13-01 | Structured logs without personal data | JSON logs; a test proves tokens, emails and handles are redacted | NOT_STARTED | P1 | None |
+| D13-02 | Correlation ids | Every response carries a request id that appears in its log lines | NOT_STARTED | P1 | None |
+| D13-03 | Tracing | OpenTelemetry spans across API and database | NOT_STARTED | P3 | None |
+| D13-04 | Metrics | Rate, errors and duration per route | NOT_STARTED | P2 | None |
+| D13-05 | Crash reporting | Symbolicated iOS and Android crashes and ANRs | NOT_STARTED | P2 | None |
+| D13-06 | Real-user monitoring | Web vitals and dropped frames from consenting clients | NOT_STARTED | P3 | None |
+| D13-07 | Operations console | `/ops`: health, moderation queue, audit chain check | NOT_STARTED | P2 | None |
+| D13-08 | Owner dashboard | `/owner`: DAU, WAU, MAU, retention, forecasts | NOT_STARTED | P3 | None |
+| D13-09 | Audit chain verification | One call verifies the whole chain | PARTIAL | P2 | Verified in tests; no endpoint |
+| D13-10 | Log retention and access | Retention period and who may read logs, enforced | NOT_STARTED | P2 | None |
+
+## D14 — Discovery, growth, SEO, GEO and ASO
+
+| ID | Requirement | Acceptance gate | Status | Phase | Evidence or gap |
+|---|---|---|---|---|---|
+| D14-01 | Canonical public URLs | `/c/{id}` and `/trend/{region}/{slug}`; private routes `noindex` | NOT_STARTED | P2 | None |
+| D14-02 | robots.txt | Search and AI-search crawlers allowed on public pages only; private paths disallowed; test | NOT_STARTED | P2 | None |
+| D14-03 | llms.txt | Index of public, anonymized pages | NOT_STARTED | P2 | None |
+| D14-04 | Structured data | Schema.org JSON-LD that validates | NOT_STARTED | P2 | None |
+| D14-05 | Sitemaps | Per-category XML sitemaps updated incrementally | NOT_STARTED | P2 | None |
+| D14-06 | Link previews | Dynamic OpenGraph images for WhatsApp, iMessage and X | NOT_STARTED | P2 | None |
+| D14-07 | Share cards | 9:16 and 1:1 images at high resolution | NOT_STARTED | P2 | None |
+| D14-08 | Deferred deep links | New installs land in the shared thread | NOT_STARTED | P2 | None |
+| D14-09 | Citation-ready summaries | Trend pages show a dated summary with cohort counts of at least 25 | NOT_STARTED | P3 | None |
+| D14-10 | Store metadata | Name, subtitle, keywords and descriptions within length limits | NOT_STARTED | P2 | None |
+| D14-11 | Store screenshots and video | From real devices | NOT_STARTED | P2 | None |
+| D14-12 | Review prompt | Only at a delight moment, never at launch or after an error | NOT_STARTED | P3 | None |
+| D14-13 | Gated push | Push throttled by measured uplift | NOT_STARTED | P3 | None |
+| D14-14 | Referrals | Referral attribution with abuse caps | NOT_STARTED | P3 | None |
+
+## D15 — Store release, FinOps, i18n and readiness
+
+| ID | Requirement | Acceptance gate | Status | Phase | Evidence or gap |
+|---|---|---|---|---|---|
+| D15-01 | App Store privacy labels | Generated from the event catalogue; reviewed against runtime | NOT_STARTED | P2 | None |
+| D15-02 | Play Data Safety form | Generated from the same catalogue | NOT_STARTED | P2 | None |
+| D15-03 | App Tracking Transparency | Prompt before any cross-app identifier is read | NOT_STARTED | P2 | Needs a native build |
+| D15-04 | Reviewer access | Demo account and review notes that show block, report and deletion | NOT_STARTED | P2 | None |
+| D15-05 | No restricted Android permissions | CI reads the built manifest and fails on restricted permissions | NOT_STARTED | P2 | None |
+| D15-06 | App integrity | Play Integrity and App Attest checked on sensitive calls | NOT_STARTED | P3 | None |
+| D15-07 | Beta tracks | TestFlight and Play closed testing (12 testers for 14 days for new personal accounts) | EXTERNAL_BLOCKED | P2 | Needs developer accounts |
+| D15-08 | Strings in catalogues | All UI text in ICU message files; lint rejects literal copy in components | NOT_STARTED | P1 | All copy is inline |
+| D15-09 | Indic and RTL scripts | Telugu, Hindi, Tamil, Kannada and RTL render without clipping | NOT_STARTED | P3 | None |
+| D15-10 | Cost model | Measured cost per million requests; 1k to 10M user table | NOT_STARTED | P3 | Nothing deployed |
+| D15-11 | Vendor exit | Runs on plain Postgres 17 and a plain Node host with no vendor code | PARTIAL | P2 | Tests run on plain Postgres; no hosting chosen |
+| D15-12 | Legal entity and officers | Company, Grievance Officer, privacy policy and terms published | EXTERNAL_BLOCKED | P2 | Product owner |
+| D15-13 | SOC 2 and bug bounty | Readiness checklist and programme | EXTERNAL_BLOCKED | P4 | Product owner |
+| D15-14 | AI disclosures | Store disclosure of any AI features and data they use | NOT_STARTED | P3 | No AI features yet |
+
+## Map from the 18-domain roadmap
+
+The roadmap numbers its domains without naming all of them; these names are inferred from its weekly plans.
+
+| Roadmap domain | Here |
+|---|---|
+| #1 Product core | D01 |
+| #2 Design system and motion | D02-04 to D02-06, D02-17, D03-05 |
+| #3 Native mobile | D02 |
+| #4 Web and edge | D03 |
+| #5 Identity and auth | D08-03 to D08-08 |
+| #6 Data platform and lifecycle | D04 |
+| #7 Ingestion | D05-01 to D05-06, D03-11, D02-12, D02-13 |
+| #8 ML and taste graph | D06 |
+| #9 Experimentation | D06-11 to D06-16 |
+| #10 Monetization | D07 |
+| #11 Notifications and realtime | D02-15, D04-05, D14-13 |
+| #12 Deep links and growth | D02-16, D14-06 to D14-08, D14-14 |
+| #13 SEO, GEO and ASO | D14 |
+| #14 Security | D08 |
+| #15 Privacy and legal | D09 |
+| #16 Trust and safety | D10 |
+| #17 Internationalization | D15-08, D15-09 |
+| #18 CI/CD and release | D11, D15-01 to D15-07 |
+
+## Recommended first sprint
+
+The store blockers and open findings that need no account: D09-09 (phone account deletion), D08-06 (recovery codes),
+D04-04 (retention worker), D10-07 and D10-08 (moderation queue, guidelines at sign-up), D09-07 (complete export),
+D12-01, D12-08 and D13-01 to D13-02 (probes, shutdown, safe logs), D08-10 (HSTS preload, security.txt).

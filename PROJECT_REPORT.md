@@ -13,6 +13,7 @@ The five Wave 1 items are built and pass locally and in CI, with the gaps listed
 | axe WCAG 2.2 AA, light and dark, 320 px wide | No violations on the screens tested |
 | Hand-written mutations | 86 of 86 locally, across backend and mobile tests (81 on the first run; five gaps fixed) |
 | GitHub Actions, run 46774812632 (before the phone app) | All three jobs passed: checks (112 tests), browser (14 passed in Chromium and Firefox, 1 screenshot-only test skipped), mutations (74 of 74) |
+| GitHub Actions, run 46875783023 (phone app) | Checks passed (138 and 19 tests), mutations passed (86 of 86). **Browser job failed**: 21 passed, 1 failed (a race in the phone telemetry test, now fixed and passing 5 of 5 locally; not yet rerun in CI) |
 | Typecheck, lint, `npm audit`, SBOM | Clean |
 | Web app JavaScript, gzip | 9.1 KB (budget 25) |
 | Local page load | LCP about 44 ms, CLS 0, on one laptop with no network |
@@ -80,6 +81,13 @@ One reviewer, the author. This is not the independent multi-agent audit.
 | E-14 | Medium | Event retention has a 13-month function but no scheduler | Open |
 | E-15 | Medium | Age is self-declared | Open; legal review |
 
+## Domain mastery matrix
+
+`docs/DOMAIN_MASTERY_MATRIX.md` is now the authoritative list: 15 domains, 227 controls, scored by a script
+from the rows. **Platform score 26 of 100** (46 verified, 38 partial, 127 not started, 16 blocked externally).
+It is lower than the 37 below because it covers more ground, not because anything regressed. The table below is
+kept for history and will be retired once the matrix has been through a sprint.
+
 ## Readiness scores
 
 Judgement, not measurement. Unbuilt work scores 0. Phone apps are a new, sixteenth row.
@@ -111,11 +119,11 @@ Not produced: nothing is deployed and no traffic has been measured. Telemetry is
 
 ## Production checklist
 
-Missing: hosting, domain, OAuth provider, backups, monitoring, scheduler, block and report, account recovery, legal review.
+Missing: hosting, domain, OAuth provider, backups, monitoring, scheduler, moderator console, account recovery, account deletion in the phone app, legal review.
 
 ## Decisions
 
-`docs/adr/0001` (charter corrections), `0002` (architecture), `0003` (telemetry and commercial data).
+`docs/adr/0001` (charter corrections), `0002` (architecture), `0003` (telemetry and commercial data), `0004` (mobile app, shared contracts, safety).
 
 ## Run it
 

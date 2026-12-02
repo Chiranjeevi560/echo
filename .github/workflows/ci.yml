@@ -20,6 +20,8 @@ jobs:
           sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
           sudo apt-get install -y --no-install-recommends postgresql-17
       - run: npm ci --ignore-scripts
+      - name: Mastery matrix scores match its rows
+        run: node scripts/matrix-score.ts --check
       - name: Typecheck (API, web, extension, mobile)
         run: npm run typecheck
       - name: Lint (API, web, extension)
