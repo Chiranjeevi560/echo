@@ -1,12 +1,13 @@
 import { StatusBar } from 'expo-status-bar';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import * as Haptics from 'expo-haptics';
 import { api, ApiError, explain, flush, loadToken, saveToken, setTelemetry, track } from './src/api';
 import { Friends, Log, PURPOSES, Tonight, You, type Ctx, type Me, type Privacy } from './src/screens';
 import { useTheme } from './src/theme';
-import { Btn, Field, Screen, Sheet, T, ToastHost, Toggle, useToast } from './src/ui';
+import { Btn, Screen, Sheet, T, ToastHost, Toggle, useToast } from './src/ui';
 
 const TABS = [['tonight', 'Tonight'], ['friends', 'Friends'], ['log', 'Log'], ['you', 'You']] as const;
 type Tab = (typeof TABS)[number][0];
@@ -26,7 +27,8 @@ function Shell() {
     catch (e) { if (e instanceof ApiError && e.status === 401) await saveToken(null); else toast(explain(e)); }
     setReady(true);
   }, [toast]);
-  useEffect(() => { void boot(); }, [boot]);
+  // Runs once: boot only changes if toast does, and toast is stable.
+  useEffect(() => { void Promise.resolve().then(boot); }, [boot]);
   useEffect(() => { const sub = AppState.addEventListener('change', (st) => { if (st === 'active') track({ type: 'SESSION_START', surface: 'app' }); else { track({ type: 'SESSION_END', surface: 'app' }); void flush(); } }); return () => sub.remove(); }, []);
   const setPrivacy = useCallback(async (p: Partial<Privacy>) => {
     const privacy = await api<Privacy>('PUT', '/v1/privacy', p);
@@ -43,7 +45,7 @@ function Shell() {
       <SafeAreaView edges={['top']} style={[st.header]}>
         <Text accessibilityRole="header" style={[st.logo, { color: t.fg }]}>echo</Text>
         <Btn small quiet testID="ghost" label={ctx.me.privacy.ghost ? 'Ghost on' : 'Ghost'} a11y={ctx.me.privacy.ghost ? 'Ghost on, tap to turn off' : 'Ghost, tap to pause recording'}
-          onPress={() => void run(async () => { const on = !ctx.me.privacy.ghost; await setPrivacy({ ghost: on }); toast(on ? 'Ghost Mode on. Nothing is recorded.' : 'Ghost Mode off'); })} />
+          onPress={() => void run(async () => { const on = !ctx.me.privacy.ghost; void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => undefined); await setPrivacy({ ghost: on }); toast(on ? 'Ghost Mode on. Nothing is recorded.' : 'Ghost Mode off'); })} />
       </SafeAreaView>
       <View style={{ flex: 1 }}><Page key={`${tab}-${ctx.me.privacy.ghost}-${ctx.me.privacy.taste}`} ctx={ctx} /></View>
       <SafeAreaView edges={['bottom']} accessibilityRole="tablist" style={[st.nav, { backgroundColor: t.surface, borderColor: t.line }]}>
@@ -58,24 +60,18 @@ function Shell() {
   );
 }
 
-/* Development sign-in. Passkeys need a real domain, so they come with hosting. */
+/* Production builds have no development sign-in: __DEV__ is false there, so the bundler drops this file entirely
+   (checked by test/production-bundle.test.ts). Real sign-in (passkeys, OAuth) arrives with a domain. */
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const DevSignIn: typeof import('./src/DevSignIn').DevSignIn | null = __DEV__ ? require('./src/DevSignIn').DevSignIn : null;
 function SignIn({ onDone, run }: { onDone: () => Promise<void>; run: Ctx['run'] }) {
   const t = useTheme();
-  const [handle, setHandle] = useState(''), [country, setCountry] = useState('IN'), [adult, setAdult] = useState(false);
+  if (DevSignIn) return <DevSignIn onDone={onDone} run={run} />;
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }}>
       <Screen>
         <Text accessibilityRole="header" style={[st.logo, { fontSize: 56, color: t.fg, marginTop: 40 }]}>echo</Text>
-        <T>What you are really into, one card a day.</T>
-        <Field label="Handle" value={handle} onChangeText={setHandle} autoCapitalize="none" maxLength={20} />
-        <T kind="small" muted>3 to 20 lowercase letters, numbers or underscores.</T>
-        <Field label="Country code" value={country} onChangeText={(v) => setCountry(v.toUpperCase())} autoCapitalize="characters" maxLength={2} />
-        <Toggle testID="adult" label="I am 18 or older" text="Echo is for adults." value={adult} onChange={setAdult} />
-        <Btn testID="create" label="Create account" disabled={!adult} onPress={() => void run(async () => {
-          const r = await api<{ token: string }>('POST', '/v1/dev/session', { handle: handle.trim(), country, adult: true, client: 'mobile' });
-          await saveToken(r.token); await onDone();
-        })} />
-        <T kind="small" muted>Development build: passkey sign-in arrives with hosting.</T>
+        <T>Sign-in opens when Echo launches.</T>
       </Screen>
     </SafeAreaView>
   );
@@ -83,7 +79,7 @@ function SignIn({ onDone, run }: { onDone: () => Promise<void>; run: Ctx['run'] 
 
 /* Three equal choices, nothing pre-selected, and no way past without choosing. */
 function Consent({ ctx }: { ctx: Ctx }) {
-  const t = useTheme(), [more, setMore] = useState(false), pick = useRef<Partial<Privacy>>({}), [, redraw] = useState(0);
+  const t = useTheme(), [more, setMore] = useState(false), [pick, setPick] = useState<Partial<Privacy>>({});
   const save = (p: Partial<Privacy>) => void ctx.run(() => ctx.setPrivacy({ taste: false, ads: false, partner: false, sensitive: false, ...p }));
   const choice = (id: string, label: string, onPress: () => void) => (
     <Pressable testID={id} accessibilityRole="button" onPress={onPress} style={[st.choice, { borderColor: t.line, backgroundColor: t.surface }]}><Text style={{ color: t.fg, fontWeight: '500' }}>{label}</Text></Pressable>
@@ -98,8 +94,8 @@ function Consent({ ctx }: { ctx: Ctx }) {
         {choice('c-all', 'Accept all', () => save({ taste: true, ads: true, partner: true }))}
       </View>
       {more && <View>
-        {PURPOSES.map(([k, l, d]) => <Toggle key={k} label={l} text={d} value={Boolean(pick.current[k])} onChange={(v) => { pick.current[k] = v; redraw((n) => n + 1); }} />)}
-        <Btn testID="save-choices" label="Save choices" onPress={() => save(pick.current)} />
+        {PURPOSES.map(([k, l, d]) => <Toggle key={k} label={l} text={d} value={Boolean(pick[k])} onChange={(v) => setPick((p) => ({ ...p, [k]: v }))} />)}
+        <Btn testID="save-choices" label="Save choices" onPress={() => save(pick)} />
       </View>}
       <T kind="small" muted>Accept all does not include sensitive items. Without Personalization, Echo cannot make drafts.</T>
     </Sheet>

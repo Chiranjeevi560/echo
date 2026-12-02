@@ -1,3 +1,4 @@
+import { errorText, type TrackEvent } from '../../../packages/shared/src/contracts/api.ts';
 export class ApiError extends Error {
   status: number; reason: string | undefined;
   constructor(status: number, code: string, reason?: string) { super(code); this.status = status; this.reason = reason; }
@@ -14,25 +15,12 @@ export async function api<T>(method: string, path: string, body?: unknown, heade
   if (!r.ok) throw new ApiError(r.status, j.error ?? 'INTERNAL', j.reason);
   return j as T;
 }
-const TEXT: Record<string, string> = {
-  OFFLINE: 'You are offline. Try again when you have a connection.', SIGN_IN: 'Your session ended. Sign in again.', SLOW_DOWN: 'Too many tries. Wait a minute, then try again.',
-  HANDLE_TAKEN: 'That handle is taken. Pick another.', CONFLICT: 'You already posted a card today.', OPENS_AT_9PM: 'Drafts open at 9 PM.', GHOST_MODE: 'Ghost Mode is on, so nothing was saved.',
-  CONSENT_NEEDED: 'Turn on Personalization in You to save things.', SENSITIVE_CONSENT_NEEDED: 'This looks sensitive. Turn on Sensitive items in You to save it.',
-  NO_SUCH_PERSON: 'No one has that handle.', CIRCLE_FULL: 'Your circle is full at 25 people.', DRAFT_NOT_FOUND: 'That draft is gone.', PASSKEY_REJECTED: 'That passkey did not work.',
-  WRONG_PASSKEY: 'That passkey belongs to another account.', FLOW_EXPIRED: 'That took too long. Start again.', FORBIDDEN: 'You cannot do that.',
-};
-const BLOCKED: Record<string, string> = { FINANCE: 'a banking or payment page', MEDICAL_RECORD: 'a medical record', CREDENTIAL: 'a password, code or card number', PRIVATE_HOST: 'a private address' };
-export const explain = (e: unknown): string => {
-  if (!(e instanceof ApiError)) return 'Something went wrong. Try again.';
-  if (e.message === 'BLOCKED') return BLOCKED[e.reason ?? ''] ? `Blocked: this looks like ${BLOCKED[e.reason ?? '']}. Nothing was stored.` : 'Enter a full https link and a title.';
-  return TEXT[e.message] ?? 'Something went wrong. Try again.';
-};
+export const explain = (e: unknown): string => (e instanceof ApiError ? errorText(e.message, e.reason) : 'Something went wrong. Try again.');
 
 /* Telemetry. Nothing is queued until Personalization is on, and Ghost Mode stops it. */
-interface Ev { type: string; surface: string; entity_id?: number; card_id?: number; dwell_ms?: number; scroll_pct?: number; query?: string }
 let on = false, queue: object[] = [];
 export function setTelemetry(enabled: boolean): void { if (!enabled) queue = []; on = enabled; }
-export function track(e: Ev): void {
+export function track(e: TrackEvent): void {
   if (!on) return;
   queue.push({ ...e, event_id: crypto.randomUUID(), occurred_at: new Date().toISOString() });
   if (queue.length >= 25) void flush();

@@ -6,7 +6,7 @@ import { cookie, hash, HttpError, LIMITS, SESSION_COOKIE, type Options, type Rat
 import { coreRoutes, isGpc } from './routes.ts';
 
 const DB_ERRORS: Record<string, [number, string]> = {
-  EC001: [404, 'DRAFT_NOT_FOUND'], EC002: [409, 'GHOST_MODE'], EC004: [404, 'NO_SUCH_PERSON'], EC005: [409, 'CIRCLE_FULL'],
+  EC001: [404, 'DRAFT_NOT_FOUND'], EC002: [409, 'GHOST_MODE'], EC004: [404, 'NO_SUCH_PERSON'], EC005: [409, 'CIRCLE_FULL'], EC006: [404, 'NOT_FOUND'],
   '28000': [401, 'SIGN_IN'], '42501': [403, 'FORBIDDEN'], '23503': [404, 'NOT_FOUND'], '23505': [409, 'CONFLICT'],
 };
 const MIME: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.png': 'image/png' };

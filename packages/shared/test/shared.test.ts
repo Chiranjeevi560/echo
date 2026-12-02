@@ -1,0 +1,38 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { EVENT_TYPES, REPORT_REASONS } from '../src/contracts/api.ts';
+import { CARD, COLLIDE, css, DARK, hex, LIGHT } from '../src/design/tokens.ts';
+
+const contrast = (a: string, b: string) => {
+  const lum = (h: string) => { const [r, g, bl] = [1, 3, 5].map((i) => { const v = parseInt(h.slice(i, i + 2), 16) / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r! + 0.7152 * g! + 0.0722 * bl!; };
+  const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x! + 0.05) / (y! + 0.05);
+};
+describe('tokens', () => {
+  it('converts OKLCH like the CSS spec', () => {
+    expect(hex([0.627955, 0.257683, 29.2339])).toBe('#ff0000');
+    expect(hex([1, 0, 0])).toBe('#ffffff');
+    expect(hex([0, 0, 0])).toBe('#000000');
+    expect(hex([0.519752, 0.176858, 142.495])).toBe('#008000');
+  });
+  it('the web stylesheet uses exactly these card colors', () => {
+    const s = readFileSync(new URL('../../../apps/web/src/app.css', import.meta.url), 'utf8');
+    const short = (v: Parameters<typeof css>[0]) => css(v).replace(/ 0\./g, ' .');
+    // Map every selector to its --c value by reading the stylesheet rule by rule.
+    const colors = new Map<string, string>();
+    for (const r of s.split('}')) { const [sel, body] = r.split('{'); const c = /--c:(oklch\([^)]*\))/.exec(body ?? '')?.[1]; if (sel && c) for (const x of sel.split(',')) colors.set(x.trim(), c); }
+    const rule = (sel: string) => colors.get(`.${sel}`);
+    for (const [k, v] of Object.entries(CARD)) expect([k, rule(`d-${k.toLowerCase()}`)]).toEqual([k, short(v)]);
+    COLLIDE.forEach((v, i) => expect(s).toContain(`.c${i}{stroke:${short(v)}}`));
+  });
+  it('card ink is readable on every card color, and text on both themes', () => {
+    for (const v of Object.values(CARD)) expect(contrast('#14171c', hex(v))).toBeGreaterThanOrEqual(4.5);
+    for (const p of [LIGHT, DARK]) { expect(contrast(hex(p.fg), hex(p.bg))).toBeGreaterThanOrEqual(7); expect(contrast(hex(p.muted), hex(p.bg))).toBeGreaterThanOrEqual(4.5); expect(contrast(hex(p.on), hex(p.action))).toBeGreaterThanOrEqual(4.5); }
+  });
+});
+describe('contracts', () => {
+  it('the database accepts exactly the shared event types and report reasons', () => {
+    const sql = ['0002_identity_telemetry', '0004_safety'].map((f) => readFileSync(new URL(`../../../db/migrations/${f}.sql`, import.meta.url), 'utf8')).join('\n');
+    for (const t of EVENT_TYPES) expect(sql).toContain(`'${t}'`);
+    for (const r of REPORT_REASONS) expect(sql).toContain(`'${r}'`);
+  });
+});

@@ -9,13 +9,13 @@ You need the free **Expo Go** app (App Store or Google Play), and your phone on 
 1. Start the backend so phones on your Wi-Fi can reach it (it uses a throwaway database):
 
    ```bash
-   ECHO_DEV_AUTH=1 ECHO_DEV_LAN=1 npm run dev
+   npm run dev:phone
    ```
 
 2. In a second terminal, start the app:
 
    ```bash
-   npm run -w @echo/mobile start
+   npm run phone
    ```
 
 3. Scan the QR code: with the Camera app on iPhone, or inside Expo Go on Android.

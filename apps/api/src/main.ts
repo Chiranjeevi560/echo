@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import type { OAuthConfig } from './context.ts';
+import { devAuthDecision } from './devAuth.ts';
 import { buildServer } from './server.ts';
 
 const env = (k: string): string => {
@@ -9,8 +10,7 @@ const env = (k: string): string => {
   return v;
 };
 const origin = env('ECHO_ORIGIN');
-const devAuth = process.env.ECHO_DEV_AUTH === '1';
-if (devAuth && new URL(origin).hostname !== 'localhost') throw new Error('ECHO_DEV_AUTH works only on localhost');
+const devAuth = devAuthDecision(process.env, origin);
 const oauth: OAuthConfig | undefined = process.env.OAUTH_ISSUER ? {
   issuer: env('OAUTH_ISSUER'), clientId: env('OAUTH_CLIENT_ID'), authorizationEndpoint: env('OAUTH_AUTHORIZATION_ENDPOINT'),
   tokenEndpoint: env('OAUTH_TOKEN_ENDPOINT'), jwksUri: env('OAUTH_JWKS_URI'), ...(process.env.OAUTH_CLIENT_SECRET ? { clientSecret: process.env.OAUTH_CLIENT_SECRET } : {}),

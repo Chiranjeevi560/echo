@@ -259,3 +259,63 @@ describe('rate limits and flows', () => {
     await expect(api.query("SELECT app.create_user('kid','IN','UTC',false)")).rejects.toThrow(/check/);
   });
 });
+
+describe('block, mute and report', () => {
+  const as = (u: number, q: string, v: unknown[] = []) => asUser(api, u, (c) => c.query(q, v));
+  const cardOf = async (u: number, slug: string) => { await publish(u, (await draft(u, slug))!); return Number((await owner.query('SELECT card_id FROM app.published_cards WHERE user_id=$1', [u])).rows[0].card_id); };
+  it('blocking ends the connection both ways and stops either side adding back', async () => {
+    await add(a, b); await add(b, a);
+    await as(a, 'SELECT app.block_user($1)', [b]);
+    expect((await owner.query('SELECT 1 FROM app.inner_circle WHERE $1 IN (owner_id, member_id) AND $2 IN (owner_id, member_id)', [a, b])).rowCount).toBe(0);
+    await expect(add(b, a)).rejects.toMatchObject({ code: 'EC004' });
+    await expect(add(a, b)).rejects.toMatchObject({ code: 'EC004' });
+    await asUser(api, b, async (c) => expect((await c.query('SELECT * FROM app.blocks')).rowCount).toBe(0));
+    await as(a, 'DELETE FROM app.blocks WHERE blocked_id=$1', [b]);
+    await add(a, b);
+  });
+  it('a blocked person no longer sees cards or thread messages', async () => {
+    await add(a, b); const card = await cardOf(a, `bk/${n}`);
+    const e = (await owner.query('SELECT entity_id FROM app.published_cards WHERE card_id=$1', [card])).rows[0].entity_id;
+    await as(a, "INSERT INTO app.thread_messages(entity_id,user_id,body) VALUES ($1,$2,'hi')", [e, a]);
+    await as(a, 'SELECT app.block_user($1)', [b]);
+    await asUser(api, b, async (c) => {
+      expect((await c.query('SELECT 1 FROM app.published_cards WHERE user_id=$1', [a])).rowCount).toBe(0);
+      expect((await c.query('SELECT 1 FROM app.thread_messages WHERE user_id=$1', [a])).rowCount).toBe(0);
+    });
+  });
+  it('strangers cannot be blocked, muted or reported, so ids cannot be probed', async () => {
+    for (const q of ['SELECT app.block_user($1)', 'SELECT app.mute_user($1)']) await expect(as(a, q, [b])).rejects.toMatchObject({ code: 'EC004' });
+    await expect(as(a, "SELECT app.report('USER',$1,'SPAM',null)", [b])).rejects.toMatchObject({ code: 'EC006' });
+    await expect(as(a, "SELECT app.report('USER',$1,'SPAM',null)", [a])).rejects.toMatchObject({ code: 'EC006' });
+    const mine = await cardOf(a, `self/${n}`);
+    await expect(as(a, "SELECT app.report('CARD',$1,'SPAM',null)", [mine])).rejects.toMatchObject({ code: 'EC006' });
+  });
+  it('reports need something the reporter can see, keep a snapshot and are hidden from users', async () => {
+    const card = await cardOf(a, `rp/${n}`);
+    await expect(as(b, "SELECT app.report('CARD',$1,'SPAM',null)", [card])).rejects.toMatchObject({ code: 'EC006' });
+    await add(a, b);
+    await as(b, "SELECT app.report('CARD',$1,'HARASSMENT','mean')", [card]);
+    await as(b, "SELECT app.report('CARD',$1,'HARASSMENT','again')", [card]);
+    const r = (await owner.query('SELECT * FROM app.reports WHERE reporter_id=$1', [b])).rows;
+    expect(r).toHaveLength(1); expect(r[0]).toMatchObject({ target_user_id: String(a), kind: 'CARD', reason: 'HARASSMENT', status: 'OPEN' });
+    expect(r[0].content_snapshot).toContain('Husn');
+    await expect(as(b, 'SELECT * FROM app.reports')).rejects.toThrow(/permission denied/);
+    await expect(as(b, "INSERT INTO app.reports(kind,reason) VALUES ('USER','SPAM')")).rejects.toThrow(/permission denied/);
+    expect((await owner.query("SELECT app.audit_verify('MODERATION') v")).rows[0].v).toBe(true);
+  });
+  it('reports outlive deleted accounts', async () => {
+    await add(a, b); await as(b, "SELECT app.report('USER',$1,'SPAM',null)", [a]);
+    await as(a, 'SELECT app.delete_me()');
+    expect((await owner.query('SELECT target_user_id FROM app.reports WHERE reporter_id=$1', [b])).rows).toEqual([{ target_user_id: null }]);
+    const id = (await owner.query('SELECT report_id FROM app.reports WHERE reporter_id=$1', [b])).rows[0].report_id;
+    await as(b, 'SELECT app.delete_me()');
+    expect((await owner.query('SELECT reporter_id, reason FROM app.reports WHERE report_id=$1', [id])).rows).toEqual([{ reporter_id: null, reason: 'SPAM' }]);
+  });
+  it('mute is private and only hides, it does not disconnect', async () => {
+    await add(a, b);
+    await as(b, 'SELECT app.mute_user($1)', [a]);
+    expect((await owner.query('SELECT 1 FROM app.inner_circle WHERE owner_id=$1 AND member_id=$2', [a, b])).rowCount).toBe(1);
+    await asUser(api, a, async (c) => expect((await c.query('SELECT * FROM app.mutes')).rowCount).toBe(0));
+    await asUser(api, b, async (c) => expect((await c.query('SELECT * FROM app.safety_lists()')).rows.map((x) => x.kind)).toEqual(['MUTED']));
+  });
+});

@@ -1,17 +1,16 @@
 import * as Haptics from 'expo-haptics';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, Share, StyleSheet, Text, View } from 'react-native';
+import { PURPOSES as SHARED_PURPOSES, REPORT_LABELS, REPORT_REASONS, type Draft as SharedDraft, type DraftsResponse, type FeedItem, type FeedResponse, type LogItem, type Me, type Message, type Person, type Privacy, type SafetyLists } from '@echo/shared/contracts';
 import { api, track } from './api';
+import { capture } from './capture';
 import { SwipeCard, type SwipeHandle } from './SwipeCard';
 import { COLLIDE, useTheme } from './theme';
-import { Btn, Card, Field, Panel, Rings, Screen, Sheet, T, Toggle, useToast, type CardData, type Explain } from './ui';
+import { Btn, Card, Field, Panel, Rings, Screen, Sheet, T, Toggle, useToast, type CardData } from './ui';
 
-export interface Privacy { ghost: boolean; taste: boolean; ads: boolean; partner: boolean; sensitive: boolean }
-export interface Me { userId: number; handle: string; privacy: Privacy; needsChoice: boolean; gpc: boolean; fresh: boolean }
+export type { Me, Privacy };
 export interface Ctx { me: Me; setPrivacy: (p: Partial<Privacy>) => Promise<void>; go: (tab: string) => void; signOut: () => Promise<void>; run: (fn: () => Promise<unknown>) => Promise<void> }
-interface Draft extends CardData { id: number }
-interface FeedCard extends CardData { cardId: number; who: string; mine: boolean; theme: string; explanation: Explain }
-interface Item { kind: string; entityId: number; cards: FeedCard[] }
+type Draft = SharedDraft & CardData;
 
 /* Loads on mount and when asked; errors become a toast. */
 function useLoad<T>(load: () => Promise<T>, ctx: Ctx): [T | null, () => Promise<void>] {
@@ -20,7 +19,7 @@ function useLoad<T>(load: () => Promise<T>, ctx: Ctx): [T | null, () => Promise<
   useEffect(() => { void reload(); }, [reload]);
   return [data, reload];
 }
-const getDrafts = () => api<{ open: boolean; posted: boolean; drafts: Draft[] }>('GET', '/v1/drafts');
+const getDrafts = () => api<DraftsResponse>('GET', '/v1/drafts') as Promise<DraftsResponse & { drafts: Draft[] }>;
 
 export function Tonight({ ctx }: { ctx: Ctx }) {
   const p = ctx.me.privacy, toast = useToast(), card = useRef<SwipeHandle>(null);
@@ -91,15 +90,41 @@ function Compose({ d, ctx, onClose }: { d: Draft; ctx: Ctx; onClose: (posted: bo
   );
 }
 
-const getFeed = () => api<{ items: Item[] }>('GET', '/v1/feed');
+/* Report: pick a reason, add a note if you like. Moderators get a copy of what was reported. */
+export function ReportSheet({ target, ctx, onClose }: { target: { kind: 'CARD' | 'MESSAGE' | 'USER'; id: number; what: string } | null; ctx: Ctx; onClose: () => void }) {
+  const [reason, setReason] = useState<string | null>(null), [note, setNote] = useState(''), toast = useToast(), t = useTheme();
+  if (!target) return null;
+  return (
+    <Sheet title={`Report ${target.what}`} visible onClose={onClose}>
+      <View accessibilityRole="radiogroup" accessibilityLabel="Reason" style={{ gap: 8 }}>
+        {REPORT_REASONS.map((r) => (
+          <Pressable key={r} accessibilityRole="radio" aria-checked={reason === r} accessibilityState={{ checked: reason === r }} onPress={() => setReason(r)}
+            style={[st.reason, { borderColor: reason === r ? t.focus : t.line, backgroundColor: t.surface }]}>
+            <Text style={{ color: t.fg, fontWeight: reason === r ? '700' : '400' }}>{REPORT_LABELS[r]}</Text>
+          </Pressable>
+        ))}
+      </View>
+      <Field label="Anything else (optional)" value={note} onChangeText={setNote} maxLength={500} multiline />
+      <View style={st.two}>
+        <View style={{ flex: 1 }}><Btn label="Cancel" quiet onPress={onClose} /></View>
+        <View style={{ flex: 1 }}><Btn testID="send-report" label="Send report" disabled={!reason} onPress={() => void ctx.run(async () => {
+          await api('POST', '/v1/reports', { kind: target.kind, id: target.id, reason, note }); onClose(); toast('Thanks. Our team will review it.');
+        })} /></View>
+      </View>
+    </Sheet>
+  );
+}
+type ReportTarget = { kind: 'CARD' | 'MESSAGE' | 'USER'; id: number; what: string } | null;
+const blockOrMute = async (path: 'blocks' | 'mutes', userId: number) => { await api('POST', `/v1/${path}`, { userId }); };
+
+const getFeed = () => api<FeedResponse>('GET', '/v1/feed');
 export function Friends({ ctx }: { ctx: Ctx }) {
   const [r, reload] = useLoad(getFeed, ctx), toast = useToast();
-  const [hidden, setHidden] = useState<number[]>([]), [thread, setThread] = useState<{ id: number; title: string } | null>(null);
+  const [hidden, setHidden] = useState<number[]>([]), [thread, setThread] = useState<{ id: number; title: string } | null>(null), [reporting, setReporting] = useState<ReportTarget>(null);
   const seen = useRef(new Set<number>());
   const items = (r?.items ?? []).filter((i) => !hidden.includes(i.entityId));
   useEffect(() => { for (const i of items) if (!seen.current.has(i.entityId)) { seen.current.add(i.entityId); track({ type: 'IMPRESSION', surface: 'feed', entity_id: i.entityId, card_id: i.cards[0]!.cardId }); } }, [items]);
-  const started = useRef(Date.now());
-  useEffect(() => () => track({ type: 'DWELL', surface: 'feed', dwell_ms: Date.now() - started.current }), []);
+  useEffect(() => { const started = Date.now(); return () => track({ type: 'DWELL', surface: 'feed', dwell_ms: Date.now() - started }); }, []);
   return (
     <Screen onScroll={(pct) => track({ type: 'SCROLL', surface: 'feed', scroll_pct: pct })}>
       <T kind="h1">Friends</T>
@@ -114,16 +139,22 @@ export function Friends({ ctx }: { ctx: Ctx }) {
               <Btn small quiet label="Thread" a11y={`Thread about ${c.title}`} onPress={() => { track({ type: 'TAP', surface: 'thread', entity_id: i.entityId }); setThread({ id: i.entityId, title: c.title }); }} />
               <Btn small quiet label="Hide" a11y={`Hide ${c.title}`} onPress={() => { setHidden([...hidden, i.entityId]); track({ type: 'HIDE', surface: 'feed', entity_id: i.entityId }); toast('Hidden'); }} />
               {i.cards.filter((x) => x.mine).map((x) => <Btn key={x.cardId} small quiet label="Delete my card" onPress={() => void ctx.run(async () => { await api('DELETE', `/v1/cards/${x.cardId}`); await reload(); toast('Deleted'); })} />)}
+              {i.cards.filter((x) => !x.mine).map((x) => [
+                <Btn key={`r${x.cardId}`} small quiet label="Report" a11y={`Report ${x.who}'s card`} onPress={() => setReporting({ kind: 'CARD', id: x.cardId, what: `${x.who}'s card` })} />,
+                <Btn key={`m${x.cardId}`} small quiet label="Mute" a11y={`Mute ${x.who}`} onPress={() => void ctx.run(async () => { await blockOrMute('mutes', x.userId); await reload(); toast(`Muted ${x.who}. They are not told.`); })} />,
+                <Btn key={`b${x.cardId}`} small quiet label="Block" a11y={`Block ${x.who}`} onPress={() => void ctx.run(async () => { await blockOrMute('blocks', x.userId); await reload(); toast(`Blocked ${x.who}. They can no longer see your cards or add you.`); })} />,
+              ])}
             </View>
           </View>
         );
       })}
       {r && (items.length ? <T kind="small" muted>That is everyone. One card per friend per day.</T> : <T muted>No cards in the last 3 days. Add people in You, and ask them to add you.</T>)}
       {thread && <Thread {...thread} ctx={ctx} onClose={() => setThread(null)} />}
+      <ReportSheet target={reporting} ctx={ctx} onClose={() => setReporting(null)} />
     </Screen>
   );
 }
-function Collision({ i }: { i: Item }) {
+function Collision({ i }: { i: FeedItem }) {
   const c = i.cards[0]!, total = i.cards.reduce((n, x) => n + (x.explanation.count ?? 1), 0);
   return (
     <View accessible accessibilityLabel={`Collision: ${i.cards.length} people, ${c.title}. ${total} between you.`} style={st.collide}>
@@ -138,22 +169,24 @@ function Collision({ i }: { i: Item }) {
   );
 }
 function Thread({ id, title, ctx, onClose }: { id: number; title: string; ctx: Ctx; onClose: () => void }) {
-  const [msgs, setMsgs] = useState<{ id: number; who: string; body: string }[] | null>(null), [text, setText] = useState(''), t = useTheme();
-  const load = useCallback(() => ctx.run(async () => setMsgs((await api<{ messages: { id: number; who: string; body: string }[] }>('GET', `/v1/threads/${id}`)).messages)), [ctx, id]);
+  const [msgs, setMsgs] = useState<Message[] | null>(null), [text, setText] = useState(''), [reporting, setReporting] = useState<ReportTarget>(null), t = useTheme();
+  const load = useCallback(() => ctx.run(async () => setMsgs((await api<{ messages: Message[] }>('GET', `/v1/threads/${id}`)).messages)), [ctx, id]);
   useEffect(() => { void load(); }, [load]);
   const send = () => void ctx.run(async () => { const b = text.trim(); if (!b) return; await api('POST', `/v1/threads/${id}`, { body: b }); setText(''); await load(); });
   return (
     <Sheet title={title} visible onClose={onClose}>
       <View accessibilityLabel="Messages" style={{ gap: 10 }}>
-        {msgs === null ? <T muted>Loading…</T> : msgs.length ? msgs.map((m) => <View key={m.id} style={{ gap: 2 }}><T kind="small" style={{ fontWeight: '700' }}>{m.who}</T><Text style={[st.bubble, { backgroundColor: t.surface, color: t.fg }]}>{m.body}</Text></View>) : <T muted>No messages yet.</T>}
+        {msgs === null ? <T muted>Loading…</T> : msgs.length ? msgs.map((m) => <View key={m.id} style={{ gap: 2 }}><T kind="small" style={{ fontWeight: '700' }}>{m.who}</T><Text style={[st.bubble, { backgroundColor: t.surface, color: t.fg }]}>{m.body}</Text>
+          {m.who !== 'You' && <Pressable accessibilityRole="button" accessibilityLabel={`Report message from ${m.who}`} onPress={() => setReporting({ kind: 'MESSAGE', id: m.id, what: 'message' })} style={st.linkBtn}><Text style={{ color: t.muted, textDecorationLine: 'underline' }}>Report</Text></Pressable>}</View>) : <T muted>No messages yet.</T>}
       </View>
       <Field label="Message" value={text} onChangeText={setText} maxLength={300} onSubmitEditing={send} returnKeyType="send" />
       <View style={st.two}><View style={{ flex: 1 }}><Btn label="Close" quiet onPress={onClose} /></View><View style={{ flex: 1 }}><Btn label="Send" onPress={send} /></View></View>
+      <ReportSheet target={reporting} ctx={ctx} onClose={() => setReporting(null)} />
     </Sheet>
   );
 }
 
-const getLog = () => api<{ items: { id: number; title: string; proof: string; sensitive: boolean }[] }>('GET', '/v1/log');
+const getLog = () => api<{ items: LogItem[] }>('GET', '/v1/log');
 export function Log({ ctx }: { ctx: Ctx }) {
   const [r, reload] = useLoad(getLog, ctx), [url, setUrl] = useState(''), [title, setTitle] = useState(''), toast = useToast(), t = useTheme();
   return (
@@ -161,9 +194,14 @@ export function Log({ ctx }: { ctx: Ctx }) {
       <View><T kind="h1">Your log</T><T muted>Friends never see this.</T></View>
       <Panel>
         <T kind="h2">Share to Echo</T>
-        <Field label="Link" value={url} onChangeText={setUrl} autoCapitalize="none" keyboardType="url" maxLength={2000} />
-        <Field label="Title" value={title} onChangeText={setTitle} maxLength={200} />
-        <Btn testID="save" label="Save" onPress={() => void ctx.run(async () => { await api('POST', '/v1/capture', { url: url.trim(), title: title.trim() }); setUrl(''); setTitle(''); await reload(); toast('Saved to your log'); })} />
+        <T kind="small" muted>Paste a link, or everything an app shared. Soon you can use the Share button in any app instead.</T>
+        <Field label="Link or shared text" value={url} onChangeText={setUrl} autoCapitalize="none" maxLength={2000} />
+        <Field label="Title (if it is not in the text)" value={title} onChangeText={setTitle} maxLength={200} />
+        <Btn testID="save" label="Save" onPress={() => void ctx.run(async () => {
+          const r = await capture(api, { text: url, title });
+          if (r === 'NEEDS_TITLE') { toast('Add a full https link and a title.'); return; }
+          setUrl(''); setTitle(''); await reload(); toast('Saved to your log');
+        })} />
       </Panel>
       {r && (r.items.length ? <Panel style={{ paddingVertical: 6, gap: 0 }}>{r.items.map((i, n) => (
         <View key={i.id} style={[st.row, { paddingVertical: 12, borderTopWidth: n ? StyleSheet.hairlineWidth : 0, borderColor: t.line }]}>
@@ -174,14 +212,11 @@ export function Log({ ctx }: { ctx: Ctx }) {
   );
 }
 
-export const PURPOSES: [keyof Privacy, string, string][] = [
-  ['taste', 'Personalization', 'Records what you view, tap, search, replay and save in Echo, on all your signed-in devices, to make drafts and rank your feed.'],
-  ['ads', 'Personalized ads', 'Uses that activity to choose ads in Echo. Extension and sensitive items are never used.'],
-  ['partner', 'Partner sharing', 'Lets ad partners match and measure across other apps and sites.'],
-  ['sensitive', 'Sensitive items', 'Stores things about health, beliefs, sexuality or politics. Never used for ads or drafts.']];
-const getCircle = () => api<{ people: { id: number; handle: string; seesMe: boolean; iSee: boolean }[] }>('GET', '/v1/circle');
+export const PURPOSES = SHARED_PURPOSES;
+const getCircle = () => Promise.all([api<{ people: Person[] }>('GET', '/v1/circle'), api<SafetyLists>('GET', '/v1/safety')]).then(([c, safety]) => ({ ...c, safety }));
 export function You({ ctx }: { ctx: Ctx }) {
-  const [r, reload] = useLoad(getCircle, ctx), [add, setAdd] = useState(''), [confirm, setConfirm] = useState(false), toast = useToast(), t = useTheme();
+  const [r, reload] = useLoad(getCircle, ctx), [add, setAdd] = useState(''), [confirm, setConfirm] = useState(false), [reporting, setReporting] = useState<ReportTarget>(null), toast = useToast(), t = useTheme();
+  const lists = r ? [...r.safety.blocked.map((p) => ['blocks', 'Blocked', 'Unblock', p] as const), ...r.safety.muted.map((p) => ['mutes', 'Muted', 'Unmute', p] as const)] : [];
   return (
     <Screen>
       <T kind="h1">{`@${ctx.me.handle}`}</T>
@@ -195,9 +230,21 @@ export function You({ ctx }: { ctx: Ctx }) {
           <View key={p.id} style={[st.row, { borderTopWidth: StyleSheet.hairlineWidth, borderColor: t.line, paddingTop: 10 }]}>
             <View style={{ flex: 1 }}><T>{`@${p.handle}`}</T><T kind="small" muted>{p.seesMe && p.iSee ? 'You see each other' : p.seesMe ? 'Sees your cards' : 'Shares with you'}</T></View>
             <Btn small quiet label="Remove" a11y={`Remove ${p.handle}`} onPress={() => void ctx.run(async () => { await api('DELETE', `/v1/circle/${p.id}`); await reload(); })} />
+            <Btn small quiet label="Report" a11y={`Report ${p.handle}`} onPress={() => setReporting({ kind: 'USER', id: p.id, what: `@${p.handle}` })} />
+            <Btn small quiet label="Block" a11y={`Block ${p.handle}`} onPress={() => void ctx.run(async () => { await blockOrMute('blocks', p.id); await reload(); toast(`Blocked @${p.handle}.`); })} />
           </View>
         ))}
       </Panel>
+      {lists.length > 0 && <Panel>
+        <T kind="h2">Blocked and muted</T>
+        {lists.map(([path, state, verb, p]) => (
+          <View key={`${path}${p.id}`} style={[st.row, { borderTopWidth: StyleSheet.hairlineWidth, borderColor: t.line, paddingTop: 10 }]}>
+            <View style={{ flex: 1 }}><T>{`@${p.handle}`}</T><T kind="small" muted>{state}</T></View>
+            <Btn small quiet label={verb} a11y={`${verb} ${p.handle}`} onPress={() => void ctx.run(async () => { await api('DELETE', `/v1/${path}/${p.id}`); await reload(); })} />
+          </View>
+        ))}
+      </Panel>}
+      <ReportSheet target={reporting} ctx={ctx} onClose={() => setReporting(null)} />
       <Panel style={{ gap: 0 }}>
         <T kind="h2" style={{ marginBottom: 8 }}>Privacy choices</T>
         {PURPOSES.map(([k, l, d]) => <Toggle key={k} testID={`sw-${k}`} label={l} text={d} value={ctx.me.privacy[k]} disabled={k === 'partner' && ctx.me.gpc} onChange={(v) => void ctx.run(() => ctx.setPrivacy({ [k]: v }))} />)}
@@ -224,6 +271,8 @@ const st = StyleSheet.create({
   three: { flexDirection: 'row', gap: 8 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' },
   choice: { flex: 1, minHeight: 48, borderRadius: 14, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
+  reason: { minHeight: 48, borderRadius: 14, borderWidth: 1.5, paddingHorizontal: 14, justifyContent: 'center' },
+  linkBtn: { minHeight: 44, minWidth: 44, justifyContent: 'center', alignSelf: 'flex-start' },
   bubble: { borderRadius: 16, borderTopLeftRadius: 4, paddingHorizontal: 13, paddingVertical: 9, alignSelf: 'flex-start', overflow: 'hidden' },
   collide: { borderRadius: 22, minHeight: 330, backgroundColor: '#14171c', overflow: 'hidden', justifyContent: 'space-between' },
   cMeta: { color: '#fff', fontSize: 13, fontWeight: '600', padding: 20 },

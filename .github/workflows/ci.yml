@@ -9,7 +9,7 @@ env:
 jobs:
   check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with: { persist-credentials: false }
@@ -20,13 +20,22 @@ jobs:
           sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
           sudo apt-get install -y --no-install-recommends postgresql-17
       - run: npm ci --ignore-scripts
-      - run: npm run check
+      - name: Typecheck (API, web, extension, mobile)
+        run: npm run typecheck
+      - name: Lint (API, web, extension)
+        run: npm run lint
+      - name: Lint (mobile)
+        run: npm run -w @echo/mobile lint
+      - name: Unit, database and API tests (Postgres 17)
+        run: npm run test
+      - name: Mobile unit, component and production-bundle tests
+        run: npm run -w @echo/mobile test
       - run: npm run build
       - run: npm audit --audit-level=high
       - run: npm sbom --sbom-format cyclonedx > /dev/null
   slow:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:

@@ -219,3 +219,19 @@ test('screenshots', async ({ browser, browserName }) => {
   await p.getByRole('link', { name: 'You' }).click(); await expect(p.locator('#sw-taste')).toBeVisible(); await p.screenshot({ path: 'test-results/shots/you.png' });
   const q = await dev(browser, {}, null); await q.page.screenshot({ path: 'test-results/shots/consent.png' });
 });
+
+test('report and block from the web feed', async ({ browser }) => {
+  const a = await dev(browser), b = await dev(browser);
+  await obsess(a.page); await call(a.page, 'POST', '/v1/circle', { handle: b.handle }); await call(b.page, 'POST', '/v1/circle', { handle: a.handle });
+  await a.page.locator('#b-post').click(); await a.page.locator('#publish').click();
+  const p = b.page; await p.getByRole('link', { name: 'Friends' }).click();
+  await p.getByRole('button', { name: `Report ${a.handle}'s card` }).click();
+  await p.getByLabel('Harassment or bullying').check(); await p.locator('#send-report').click();
+  await expect(p.getByText('Thanks. Our team will review it.')).toBeVisible();
+  await p.getByRole('button', { name: `Block ${a.handle}` }).click();
+  await expect(p.getByText(`Blocked @${a.handle}`, { exact: false })).toBeVisible();
+  await p.getByRole('link', { name: 'You' }).click();
+  await expect(p.getByRole('button', { name: `Unblock ${a.handle}` })).toBeVisible();
+  await axe(p, 'you with blocked');
+  await clean(p);
+});

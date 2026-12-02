@@ -127,12 +127,12 @@ test('drag to delete, undo, then delete for good', async ({ browser }) => {
 test('log blocks bank pages, Ghost Mode stops saving, privacy switches work', async ({ browser }) => {
   const p = await open(browser), h = await signUp(p);
   await p.getByTestId('n-log').click();
-  await p.getByLabel('Link').fill('https://open.spotify.com/track/e1?si=x'); await p.getByLabel('Title').fill('Espresso'); await p.getByTestId('save').click();
-  await expect(p.getByText('Saved to your log')).toBeVisible(); await expect(p.getByText('Espresso')).toBeVisible();
-  await p.getByLabel('Link').fill('https://mybank.com/a'); await p.getByLabel('Title').fill('Statement'); await p.getByTestId('save').click();
+  await p.getByLabel('Link or shared text').fill('Espresso by Sabrina Carpenter https://open.spotify.com/track/e1?si=x'); await p.getByTestId('save').click();
+  await expect(p.getByText('Saved to your log')).toBeVisible(); await expect(p.getByText('Espresso by Sabrina Carpenter')).toBeVisible();
+  await p.getByLabel('Link or shared text').fill('https://mybank.com/a'); await p.getByLabel('Title (if it is not in the text)').fill('Statement'); await p.getByTestId('save').click();
   await expect(p.getByText('Blocked: this looks like a banking or payment page. Nothing was stored.')).toBeVisible();
   await p.getByTestId('ghost').click(); await expect(p.getByTestId('ghost')).toHaveText('Ghost on');
-  await p.getByLabel('Link').fill('https://youtu.be/abcdef1'); await p.getByLabel('Title').fill('V'); await p.getByTestId('save').click();
+  await p.getByLabel('Link or shared text').fill('https://youtu.be/abcdef1'); await p.getByLabel('Title (if it is not in the text)').fill('V'); await p.getByTestId('save').click();
   await expect(p.getByText('Ghost Mode is on, so nothing was saved.')).toBeVisible();
   await p.getByTestId('n-you').click();
   await p.getByRole('switch', { name: 'Personalized ads' }).click();
@@ -161,4 +161,26 @@ test('dark mode and small screens are readable', async ({ browser }) => {
   }
   await p.screenshot({ path: 'test-results/mobile/you-dark.png' });
   await p.getByTestId('n-tonight').click(); await p.screenshot({ path: 'test-results/mobile/tonight-dark.png' });
+});
+
+test('report, mute and block from the feed', async ({ browser }) => {
+  const a = await open(browser), b = await open(browser);
+  const ha = await signUp(a), hb = await signUp(b);
+  await obsess(a); await call(a, 'POST', '/v1/circle', { handle: hb }); await call(b, 'POST', '/v1/circle', { handle: ha });
+  await a.getByTestId('b-post').click(); await a.getByTestId('publish').click();
+  await b.reload(); await b.getByTestId('n-friends').click();
+  await b.getByRole('button', { name: `Report ${ha}'s card` }).click();
+  await expect(b.getByTestId('send-report')).toBeDisabled();
+  await b.getByRole('radio', { name: 'Spam' }).click(); await b.getByTestId('send-report').click();
+  await expect(b.getByText('Thanks. Our team will review it.')).toBeVisible();
+  expect((await owner.query('SELECT reason FROM app.reports r JOIN app.users u ON u.user_id = r.reporter_id WHERE u.handle=$1', [hb])).rows).toEqual([{ reason: 'SPAM' }]);
+  await b.getByRole('button', { name: `Mute ${ha}` }).click();
+  await expect(b.getByText('No cards in the last 3 days.', { exact: false })).toBeVisible();
+  await b.getByTestId('n-you').click();
+  await expect(b.getByText('Muted', { exact: true })).toBeVisible();
+  await axe(b, 'you with lists');
+  await b.getByRole('button', { name: `Block ${ha}` }).click();
+  await expect(b.getByText('Blocked', { exact: true })).toBeVisible();
+  expect(await call(a, 'POST', '/v1/circle', { handle: hb })).toBe(404);
+  await clean(a); await clean(b);
 });

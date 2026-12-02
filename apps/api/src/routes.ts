@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type pg from 'pg';
 import { evaluateBehavioralAnomaly } from '../../../packages/shared/src/math/anomalyCusumEwma.ts';
+import { EVENT_TYPES, REPORT_KINDS, REPORT_REASONS, type FeedResponse, type Message, type Person, type SafetyLists } from '../../../packages/shared/src/contracts/api.ts';
 import { buildStackedFeed, type FriendCard } from '../../../packages/shared/src/math/collisionStacker.ts';
 import { localHour } from '../../../packages/shared/src/privacy/circadianZone.ts';
 import { cleanText, guardCapture, isSecretText, isSpecialCategory } from '../../../packages/shared/src/privacy/sensitiveCategoryGuard.ts';
@@ -10,7 +11,7 @@ import { asUser } from './rlsContext.ts';
 const idParam = { type: 'object', required: ['id'], properties: { id: { type: 'integer', minimum: 1, maximum: 9007199254740991 } } } as const;
 const int = (maximum: number) => ({ type: 'integer', minimum: 0, maximum });
 const UUID = '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$';
-const TYPES = ['IMPRESSION', 'DWELL', 'SCROLL', 'SEARCH', 'TAP', 'REPLAY', 'PAUSE', 'SAVE', 'SHARE', 'HIDE', 'MUTE', 'PROFILE_VISIT', 'SESSION_START', 'SESSION_END', 'CAPTURE', 'DRAFT_OPEN', 'DRAFT_DELETE', 'PUBLISH'];
+const TYPES = EVENT_TYPES;
 interface Ev { event_id: string; type: string; surface: string; occurred_at: string; entity_id?: number; card_id?: number; dwell_ms?: number; scroll_pct?: number; query?: string }
 const self = async (c: pg.PoolClient) => (await c.query('SELECT * FROM app.users')).rows[0];
 export const isGpc = (r: FastifyRequest): boolean => r.headers['sec-gpc'] === '1';
@@ -113,15 +114,16 @@ export function coreRoutes(app: FastifyInstance, { pool, now = () => new Date(),
     return { cardId: Number(r.rows[0].id) };
   }));
   app.get('/v1/feed', async (req) => run(req, async (c, uid) => {
-    const r = await c.query(`SELECT p.*, p.publish_day::text AS day, e.domain FROM app.published_cards p JOIN app.cultural_entities e USING (entity_id) WHERE p.created_at > now() - interval '72 hours'`);
+    const r = await c.query(`SELECT p.*, p.publish_day::text AS day, e.domain FROM app.published_cards p JOIN app.cultural_entities e USING (entity_id) WHERE p.created_at > now() - interval '72 hours'
+      AND NOT EXISTS (SELECT 1 FROM app.mutes m WHERE m.muter_id = app.uid() AND m.muted_id = p.user_id)`);
     const names = new Map<number, string>((await c.query('SELECT * FROM app.people()')).rows.map((x) => [Number(x.user_id), x.handle as string]));
     const cards = new Map(r.rows.map((x) => [Number(x.card_id), x]));
     const input: FriendCard[] = r.rows.map((x) => ({ cardId: Number(x.card_id), userId: Number(x.user_id), entityId: Number(x.entity_id), localDay: x.day, anomalyScore: x.anomaly_score, createdAtMs: x.created_at.getTime() }));
     const at = input.reduce((m, x) => Math.max(m, x.createdAtMs), Date.now());
     return { items: buildStackedFeed(input, at).map((i) => ({ kind: i.kind, entityId: i.entityId, cards: i.cardIds.map((k) => {
       const x = cards.get(k)!, u = Number(x.user_id);
-      return { cardId: k, who: u === uid ? 'You' : (names.get(u) ?? 'Friend'), mine: u === uid, title: x.title, domain: x.domain, take: x.take, theme: x.theme, proof: x.proof, explanation: x.explanation };
-    }) })) };
+      return { cardId: k, userId: u, who: u === uid ? 'You' : (names.get(u) ?? 'Friend'), mine: u === uid, title: x.title, domain: x.domain, take: x.take, theme: x.theme, proof: x.proof, explanation: x.explanation };
+    }) })) } satisfies FeedResponse;
   }));
   app.delete<{ Params: { id: number } }>('/v1/cards/:id', { schema: { params: idParam } }, async (req) => run(req, async (c) => {
     if (!(await c.query('DELETE FROM app.published_cards WHERE card_id=$1', [req.params.id])).rowCount) throw new HttpError(404, 'NOT_FOUND');
@@ -129,8 +131,9 @@ export function coreRoutes(app: FastifyInstance, { pool, now = () => new Date(),
   }));
   app.get<{ Params: { id: number } }>('/v1/threads/:id', { schema: { params: idParam } }, async (req) => run(req, async (c, uid) => {
     const names = new Map<number, string>((await c.query('SELECT * FROM app.people()')).rows.map((x) => [Number(x.user_id), x.handle as string]));
-    const r = await c.query('SELECT * FROM (SELECT * FROM app.thread_messages WHERE entity_id=$1 ORDER BY message_id DESC LIMIT 100) m ORDER BY message_id', [req.params.id]);
-    return { messages: r.rows.map((x) => ({ id: Number(x.message_id), who: Number(x.user_id) === uid ? 'You' : (names.get(Number(x.user_id)) ?? 'Friend'), body: x.body })) };
+    const r = await c.query(`SELECT * FROM (SELECT * FROM app.thread_messages t WHERE entity_id=$1
+      AND NOT EXISTS (SELECT 1 FROM app.mutes m WHERE m.muter_id = app.uid() AND m.muted_id = t.user_id) ORDER BY message_id DESC LIMIT 100) m ORDER BY message_id`, [req.params.id]);
+    return { messages: r.rows.map((x): Message => ({ id: Number(x.message_id), userId: Number(x.user_id), who: Number(x.user_id) === uid ? 'You' : (names.get(Number(x.user_id)) ?? 'Friend'), body: x.body })) };
   }));
   app.post<{ Params: { id: number }; Body: { body: string } }>('/v1/threads/:id', { schema: { params: idParam, body: body(['body'], { body: { type: 'string', minLength: 1, maxLength: 300 } }) } }, async (req) => run(req, async (c, uid) => {
     const text = cleanText(req.body.body);
@@ -139,7 +142,28 @@ export function coreRoutes(app: FastifyInstance, { pool, now = () => new Date(),
     return { ok: true };
   }));
 
-  app.get('/v1/circle', async (req) => run(req, async (c) => ({ people: (await c.query('SELECT user_id::int AS id, handle, sees_me AS "seesMe", i_see AS "iSee" FROM app.people() ORDER BY handle')).rows })));
+  app.get('/v1/circle', async (req) => run(req, async (c) => ({ people: (await c.query('SELECT user_id::int AS id, handle, sees_me AS "seesMe", i_see AS "iSee" FROM app.people() ORDER BY handle')).rows as Person[] })));
+  app.get('/v1/safety', async (req) => run(req, async (c) => {
+    const rows = (await c.query('SELECT * FROM app.safety_lists()')).rows;
+    const pick = (k: string) => rows.filter((x) => x.kind === k).map((x) => ({ id: Number(x.user_id), handle: x.handle as string }));
+    return { blocked: pick('BLOCKED'), muted: pick('MUTED') } satisfies SafetyLists;
+  }));
+  for (const [path, fn] of [['blocks', 'block_user'], ['mutes', 'mute_user']] as const) {
+    app.post<{ Body: { userId: number } }>(`/v1/${path}`, { schema: { body: body(['userId'], { userId: idParam.properties.id }) } }, async (req) => run(req, async (c) => {
+      await c.query(`SELECT app.${fn}($1)`, [req.body.userId]);
+      return { ok: true };
+    }));
+    app.delete<{ Params: { id: number } }>(`/v1/${path}/:id`, { schema: { params: idParam } }, async (req) => run(req, async (c) => {
+      await c.query(path === 'blocks' ? 'DELETE FROM app.blocks WHERE blocked_id=$1' : 'DELETE FROM app.mutes WHERE muted_id=$1', [req.params.id]);
+      return { ok: true };
+    }));
+  }
+  app.post<{ Body: { kind: string; id: number; reason: string; note?: string } }>('/v1/reports', {
+    schema: { body: body(['kind', 'id', 'reason'], { kind: { enum: REPORT_KINDS }, id: idParam.properties.id, reason: { enum: REPORT_REASONS }, note: { type: 'string', maxLength: 500 } }) },
+  }, async (req) => run(req, async (c) => {
+    await c.query('SELECT app.report($1,$2,$3,$4)', [req.body.kind, req.body.id, req.body.reason, cleanText(req.body.note ?? '')]);
+    return { ok: true };
+  }));
   app.post<{ Body: { handle: string } }>('/v1/circle', { schema: { body: body(['handle'], { handle: { type: 'string', pattern: '^[a-z0-9_]{3,20}$' } }) } }, async (req) => run(req, async (c) => {
     await c.query('SELECT app.add_to_circle($1)', [req.body.handle]);
     return { ok: true };

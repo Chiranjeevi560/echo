@@ -1,3 +1,4 @@
+import { errorText, type TrackEvent } from '@echo/shared/contracts';
 import Constants from 'expo-constants';
 import * as Crypto from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
@@ -36,25 +37,12 @@ export async function api<T>(method: string, path: string, body?: unknown, heade
   if (!r.ok) throw new ApiError(r.status, j.error ?? 'INTERNAL', j.reason);
   return j as T;
 }
-const TEXT: Record<string, string> = {
-  OFFLINE: 'Cannot reach Echo. Check your connection and that the server is running.', SIGN_IN: 'Your session ended. Sign in again.', SLOW_DOWN: 'Too many tries. Wait a minute, then try again.',
-  HANDLE_TAKEN: 'That handle is taken. Pick another.', CONFLICT: 'You already posted a card today.', OPENS_AT_9PM: 'Drafts open at 9 PM.', GHOST_MODE: 'Ghost Mode is on, so nothing was saved.',
-  CONSENT_NEEDED: 'Turn on Personalization in You to save things.', SENSITIVE_CONSENT_NEEDED: 'This looks sensitive. Turn on Sensitive items in You to save it.',
-  NO_SUCH_PERSON: 'No one has that handle.', CIRCLE_FULL: 'Your circle is full at 25 people.', DRAFT_NOT_FOUND: 'That draft is gone.', FORBIDDEN: 'You cannot do that.',
-  STEP_UP: 'For your safety, sign out and back in, then try again.', BAD_REQUEST: 'Check what you entered and try again.',
-};
-const BLOCKED: Record<string, string> = { FINANCE: 'a banking or payment page', MEDICAL_RECORD: 'a medical record', CREDENTIAL: 'a password, code or card number', PRIVATE_HOST: 'a private address' };
-export function explain(e: unknown): string {
-  if (!(e instanceof ApiError)) return 'Something went wrong. Try again.';
-  if (e.message === 'BLOCKED') { const b = BLOCKED[e.reason ?? '']; return b ? `Blocked: this looks like ${b}. Nothing was stored.` : 'Enter a full https link and a title.'; }
-  return TEXT[e.message] ?? 'Something went wrong. Try again.';
-}
+export const explain = (e: unknown): string => (e instanceof ApiError ? errorText(e.message, e.reason) : 'Something went wrong. Try again.');
 
 /* Telemetry. Nothing is queued until Personalization is on, and Ghost Mode stops it. */
-export interface Ev { type: string; surface: string; entity_id?: number; card_id?: number; dwell_ms?: number; scroll_pct?: number; query?: string }
 let on = false, queue: object[] = [], device: string | null = null;
 export function setTelemetry(enabled: boolean): void { if (!enabled) queue = []; on = enabled; }
-export function track(e: Ev): void {
+export function track(e: TrackEvent): void {
   if (!on) return;
   queue.push({ ...e, event_id: Crypto.randomUUID(), occurred_at: new Date().toISOString() });
   if (queue.length >= 25) void flush();

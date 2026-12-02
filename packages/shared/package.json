@@ -1,1 +1,10 @@
-{ "name": "@echo/shared", "version": "0.0.0", "private": true, "type": "module" }
+{
+  "name": "@echo/shared",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./contracts": "./src/contracts/api.ts",
+    "./tokens": "./src/design/tokens.ts"
+  }
+}

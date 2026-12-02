@@ -168,3 +168,41 @@ haptics and native gesture recognizer are untested. Expo Go must support SDK 58.
 
 **Open:** passkeys, share sheet and the 9 PM notification need a development build (EAS) and a real domain.
 Store publishing needs Apple and Google accounts.
+
+### 9. Phone app round 2: shared contracts, safety controls, locked development sign-in
+
+**Asked:** keep `apps/web` separate; share contracts; full Wave 1 screens on the phone including Block and
+Report; development-only sign-in that can never reach production, proven by a test; mobile lint and tests in CI;
+the exact two commands to open Echo on a phone. Also attached the 100-layer blueprint, saved as
+`docs/ECHO_MASTER_BLUEPRINT.txt`.
+
+**Done:**
+
+- `packages/shared`: API contract (types, event types, report reasons, consent wording, error text) and OKLCH
+  color tokens with a converter. The web app, phone app and API now import them.
+- Block, Mute and Report: migration 0004, API routes, and controls in both the phone and web apps.
+- Development sign-in: server rule in `apps/api/src/devAuth.ts`; on the phone it is a separate file loaded only
+  in development builds.
+- Capture handler `apps/mobile/src/capture.ts`, used by the paste screen and ready for the native share extension.
+- Haptics per the blueprint: a tick at the swipe decision line, a warning on discard and Ghost Mode, success on post.
+- Mobile lint (TypeScript and React Hooks rules) and Jest tests; CI runs them as separate named steps.
+- `npm run dev:phone` and `npm run phone` start everything for Expo Go.
+- ADR 0004.
+
+**Checked:** 138 backend tests; 19 mobile tests including a production-bundle check (absent in production, present
+in development); 20 browser flows (13 web, 7 phone). Deliberate breakages: 81 of 86 on the first run, then 86 of 86.
+The five gaps: two pointed at an add-to-circle function that migration 0004 replaced (so breaking it did nothing),
+one was stale after a rewrite, and two were real test gaps (reporting your own card; a report surviving the
+reporter deleting their account).
+
+**Problems found and fixed:**
+
+- The React Hooks lint rules found that every toast reloaded the screen and re-fetched the account. Fixed.
+- Two more: consent choices stored where changes did not redraw, and the clock read during rendering.
+- `eslint-config-expo` crashes on ESLint 10; replaced with the repo's own rules plus React Hooks rules.
+- My button-size test had a fallback that meant it could never fail. Fixed, and seen to fail on a 40-point button.
+- **My mistake:** to undo a deliberate breakage I ran `git checkout` on a file, which wiped this round's
+  uncommitted toast fix. I had a copy from just before and restored it, then confirmed the fix was back.
+  From now on, deliberate breakages are restored from a saved copy, never from git.
+
+**Not verified:** still nothing on a real phone, simulator or emulator. CI has not run this round (not pushed).

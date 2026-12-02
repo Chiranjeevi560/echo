@@ -1,0 +1,1095 @@
+ECHO — THE COMPLETE 100-LAYER APPLE / GOOGLE / META MASTER BLUEPRINT
+
+From First Line of Code to Global App Store, Play Store & Web Production
+
+Purpose of This Document: This is the complete, end-to-end engineering, design, security, legal, SEO, GEO, ASO, monetization, and shipping specification for Echo—the world's first Draft-First Anomaly Social Network & Verified Taste Graph. It covers all 100 production layers required to build and ship a $100B-capacity consumer platform to the exact internal standards of Apple, Google, Meta, Stripe, and Cloudflare, starting at $0.00/month on free-tier infrastructure and scaling cleanly to 10M+ DAU with zero application rewrites.
+
+PILLAR 1 (LAYERS 1–10): PRODUCT VISION, CORE LOOP & BEHAVIORAL ARCHITECTURE
+
+Layer 1: The Category-Defining Thesis
+
+Every legacy social network (Instagram, TikTok, X, Snapchat) belongs to the Active Performance category—requiring users to stop living, pose, film, edit, and compete against AI-generated perfection. Echo creates a new category: Draft-First Verified Taste Social. It turns what you actually listen to, watch, read, play, and experience into sleek daily highlight cards—with zero cameras, zero editing, zero AI slop, and zero awkward auto-posting.
+
+Layer 2: The Two-Layer Visibility Model (Clean Public Feed, Full Internal Intelligence)
+
+Public Social Layer (What Friends See): Strictly Draft-First. Nothing auto-publishes. Users approve at most 1 verified card per day from their private 9 PM Draft Inbox. Friends only ever see intentional, high-signal highlights and shared collisions.
+
+Internal Telemetry & Intelligence Layer (What Echo's Engine Sees): Full Meta/Instagram-grade first-party behavioral telemetry (backed by standard upfront statutory consent), capturing routine + anomaly signals, dwell time, scroll depth, replays, searches, taps, shares, hides, and session sequences to power world-class ranking, Taste Twin matching, and commercial monetization.
+
+Layer 3: Solving Boredom — The Anomaly-First Filter
+
+Raw chronological activity logs ("John played Song X" four times) die in two weeks. Echo absorbs routine behavior silently into each user's baseline and only surfaces statistically significant anomalies:
+
+Obsession Streaks: Sudden burst repetition above rolling baseline ($z \ge 2.5$).
+
+Habit Breaks: Two-sided CUSUM shift in genre, medium, or time-of-day behavior.
+
+Cross-Friend Collisions: Two or more Inner Circle friends converging on the same canonical cultural entity within a rolling 72-hour window.
+
+Layer 4: Solving Privacy & Social Embarrassment — The 9 PM Private Draft Inbox
+
+Every night at ~9:00 PM local time (inferred from country_iso without interrogating the user for timezone or city), Echo presents up to 3 private candidate cards visible only to the user.
+
+Swipe Right: Publish (max 1 card/day, enforced by a PostgreSQL UNIQUE (user_id, publish_day) constraint).
+
+Swipe Left: Discard permanently (with a 5-second Undo bar).
+
+Instant Ghost Mode: A 1-tap global pause switch that halts draft generation and public presence immediately.
+
+Layer 5: Solving Signal Overload — Hard Caps & Auto-Stacked Collisions
+
+1-Card/Friend/Day Ceiling: Prevents noisy friends from flooding the feed.
+
+Auto-Stacked Collision Cards: If 12 friends watch the same film or replay the same track within 72 hours, Echo merges them into 1 single Stacked Collision Card displaying all 12 avatars and a shared group thread.
+
+Two-Layer Social Graph: Home feed shows Inner Circle (top 15–25 close friends); broader followers/acquaintances collapse into an aggregated Network Radar.
+
+Layer 6: Solving Self-Expression — 5-Second Verified Taste Curation
+
+Users choose which verified highlight to drop, style the card with Apple-grade OKLCH themes, and attach an optional 1-line take or roast (max 180 chars). Status signaling shifts from staged wealth/looks to unfakeable taste and timing.
+
+Layer 7: Solving Big-Tech API Fragility — Multi-Channel Ingestion
+
+Echo never depends on a single restricted third-party OAuth API (such as Spotify's dev-mode caps):
+
+Native OS Share Sheet (Primary): iOS Swift ShareViewController & Android Kotlin ACTION_SEND Intent (1 tap from YouTube, Spotify, Netflix, Apple Music, Letterboxd, Safari).
+
+Client-Side Browser Extension: Manifest V3 extension extracting playback metadata locally on desktop.
+
+PWA Web Share Target: Instant mobile-web fallback.
+
+Echo Presence SDK: Open voluntary integration protocol (the Discord Rich Presence model).
+
+Layer 8: Provenance Labeling (Verified vs. Logged)
+
+A single share-sheet tap cannot cryptographically prove "7 replays." Echo maintains radical trust by labeling cards transparently: Verified (captured via continuous client/extension/SDK session telemetry) vs. Logged (manually shared via OS Share Sheet).
+
+Layer 9: Daily Opt-In Taste Twin Discovery
+
+Opt-in users receive 1 daily Taste Twin—a real person whose unscripted cultural habits strongly matched theirs, filtered by Log-Q popularity debiasing (so mainstream hits do not match everyone), mutual-reveal gating, block-list exclusion, and a 30-day anti-stalking cooldown.
+
+Layer 10: The $0 / ₹0 Forever Consumer Guarantee
+
+Consumers never pay a rupee or dollar to use Echo. Zero paywalls, zero subscriptions required for core social features. All revenue flows from businesses competing for verified cultural moments and intelligence.
+
+PILLAR 2 (LAYERS 11–20): APPLE-CALIBER UI, UX, DESIGN SYSTEM & MOTION ENGINEERING
+
+Layer 11: Apple Human Interface Guidelines (HIG) & Material 3 Native Fidelity
+
+iOS: Native navigation stacks, translucent vibrancy materials, edge-swipe back gestures, Dynamic Island / Safe Area inset respect, and native sheet presentations.
+
+Android: Edge-to-edge system bar drawing, predictive back gesture support, and Material 3 elevation/ripple discipline.
+
+Layer 12: Perceptual OKLCH Design Token System
+
+Zero raw hex codes in components. All surfaces, typography, accents, and card themes are defined as OKLCH perceptual tokens ensuring uniform lightness and contrast across Light Mode, Dark Mode, and Pure-Black OLED Mode.
+
+Layer 13: Typography & Dynamic Type Scaling
+
+System-native font stacks (SF Pro on iOS/macOS, Roboto on Android, Inter/system-ui on Web) for zero font-download layout shift (CLS < 0.05).
+
+Full support for iOS Dynamic Type and Android font-scaling up to 200% without clipping or overlapping controls.
+
+Layer 14: 120Hz ProMotion Physics & Gesture Choreography
+
+All card swipes (9 PM Draft Inbox), spring snaps, and shared-element transitions execute strictly on the native UI thread via Reanimated worklets + native gesture handlers.
+
+Spring physics tuned to Apple's critically damped curves (stiffness, damping, mass) with zero JS-thread frame drops.
+
+Layer 15: Tactile Haptic Choreography
+
+Subtle, intentional hardware haptics (expo-haptics / UIImpactFeedbackGenerator):
+
+Light tick when crossing the swipe-publish threshold.
+
+Soft success notification pulse on 1-tap publish or Collision Stack join.
+
+Gentle warning tap on discard or Ghost Mode toggle.
+
+Layer 16: Optimistic < 16ms Local-First Interactions
+
+Every tap (publish, discard, react, reply, mute, Ghost Mode) updates the local UI and encrypted SQLite database immediately (< 16ms) and syncs asynchronously via a durable background outbox with idempotency keys. Users never stare at loading spinners.
+
+Layer 17: WCAG 2.2 AA Accessibility & Assistive Tech
+
+Minimum 44x44pt (iOS) / 48x48dp (Android) hit targets on all interactive controls.
+
+Full VoiceOver (iOS), TalkBack (Android), and keyboard/screen-reader (Web) semantic labels, focus order, and prefers-reduced-motion fallbacks.
+
+Automated axe-core zero-violation gate in CI across Light and Dark modes.
+
+Layer 18: Viral Share-Card Renderer (WhatsApp / Instagram Stories / iMessage)
+
+One tap renders a crisp, high-DPI, aspect-ratio-perfect visual card (9:16 Stories & 1:1 Square) with Echo's signature minimalist aesthetic, verified badge, and deep link—turning every user's daily highlight into free organic distribution.
+
+Layer 19: Zero-Dark-Pattern Consent & Trust UX
+
+The initial Symmetry Welcome Consent screen presents Essential Only, Choose Categories, and Accept All at identical >= 44px height, identical contrast (>= 4.5:1), and 1-click depth—verified automatically by Playwright DOM geometry assertions.
+
+Layer 20: Skeleton States, Offline Banners & Graceful Degradation
+
+Every screen has deterministic, zero-layout-shift skeleton placeholders, clear offline-queue indicators, and instant retry recovery when mobile networks drop.
+
+PILLAR 3 (LAYERS 21–30): NATIVE MOBILE ENGINEERING & DUAL-CLIENT ARCHITECTURE
+
+Layer 21: Bridgeless React Native New Architecture (Expo CNG)
+
+apps/mobile runs on React Native Bridgeless New Architecture (JSI, Fabric renderer, TurboModules, Hermes bytecode engine) using Expo Continuous Native Generation (CNG) and EAS Custom Development Builds—compiling real Swift and Kotlin binaries with zero Expo Go runtime limitations.
+
+Layer 22: Dedicated Dual-Client Split (apps/mobile + Separate apps/web)
+
+apps/mobile: Full native iOS & Android app.
+
+apps/web: Separate, ultra-lightweight (< 10 KB core gzip) web client for instant shared-link previews in WhatsApp/Instagram, public SEO/GEO cultural hubs, PWA Share Target, and the /owner Executive Dashboard.
+
+Both share packages/shared TypeScript contracts and talk to the exact same Fastify API.
+
+Layer 23: Offline-First Encrypted Local Database (SQLite WAL + SQLCipher)
+
+All drafts, Inner Circle feed items, and pending mutations persist locally in an encrypted SQLite database running in Write-Ahead Logging (WAL) mode with synchronous KV lookups for instant cold starts.
+
+Layer 24: Native iOS Share Extension (Swift NSExtension)
+
+An Expo Config Plugin generates a native Swift ShareViewController (NSExtension) linked to a shared App Group container (group.com.echo.shared). Tapping Share in YouTube, Spotify, Netflix, or Safari writes the URL + metadata directly into the shared container in < 50ms without opening the full app.
+
+Layer 25: Native Android Share Receiver (Kotlin ACTION_SEND)
+
+An Expo Config Plugin registers a lightweight Kotlin ACTION_SEND transparent intent activity that ingests shared links/text in the background and hands off cleanly to the local encrypted outbox.
+
+Layer 26: Virtualized 120fps Feed Rendering (FlashList)
+
+Feeds and collision threads use recycled cell virtualization (@shopify/flash-list) with estimated item sizes, stable keys, and memoized pure sub-components to hold 120fps even on budget Android devices.
+
+Layer 27: Hardware-Backed Credential Storage & Biometric Step-Up
+
+Access/refresh tokens live strictly in iOS Keychain (Secure Enclave) and Android Keystore. High-risk actions (account deletion, full data export, privacy changes) require hardware FaceID / TouchID / Biometric step-up or <= 300s auth freshness.
+
+Layer 28: Push Notifications (APNs & FCM) with Silent Batching
+
+Native APNs (iOS) and FCM (Android) delivery for the 9 PM Draft Ready ritual and Friend Collision alerts.
+
+Throttled by the Causal Uplift engine so users never suffer notification fatigue.
+
+Layer 29: Deep Linking (Apple Universal Links & Android App Links)
+
+Every shared Echo card URL (https://echo.app/c/{card_id} or /trend/{slug}) opens directly into the native app via /.well-known/apple-app-site-association and /.well-known/assetlinks.json, falling back seamlessly to the < 10 KB web preview if the app is not installed.
+
+Layer 30: Client-Side Manifest V3 Browser Extension (apps/extension)
+
+A lightweight Chrome/Edge/Brave Manifest V3 extension that extracts active media playback titles locally on desktop, runs the on-device sensitive-category blocklist before transmission, and strictly isolates extension data from ad targeting to maintain 100% Chrome Web Store policy compliance.
+
+PILLAR 4 (LAYERS 31–40): BACKEND ARCHITECTURE, DDD & POSTGRESQL 17 INTERNALS
+
+Layer 31: Modular Monolith with Strict Clean/Hexagonal Dependency Law
+
+Enforced at build time via ESLint no-restricted-imports:
+
+[Presentation: HTTP / SSE / Webhooks]
+                 │
+                 ▼
+[Application: Use Cases & Ports] ◄── [Infrastructure: Postgres / Workers AI / OpenRTB]
+                 │                                       │
+                 ▼                                       ▼
+[Pure Domain & Math Kernel (Zero I/O, Zero Framework Imports, Typed Arrays)]
+
+
+Layer 32: Fastify HTTP/2 + Server-Sent Events (SSE)
+
+Stateless TypeScript API server built on Fastify with strict JSON Schema validation, typed error envelopes, correlation IDs on every request, and LISTEN/NOTIFY-backed SSE streams for live collision thread updates.
+
+Layer 33: PostgreSQL 17 FORCE ROW LEVEL SECURITY & NOBYPASSRLS Mitigation
+
+Because Supabase's default postgres role has rolbypassrls = true, every API request executes inside a transaction-scoped least-privilege context:
+SET LOCAL ROLE echo_authenticated; SET LOCAL app.current_user_id = $1;
+paired with ALTER TABLE ... ENABLE ROW LEVEL SECURITY and FORCE ROW LEVEL SECURITY—verified by automated negative cross-tenant isolation tests.
+
+Layer 34: PostgreSQL-Native Primitives (Replacing Paid Redis/Kafka at $0)
+
+Cache & Sliding-Window Rate Limits: PostgreSQL UNLOGGED tables (zero WAL overhead, sub-millisecond lookups).
+
+Durable Background Queues: Transactional FOR UPDATE SKIP LOCKED job tables (retention cleanup, OLAP rollups, offline entity resolution).
+
+Real-Time Pub/Sub: PostgreSQL LISTEN/NOTIFY.
+
+Documented scale trigger: swap to managed Redis/Kafka only when write QPS exceeds single-node PG thresholds.
+
+Layer 35: Hot-Table Storage Tuning (fillfactor = 80) & Indexing Strategy
+
+Hot update tables (user_anomaly_baselines, taste_bitemporal_edges, feature_store_online) use WITH (fillfactor = 80) to enable Heap-Only Tuple (HOT) updates and prevent index bloat.
+
+Composite B-tree indexes for point-in-time joins, GIN indexes for full-text/trigram search, and HNSW indexes (pgvector) for dense cosine ANN retrieval.
+
+Layer 36: Zero-Downtime Expand-and-Contract Migrations
+
+All schema changes are sequential, idempotent SQL migrations following expand-and-contract discipline (add nullable -> backfill -> enforce constraint -> drop legacy), validated automatically in CI against a fresh Postgres 17 instance.
+
+Layer 37: Connection Pooling & Timeout Budgets
+
+Transaction-mode connection pooling (Supavisor/PgBouncer compatible) with strict per-query statement_timeout, API bulkhead timeouts (e.g., 60ms hard cap on OpenRTB), and exponential backoff with jitter on transient failures.
+
+Layer 38: API Versioning, Contract Safety & Deprecation Headers
+
+All endpoints versioned under /api/v1/* with shared TypeScript contracts in packages/shared/src/contracts/, OpenAPI 3.1 schema validation, and RFC-compliant Deprecation and Sunset response headers.
+
+Layer 39: Transactional Retention & Data Lifecycle Worker
+
+A scheduled FOR UPDATE SKIP LOCKED worker automatically purges expired PENDING drafts (> 24h), raw telemetry beyond retention TTL, and withdrawn-consent artifacts without locking live user tables.
+
+Layer 40: Vendor Exit Strategy (Anti-Lock-In)
+
+Clean Port/Adapter interfaces wrap Supabase, Render, Cloudflare Workers AI, and external ad exchanges so any provider can be swapped to standard Docker/Postgres/S3/self-hosted models with zero domain-code rewrites.
+
+PILLAR 5 (LAYERS 41–50): CORE ALGORITHMS, TASTE GRAPH & ML RANKING CASCADE
+
+Layer 41: $O(1)$ Online Anomaly Engine (CUSUM + EWMA Z-Score)
+
+Tracks per-(user, domain) rolling EWMA mean $\mu_t$, variance $\sigma_t^2$, and two-sided CUSUM accumulators ($S_t^+, S_t^-$). Routine daily plays stay silent; only statistically verified obsession spikes ($z \ge 2.5$) or habit shifts ($S_t \ge h$) generate draft candidates.
+
+Layer 42: $O(N)$ Canonical Entity Collision Stacker
+
+Groups Inner Circle published cards by entity_id within a 72-hour rolling window before deduplicating, merging $m \ge 2$ friends into a single Stacked Collision Card with logarithmic convergence boost $(1 + \log_2 m) \cdot e^{-\Delta t / 24\text{h}}$.
+
+Layer 43: 4D Bi-Temporal Taste Graph
+
+Every edge in app.taste_bitemporal_edges carries four timestamps (valid_from, valid_to, tx_from, tx_to). Updates close tx_to = NOW() and append a new row—enabling exact historical time-travel queries:
+
+
+$$\mathcal{G}(t_{\text{valid}}, t_{\text{tx}}) = \{ e \in \mathcal{E} \mid t_v^+ \le t_{\text{valid}} < t_v^- \land t_{tx}^+ \le t_{\text{tx}} < t_{tx}^- \}$$
+
+Layer 44: Intra-Session Sequential Markov Graph
+
+Maintains a decaying 1st/2nd-order transition matrix $P(v_{t+1} \mid v_t, v_{t-1})$ over cultural entities within a single visit to predict the next most relevant collision or discovery tap.
+
+Layer 45: Inductive 2-Layer GraphSAGE in Pure Float32Array
+
+Computes 64-dimensional structural + semantic node embeddings over Users, Cultural Entities, and Topics using pure typed-array matrix operations (zero Python/GPU dependency at serving time), incorporating edge trust and exponential time decay.
+
+Layer 46: Advogato / Dinic Max-Flow Min-Cut Sybil-Resistant Trust
+
+Anchors trust on verified seed nodes with hop-decaying capacity $C(d) = C_0 \cdot b^{-d}$. Even if attackers spawn 10,000 bot accounts in a dense clique behind one compromised node $u$, total trust flowing across the cut edge is mathematically bounded by $C(d_u)$—preventing fake trend manipulation.
+
+Layer 47: Log-Q Debiased Daily Taste Twin Matcher
+
+Computes cosine similarity over L2-normalized user taste embeddings minus a global popularity penalty ($\langle \mathbf{u}, \mathbf{v} \rangle - \beta_{\text{pop}} \cdot \text{pop}(u, v)$), ensuring niche shared taste beats generic mainstream hits.
+
+Layer 48: Dual Feature Store with Strict Point-in-Time AS OF JOIN
+
+Online Store: UNLOGGED Postgres + in-memory LRU (< 5ms batch lookup).
+
+Offline Store: Append-only app.feature_store_history queried via fn_feature_as_of_join(valid_from <= label_observed_at)—mathematically eliminating future data leakage (verified by fast-check property tests).
+
+Layer 49: 4-Stage Stacked Feed Cascade & Contextual Bandits
+
+Stage 0 (Candidate Gen, < 15ms): Parallel union of Inner Circle, Stacked Collisions, and Network Radar.
+
+Stage 1 (Pre-Rank, < 8ms): Fast dot-product + freshness/blocklist filter.
+
+Stage 2 (Multi-Task Pareto LTR, < 20ms): Predicts $\hat{p}_{\text{react}}, \hat{p}_{\text{reply}}, \hat{p}_{\text{discover\_tap}}, -\hat{p}_{\text{mute}}$.
+
+Stage 3 (Diversity & Exploration, < 5ms): Submodular MMR/DPP diversity + 5-Way Firewall + Sherman-Morrison $O(d^2)$ LinUCB / Thompson Sampling cold-start exploration.
+
+Layer 50: Counterfactual Eval, Model Registry & Orthogonal Experimentation
+
+Off-Policy Eval: Position-Bias Examination Model + Clipped Doubly Robust (DR) IPS estimator.
+
+MLOps: Walk-forward ASHA/TPE AutoTuner + Immutable Model Lineage Registry (dataset SHA, git SHA, calibration curve, shadow/canary gates).
+
+Experimentation: Salted MurmurHash3 orthogonal layers + automated SRM $\chi^2$ halt ($p < 0.001$) + Welford CUPED variance reduction + Always-Valid mSPRT sequential testing ($\alpha \le 0.05$ under continuous peeking).
+
+PILLAR 6 (LAYERS 51–60): META-GRADE TELEMETRY, AD STACK & MONETIZATION
+
+Layer 51: Full First-Party Behavioral Telemetry Pipeline
+
+Append-only app.user_behavior_events capturing impressions, dwell_ms, scroll_depth, replays, pauses, searches, profile visits, taps, saves, shares, reactions, hides/mutes, active hours, device class, and coarse region—subject to upfront consent and legal-liability blocklist (blocking raw passwords, OTPs, payment cards, and clinical medical records).
+
+Layer 52: The 5-Way Social & Commercial Firewall (Compile-Time + Mutation Proven)
+
+Organic Inner Circle ranking, Anomaly Detection, Taste Twin matching, and Dinic Trust are 100% isolated from commercial bids and affiliate payouts. Perturbing ad bids across $[0, 10^6]$ must alter organic scores by exact 0.000000.
+
+Layer 53: Moment-Triggered Native Sponsored Cards & FTRL-Proximal CTR/CVR
+
+Brands sponsor matching cultural moments (e.g., running shoes on workout streaks, food delivery on late-night study stacks, film premieres on movie collisions). Ranked via VCG/GSP auction powered by FTRL-Proximal CTR/CVR predictors.
+
+Layer 54: PAVA Isotonic Calibration & Chapelle Delayed-Feedback CVR
+
+PAVA Calibration: Pool-Adjacent-Violators lookup in contiguous Float64Array ($O(\log B)$) correcting negative downsampling and guaranteeing Expected Calibration Error $\text{ECE} < 0.015$.
+
+Delayed Feedback Survival Weighting: Eliminates recency bias on high-consideration conversions without waiting 30 days for attribution closure.
+
+Layer 55: Primal-Dual Lagrangian PID Budget Pacing
+
+Updates dual variable $\lambda_c(t) \ge 0$ every 5 minutes against the diurnal traffic curve $\rho(t)$, scaling effective bid $\tilde{b}_c(t) = \frac{b_c}{1 + \lambda_c(t)}$ for smooth, optimal intraday spend without premature budget exhaustion.
+
+Layer 56: Audiences, Behavioral Retargeting & Look-Alike Expansion ($k \ge 100$)
+
+Frequency-capped retargeting (<= 3/day, <= 7/week) with instant purge on ad_subject_id rotation or consent revocation.
+
+Sub-linear Look-Alike Expansion: Spherical $K$-means ($K \le 8$) over seed converter embeddings + HNSW ANN search, enforcing a hard $k \ge 100$ minimum cohort floor.
+
+Layer 57: Ghost-Ad Holdout Incrementality (iROAS)
+
+Deterministically assigns 10% of eligible consented users to a Control Holdout Arm via MurmurHash3. When an auction would have won, Echo logs a Ghost Ad Impression without showing the ad—measuring true Incremental ROAS (iROAS) with 95% confidence intervals.
+
+Layer 58: Bidirectional Privacy-First Ad Exchange (Feature-Flagged)
+
+Gated behind FF_ADS_PARTNER_EXCHANGE = false (default off) + explicit user consent + Sec-GPC check:
+
+Outbound: IAB OpenRTB 2.6 + Seller-Defined Audiences (SDA) with /24 IPv4 / /48 IPv6 truncation, rotating eid_token, 60ms timeout bulkhead, and navigator.joinAdInterestGroup() / leaveAdInterestGroup().
+
+Inbound: < 5ms search referrer/utm_term session hydration, 1st-party signed Merchant Pixel & S2S CAPI (HMAC gclid + idempotent dedup), W3C document.browsingTopics(), and blinded HMAC clean-room matching ($k \ge 100$).
+
+Layer 59: 1-Tap Verified Affiliate Routing & Sponsored Culture Drops
+
+Every canonical cultural entity (song, movie, book, game, venue) resolves to 1-tap referral links with mandatory FTC/ASCI commercial disclosure (rel="sponsored noopener noreferrer").
+
+Entertainment studios and brands fund time-boxed Culture Drops unlocking free limited profile badges.
+
+Layer 60: Culture Radar B2B API, Differential Privacy & OLAP Lakehouse Sketches
+
+Versioned read-only Enterprise API exposing anonymized city/region cultural velocity, FP-Growth/PMI entity co-occurrence lifts, and 30/90-day Holt-Winters + Split Conformal Prediction (90% guaranteed intervals).
+
+Protected by hard $k \ge 25$ cohort floors, HMAC-SHA256-seeded deterministic Laplace noise (preventing Monte Carlo averaging attacks), daily Rényi privacy budget ledger, and incremental OLAP cubes embedding HyperLogLog++ (12 KB 14-bit register), Count-Min Sketch, and t-digest.
+
+PILLAR 7 (LAYERS 61–70): ZERO-TRUST SECURITY, CRYPTOGRAPHY & 10-PHASE AUDIT
+
+Layer 61: Cryptographic DNS Perimeter (infra/dns/echo.zone)
+
+DNSSEC (ECDSAP256SHA256, Algorithm 13) preventing DNS spoofing.
+
+CAA (RFC 8659) restricting TLS issuance strictly to Let's Encrypt & Google Trust Services, blocking wildcards (issuewild ";").
+
+SPF (v=spf1 -all) + DMARC (p=reject; sp=reject; adkim=s; aspf=s) eliminating domain email spoofing.
+
+HTTPS/SVCB (RFC 9460) advertising HTTP/3 (QUIC) on packet 1.
+
+Layer 62: Transport & Browser Isolation Headers
+
+Every response emits:
+
+Strict-Transport-Security: max-age=63072000; includeSubDomains; preload
+
+Cross-Origin-Opener-Policy: same-origin & Cross-Origin-Resource-Policy: same-origin
+
+Strict nonce-based Content-Security-Policy
+
+Referrer-Policy: strict-origin-when-cross-origin (no-referrer on outbound commercial links)
+
+Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
+
+Layer 63: The Mandatory /.well-known/ Ecosystem
+
+/.well-known/security.txt (RFC 9116)
+
+/.well-known/gpc.json (W3C Global Privacy Control)
+
+/.well-known/apple-app-site-association (Apple Universal Links + Passkeys)
+
+/.well-known/assetlinks.json (Android App Links + Passkeys)
+
+/manifest.webmanifest (PWA + Web Share Target)
+
+/llms.txt & /robots.txt
+
+Layer 64: OAuth 2.1 PKCE, WebAuthn Level 3 Passkeys & Recovery Codes
+
+Passwordless-first auth using OAuth 2.1 with PKCE (ASWebAuthenticationSession / Custom Tabs) and W3C WebAuthn Level 3 Passkeys, paired with hashed single-use recovery codes so losing a device never permanently locks out a user.
+
+Layer 65: Step-Up Re-Authentication (<= 300s Freshness)
+
+Sensitive mutations (DELETE /api/v1/users/me, GET /api/v1/privacy/export, Moderator Takedowns, /owner Executive actions) require fresh authentication within 300 seconds or hardware biometric challenge.
+
+Layer 66: Tamper-Evident SHA-256 Cryptographic Audit Hash Chain
+
+app.cryptographic_audit_chain chains every consent change, moderation action, privacy budget deduction, and legal hold via entry_hash = SHA256(prev_hash || canonical_payload) inside a serialized BEFORE INSERT trigger (preventing concurrent first-insert forks), verifiable via /ops.
+
+Layer 67: Granular Sliding-Window Rate Limiting
+
+Tailored limits in UNLOGGED PG tables across login, OAuth callbacks, Share Target ingestion, draft publish, reactions, Taste Twin lookups, search, ad click/conversion webhooks, B2B Radar API, and reports.
+
+Layer 68: SSRF, XSS, SQLi, IDOR & Shared-Title Hijack Defenses
+
+Strict URL allowlisting and private-IP/CIDR blocking on entity metadata fetchers (zero SSRF).
+
+Canonical entity titles resolved server-side or via verified metadata—never letting the first submitter hijack the title shown on everyone else's card.
+
+Parameterized SQL everywhere + strict output encoding on 1-line user takes.
+
+Layer 69: Commercial & Social Fraud Defense
+
+Defenses against click-fraud bots, duplicate gclid replays (idempotent (campaign_id, conversion_event_id)), Sybil trend-rigging rings (Dinic max-flow cut), affiliate spam, and 64-bit perceptual image hashing (dHash/pHash) for spam dedup.
+
+Layer 70: Mandatory 10-Phase Multi-Agent Elite Security Audit Protocol
+
+Before any major release: (1) Repo Topology Reconstruction → (2) Threat Modeling → (3) Independent Multi-Agent Review (Auth, RLS, Backend, Frontend, Crypto, Privacy, Ads, Supply-Chain) → (4) Deep Vulnerability Discovery → (5) Exploit Verification → (6) Structured Report → (7) Minimal Patches → (8) Independent Patch Review → (9) Full Validation Pipeline → (10) Clean Re-Audit until zero Critical/High findings remain.
+
+PILLAR 8 (LAYERS 71–80): GLOBAL LEGAL ENGINEERING & APP STORE / PLAY STORE APPROVAL
+
+Layer 71: Apple App Tracking Transparency (ATT) & Privacy Nutrition Labels
+
+Native NSUserTrackingUsageDescription + ATT prompt triggered strictly before any cross-app identifier access.
+
+Accurate App Store Privacy Nutrition Labels mapping every collected telemetry signal to its exact purpose (App Functionality, Analytics, Product Personalization, Third-Party Advertising).
+
+Layer 72: Google Play Data Safety Form & Policy Compliance
+
+Complete Google Play Data Safety declaration matching actual runtime behavior.
+
+Zero use of restricted Android permissions (NotificationListenerService, QUERY_ALL_PACKAGES, background fine location) so Echo clears Play Store review cleanly.
+
+Layer 73: India DPDP Act 2023 & Rules 2025 Engineering
+
+Itemized notice prior to consent via the Symmetry Consent Modal.
+
+Consent withdrawal as easy as granting consent (1 click), backed by /api/v1/privacy/consent-ledger.
+
+1-click JSON data export and hard cascade account erasure.
+
+Layer 74: India IT Rules 2021 (Rule 3(2)) & IT Act §79 Safe Harbor
+
+Published Grievance Officer details + app.legal_grievance_tickets issuing cryptographic ticket IDs (GRV-YYYYMMDD-XXXX).
+
+Automated SLA timers on /ops: 24h acknowledgement, 72h urgent takedown (impersonation/privacy), 15d standard resolution.
+
+Layer 75: US DMCA (§512(c)) & EU Digital Services Act (DSA Art. 16 & 17)
+
+Notice-and-action takedown workflow with sworn attestation.
+
+app.moderation_statements_of_reasons automatically generates structured Statements of Reasons citing exact policy/law, automated vs. human review, and a 14-day appeal button while locking raw evidence under legal_hold = true.
+
+Layer 76: W3C Global Privacy Control (Sec-GPC: 1) & CCPA/CPRA
+
+Middleware inspects req.headers['sec-gpc'] === '1' on every request; if present, unconditionally locks allowCrossPlatformAds = false, purges/rotates eid_token, emits X-GPC-Honored: 1, and displays a green "GPC Signal Honored" badge.
+
+Layer 77: GDPR Art. 30 RoPA & Art. 35 DPIA
+
+Living docs/legal/ROPA_DPIA_AND_SUBPROCESSORS.md and automated GET /api/v1/privacy/ropa mapping every database column to its lawful basis, retention TTL, and encryption state.
+
+Layer 78: Mandatory UGC Safety Controls (App Store Guideline 1.2 & Play UGC Policy)
+
+Both Apple and Google reject any social app lacking these four controls:
+
+1-Tap User Block (immediately hides blocked user from feeds, collision stacks, threads, and Taste Twin).
+
+1-Tap Mute (silences a user without notifying them).
+
+Content & User Reporting (routed straight to /ops moderation queue).
+
+Published Community Guidelines & EULA accepted at signup.
+
+Layer 79: Age Gating & Minor Protection
+
+Strict age verification at signup (18+ for personalized/cross-platform ad stack; minors locked to strict non-targeted contextual mode in compliance with COPPA, GDPR-K, and India DPDP §9).
+
+Layer 80: In-App Account Deletion (Apple Guideline 5.1.1(v) & Play Policy)
+
+1-click self-serve Delete Account inside mobile Settings (protected by biometric/300s step-up) that hard-deletes user identity, drafts, cards, and tokens, plus a public web deletion URL required by Google Play.
+
+PILLAR 9 (LAYERS 81–90): SEO, GEO (GENERATIVE ENGINE OPTIMIZATION) & ASO
+
+Layer 81: What Is SEO & How Echo Wins Organic Search
+
+SEO (Search Engine Optimization) makes Echo's public cultural pages rank #1 on Google Search so millions of users discover Echo for free without paid ads:
+
+Canonical public URLs: /trend/{country}/{entity-slug} and /c/{public-card-id} (never indexing private user drafts or /inbox).
+
+Server-rendered / edge-cached HTML with semantic <title>, <meta description>, canonical <link> tags, and Core Web Vitals green (LCP < 1.8s, INP < 100ms, CLS < 0.05).
+
+Layer 82: Structured Data (Schema.org JSON-LD) & Dynamic XML Sitemaps
+
+Every public cultural trend hub emits valid Schema.org JSON-LD (MusicRecording, Movie, Book, VideoGame, ItemList) so Google displays rich star/trend snippets.
+
+Automated per-category XML sitemaps (/sitemap-music.xml, /sitemap-film.xml, etc.) updated incrementally.
+
+Layer 83: Rich Social Unfurling (OpenGraph & Twitter/WhatsApp Cards)
+
+Dynamic edge-rendered OpenGraph images (og:image, og:title, og:description) so whenever a user drops an Echo link into WhatsApp, iMessage, X, or Discord, it unfolds into an irresistible, high-contrast preview card that drives instant clicks.
+
+Layer 84: What Is GEO (Generative Engine Optimization) & How Echo Wins AI Search
+
+GEO (Generative Engine Optimization) ensures that when people ask ChatGPT, Perplexity, Claude, or Google AI Overviews "What underground songs or movies are trending in Hyderabad / India right now?", those AI engines cite Echo as the authoritative source:
+
+Serve a clean, machine-readable /llms.txt index at the domain root pointing AI crawlers to Echo's public, anonymized cultural velocity hubs.
+
+Configure /robots.txt intentionally: allow search-citation bots (OAI-SearchBot, PerplexityBot, Claude-SearchBot, Google-Extended) on public /trend/* pages while strictly disallowing private routes (/drafts, /inbox, /api/v1/privacy) and bulk scraping bots (CCBot) where desired.
+
+Render a concise, citation-ready "Verified Cultural Pulse Summary" block on every public trend page with clear timestamps and $k$-anonymous cohort counts.
+
+Layer 85: What Is ASO (App Store Optimization) — Title, Subtitle & Keywords
+
+ASO is SEO for the Apple App Store and Google Play Store:
+
+App Name (30 chars max): Echo: Daily Taste & Friends (high-intent keywords naturally embedded).
+
+iOS Subtitle (30 chars) & Hidden Keyword Field (100 chars): Targeted non-duplicated terms (wrapped,music,movies,friends,recap,aesthetic,social,taste,collabs).
+
+Google Play Short (80 chars) & Long Description (4,000 chars): Keyword-structured around real user searches ("daily Spotify wrapped with friends", "no camera social app").
+
+Layer 86: Storefront Conversion Design (Screenshots & App Preview Videos)
+
+First 3 screenshots tell the entire story in 3 seconds: (1) 9 PM Private Draft Inbox, (2) Stacked Friend Collision Card, (3) Zero Cameras, 100% Real Taste.
+
+15-second native 60fps App Preview video showing the satisfying card swipe and collision stack merge.
+
+Layer 87: Custom Product Pages (iOS) & Custom Store Listings (Android)
+
+Tailored store landing pages matched to viral channels—e.g., users clicking a shared Music Echo card land on a music-focused App Store page; users clicking a Movie Collision land on a cinema-focused page.
+
+Layer 88: Smart Ratings & Review Prompt Engineering
+
+Trigger native SKStoreReviewController (iOS) / ReviewManager (Android) only at peak delight moments (e.g., immediately after a user's 3rd published card gets a Friend Collision reaction)—never on app launch or after an error—to sustain a 4.8+ star rating.
+
+Layer 89: Localized Storefronts & Cultural Adaptation
+
+Localized metadata, screenshots, and trending seed entities for Tier-1 launch markets (India English + regional cultural hubs, US, UK, Global).
+
+Layer 90: Viral Referral & Deferred Deep-Link Attribution
+
+When a friend taps a shared Echo card link, installs from the App Store/Play Store, and opens Echo for the first time, deferred deep-linking routes them straight to that exact Friend Collision thread—maximizing Day-1 activation and retention.
+
+PILLAR 10 (LAYERS 91–100): CI/CD, SUPPLY CHAIN, SRE, FINOPS & LAUNCH RUNBOOK
+
+Layer 91: Automated GitHub Actions CI/CD Matrix
+
+Every push and PR enforces:
+
+Frozen lockfile (--ignore-scripts)
+
+TypeScript strict typecheck + ESLint (including inward-dependency & 5-Way Firewall rules)
+
+Unit + real PostgreSQL 17 + FORCE RLS negative isolation tests
+
+Mobile typecheck, lint, and component tests
+
+Playwright multi-engine E2E (Chromium, Firefox, WebKit) + axe-core accessibility + Symmetry Consent geometry tests
+
+Bundle size & performance budgets (apps/web < 140KB gzip cap, currently 8.3KB)
+
+Layer 92: Formal Invariants (fast-check) & Automated Mutation Testing
+
+6 fast-check Property-Based Invariants: Privacy non-leakage, 1-card/day & collision conservation, 5-Way Firewall (0.000000 delta), AS OF JOIN non-leakage, $k$-anonymity/DP non-leakage, and Ad Budget conservation + CUPED/mSPRT $\alpha \le 0.05$.
+
+Mutation Runner: Intentionally injects code defects and verifies 100% kill rate (refusing to run if baseline tests fail).
+
+Layer 93: Software Supply-Chain Security (SLSA & CycloneDX SBOM)
+
+Automated secret scanning across full git history, pnpm audit / npm audit, and dependency license checks.
+
+Build emits a deterministic SLSA L2/L3 Provenance Manifest (dist-manifest.json with SHA-256 digests) and a CycloneDX SBOM.
+
+Layer 94: 4-Ring Progressive Rollout Governor & Auto-Rollback
+
+Every major feature ships through deterministic hash rings:
+
+RING_0_INTERNAL (1%) → RING_1_CANARY (5%) → RING_2_BETA (25%) → RING_3_GA (100%).
+
+If 5-minute error rate exceeds 1% or P95 latency exceeds 500ms, RolloutGovernor automatically trips the kill switch to 0% and alerts /ops.
+
+Layer 95: SRE Observability, SLIs, SLOs & Error Budgets
+
+Structured JSON logs with correlation IDs and strict PII redaction.
+
+/healthz (liveness) and /readyz (DB + dependency readiness).
+
+Explicit SLOs (99.9% API availability, < 150ms Feed P95, < 50ms Share Target capture) tracked on /owner and /ops.
+
+Layer 96: Cold-Start Mitigation & Edge Caching
+
+Solves Render's 15-minute free-tier spin-down using Cloudflare edge caching (stale-while-revalidate on public trend/card pages) paired with lightweight keep-warm health pings and instant offline-first mobile rendering.
+
+Layer 97: $0 Free-Tier to 10M MAU FinOps & Capacity Matrix
+
+Scale Tier
+
+Infrastructure Stack
+
+Monthly Infra Cost
+
+Blended Annual ARPU
+
+Projected Annual Revenue
+
+Stage 1 (0–10k MAU)
+
+GitHub Free + Supabase Free + Render Free + Cloudflare Pages/Workers AI Free
+
+$0 / mo
+
+$0–$1 (Early drops/affiliates)
+
+$0–$10k
+
+100k MAU
+
+Supabase Pro + Render Standard + Cloudflare Pro + EAS Starter
+
+~$150–$400 / mo
+
+$2 / user
+
+~$200k / yr
+
+1M MAU
+
+Managed PG + Read Replicas + Dedicated API Autoscaling + Edge CDN
+
+~$2,500–$6,000 / mo
+
+$3.50 / user
+
+~$3.5M / yr
+
+10M MAU
+
+Multi-Region PG + Redis/Kafka Extraction + Dedicated ML Inference
+
+~$35k–$80k / mo
+
+$6.00 / user
+
+$60M+ / yr
+
+Layer 98: EAS Cloud Build, TestFlight & Play Console Release Pipeline
+
+iOS: Automated eas build --platform ios → Apple TestFlight internal/external beta → App Store Review submission (with demo account credentials for Apple reviewers).
+
+Android: Automated eas build --platfo
+
+rm android (.aab signed via Play App Signing) → Google Play Internal Testing → Closed Testing (mandatory 14-day / 12-tester gate for new personal Play accounts) → Production staged rollout (5% → 25% → 100%).
+
+Layer 99: Day-0 Launch Checklist & Incident Runbooks
+
+Pre-launch verification: DNSSEC/CAA/DMARC live, HSTS Preload submitted, /.well-known/* returning 200 OK, Passkey domain bound, Grievance Officer email active, Privacy Policy & Terms live, PITR database backup restore tested, and /ops kill switches verified.
+
+Written runbooks for: Database failover/PITR restore, secret/key rotation, DDoS/rate-limit surge, and urgent legal takedown.
+
+Layer 100: The 20-Year Engineering & Product Evolution Charter
+
+Every module remains independently testable, replaceable, and documented via ADRs (docs/adr/). No shortcuts, no fake implementations, no undocumented magic numbers—built to endure 20 years of scale and evolution.
+
+MASTER EXECUTION PROMPT FOR CLAUDE CODE / ENGINEERING AGENT
+
+Copy-paste this directive alongside echo_master_blueprint.md to execute autonomously:
+
+Read echo_master_blueprint.md completely. Treat all 100 layers as the permanent architectural standard for Echo. Continue autonomously on branch feat/echo-foundation-wave-1 in small, logically grouped, CI-verified commits (never pausing for intermediate approval unless blocked by an external credential, store account, or irreversible external action):
+
+Close remaining Wave 1 gaps (Block/Mute/Report, statutory grievance/DSA tables, Passkey recovery codes, SKIP LOCKED retention worker, WebKit CI) and build apps/mobile on Expo CNG + React Native Bridgeless New Architecture (offline-first encrypted SQLite WAL, native Swift/Kotlin Share Extensions, 120Hz Reanimated/Haptics, hardware Keychain/Keystore) while keeping apps/web separate and intact.
+
+Execute Waves 2–5 in full (Bi-Temporal Taste Graph, GraphSAGE, Dinic Sybil Trust, Taste Twin, Dual Feature Store AS OF JOIN, 4-Stage Feed Cascade, CUPED/mSPRT, Full Meta-Grade Ad Stack + PAVA/PID/Retargeting/Look-Alikes/Ghost-Ads/Bidirectional Exchange/Culture Radar DP API, /owner Dashboard, SEO/GEO /llms.txt + Schema.org, SLSA/SBOM, and 4-Ring Auto-Rollback).
+
+Execute the full 10-Phase Multi-Agent Security Audit until zero Critical/High findings remain, update the Echo work log and PROJECT_REPORT.md with the objective 0–100 Production Readiness Scorecard across all 15 subsystems, and push all verified commits cleanly.
+That is the exact right engineering mindset—and it is how Apple, Google, and Meta actually build platforms that last 20 years. Instead of asking an AI to blindly generate 1,000 shallow checkboxes in one shot, you lock in the **complete 15-Domain Master Map** inside your repository once, and then run focused **1-week deep-hardening sprints** to drive one domain at a time from `0/100` to `100/100`.
+
+Here is the complete **15-Domain Deep Architecture Map** (covering every discipline inside a $100B+ consumer platform), the **Weekly Mastery Roadmap**, and the **2 Copy-Paste Prompts** to lock this system into Claude permanently.
+
+---
+
+## The Complete 15 Engineering Domains (With Deep Sub-Controls)
+
+| # | Core Domain | Deep Sub-Controls Claude Must Implement Inside This Domain |
+| --- | --- | --- |
+| **1** | **Product Core & System Architecture** | Modular monolith DDD boundaries; strict inward-dependency ESLint rules; explicit Port/Adapter boundaries; API versioning (`Deprecation`/`Sunset` headers); idempotency keys on all mutations; transactional outbox pattern; vendor-exit abstraction layers (Cloudflare/Render/Supabase swappable to vanilla Docker/Postgres/S3); ADRs for every decision. |
+| **2** | **Native Mobile Craft & OS Deep Integration** | Expo CNG + React Native Bridgeless New Architecture (JSI/Fabric/TurboModules/Hermes); encrypted offline-first SQLite WAL + optimistic mutation queue (`<16ms` local response); native Swift `ShareViewController` (`NSExtension` + App Group) & Kotlin `ACTION_SEND` intent; 120Hz UI-thread animations (`Reanimated` + `Gesture Handler` + `FlashList` + haptics); APNs/FCM push + rich Notification Service Extensions; Universal Links / App Links; cold-start `<600ms`, memory/thermal budgets; **Android 16 (API level 36)** target compliance; Dynamic Type + Dark Mode. |
+| **3** | **Web Experience, Edge & Browser Extension** | Ultra-light `<15KB` gzip `apps/web` shell for instant shared-card previews; Cloudflare edge caching + `stale-while-revalidate` + cold-start masking; Core Web Vitals CI budgets (TTFB `<120ms`, LCP `<1.8s`, INP `<100ms`, CLS `<0.05`); OKLCH design tokens; WCAG 2.2 AA (`axe-core` across Chromium/Firefox/WebKit); PWA Web Share Target; Manifest V3 local browser extension (strictly decoupled from ads to satisfy Chrome Web Store policy). |
+| **4** | **Data Platform, Storage & Real-Time Streaming** | PostgreSQL 17 schema versioning & zero-downtime expand-and-contract migrations; `fillfactor = 80` on hot update tables; B-tree/GIN/HNSW indexing verified via `EXPLAIN ANALYZE`; `UNLOGGED` online caches/rate-limiters; `FOR UPDATE SKIP LOCKED` job queues; `LISTEN/NOTIFY` → SSE live streams; append-only partitioned event journal; OLTP/OLAP rollup cubes (HyperLogLog++, Count-Min Sketch, t-digest); automated PITR backup & restore drills; multi-region read-replica scaling path. |
+| **5** | **Behavioral Telemetry, Identity Graph & Feature Store** | High-throughput event ingestion (impressions, `dwell_ms`, scroll depth, replays, pauses, searches, taps, shares, hides/mutes, session sequences, coarse region); logged-in cross-device identity graph; Dual Online/Offline Feature Store (`<5ms` online lookup + bitemporal offline `AS OF JOIN` with `valid_from <= label_time` non-leakage proofs); feature schema versioning; PSI numeric & embedding drift monitors. |
+| **6** | **ML, Social Graph, Ranking & Experimentation** | $O(1)$ CUSUM + EWMA behavioral anomaly engine; $O(N)$ 72-hour friend collision stacker + 1-card/friend/day cap; 4D Bi-Temporal Taste Graph (`valid_from/to` × `tx_from/to`); Intra-Session Markov transition graph; 2-layer `Float32Array` GraphSAGE embeddings; 4-Stage Feed Cascade (Candidate Gen → Pre-Rank → Multi-Task Pareto LTR → MMR/DPP + Sherman-Morrison LinUCB/Thompson bandits); Log-Q popularity-debiased Taste Twin matching; Position-Bias + Clipped Doubly Robust off-policy eval; ASHA/TPE walk-forward AutoTuner; Immutable Model Lineage Registry; Orthogonal MurmurHash3 Experimentation + SRM $\chi^2$ gate + CUPED + always-valid mSPRT + X-Learner causal uplift. |
+| **7** | **Advertising Stack & Commercial Intelligence** | 5-Way Ranking Firewall (proven by `0.000000` mutation test); FTRL-Proximal CTR/CVR + PAVA Isotonic Calibration ($\text{ECE} < 0.015$) + Chapelle Delayed-Feedback CVR survival weighting; Primal-Dual Lagrangian PID budget pacing; VCG/GSP auction; behavioral retargeting with frequency caps; K-Means/HNSW Look-Alike expansion ($k \ge 100$); 10% Ghost-Ad holdout incrementality (iROAS); Bidirectional OpenRTB 2.6 + SDA + Protected Audience + Topics API + S2S CAPI + signed HMAC `gclid` (consent-gated); 1-tap cultural affiliate routing; Sponsored Culture Drops; FP-Growth/PMI co-occurrence + Holt-Winters Split Conformal 90% demand forecasts; DP Culture Radar B2B API. |
+| **8** | **Security, Cryptography & Perimeter Defense** | **OWASP ASVS 5.0.0** web/API controls & **OWASP MASVS** (MAS-L1/L2/R/P) mobile controls including accessibility-service sensitivity protection and runtime tamper resilience; OAuth 2.1 PKCE + Sign in with Apple (with Private Relay email support) + WebAuthn Level 3 Passkeys + single-use recovery codes; `<=300s` step-up auth for deletion/export/admin; Keychain/Keystore hardware binding (`kSecAccessControlBiometryCurrentSet`); `FORCE ROW LEVEL SECURITY` + `NOBYPASSRLS` negative tests; SHA-256 tamper-evident audit hash chains; DNSSEC (Alg 13), CAA, SPF `-all`, DMARC `p=reject`, HSTS Preload, COOP/CORP/CSP/Permissions-Policy; `/.well-known/security.txt`; 10-phase multi-agent security audits. |
+| **9** | **Privacy Engineering & Global Legal Compliance** | **India DPDP Act 2023 & Rules 2025**: itemized pre-consent notices, Rule 4 Consent Manager interoperability, Rule 10 verifiable parental consent / 18+ age gating, 3-year inactivity data erasure; **India IT Rules 2021**: 24h ticket ack, 72h urgent takedown, 15d resolution SLAs; **EU GDPR & DSA**: Art. 30 RoPA, Art. 35 DPIA, Art. 16–17 Statement of Reasons + `legal_hold` + 14-day appeals; **US CCPA/CPRA & W3C GPC**: automatic `Sec-GPC: 1` hard override + `/.well-known/gpc.json`; US DMCA takedowns; Symmetry Consent Modal (identical 44px geometry, 1-click parity); HMAC-seeded deterministic Laplace DP + $k \ge 25 / k \ge 100$ floors + daily Rényi privacy budget ledger; on-device sensitive-data blocklist. |
+| **10** | **Trust, Safety, Anti-Abuse & Integrity** | Advogato/Dinic Max-Flow Min-Cut Sybil-bounded trust network (with simulated Sybil attack proofs); ad click-fraud & conversion-fraud detectors; 64-bit `pHash`/`dHash` media dedup + PhotoDNA/CSAM compliance hooks; multi-language toxicity, harassment, and PII redaction; instant User Block, Mute, and Report propagation across feeds, collision stacks, threads, and Taste Twin; 30-day Taste Twin anti-stalking cooldowns; automated shadow-throttling & human moderator `/ops` queue. |
+| **11** | **CI/CD, Supply Chain & Quality Governance** | Frozen lockfiles with `ignore-scripts=true`; ephemeral Postgres 17 + RLS CI; deterministic concurrency/lock tests; `fast-check` randomized state-machine property tests; real mutation testing (with fail-closed baseline verification); multi-engine Playwright (Chromium/Firefox/WebKit) + `axe-core`; native Maestro mobile E2E + EAS CI builds; SLSA L2/L3 SHA-256 provenance manifest + CycloneDX SBOM + license/secret/CVE gates; 4-Ring `RolloutGovernor` (1% → 5% → 25% → 100%) with automatic SLO rollback. |
+| **12** | **SRE, Reliability, Chaos & Disaster Recovery** | Formal SLIs, SLOs, and error-budget burn-rate alerts; strict timeout budgets, exponential backoff + jitter, circuit breakers, and bulkheads; zero-error graceful degradation when Workers AI hits its 10k Neurons/day free cap or external providers fail; load shedding; automated Postgres backup + quarterly PITR restore verification; chaos fault-injection tests; k6 load testing and capacity ceilings from 1k to 10M+ DAU. |
+| **13** | **Observability, Diagnostics & Executive Dashboards** | OpenTelemetry distributed tracing across web/mobile/API/DB; structured JSON logging with strict PII redaction & correlation IDs; `/healthz` and `/readyz` probes; symbolicated native iOS/Android crash & ANR reporting; Real User Monitoring (RUM) for 120Hz frame drops and API P95/P99; `/ops` SRE & moderation console; `/owner` Executive Dashboard (DAU/WAU/MAU via HLL, cohort retention heatmaps, LTV/CAC, conformal demand forecasts, experiment lift, model drift). |
+| **14** | **Discovery, Growth Engineering, SEO, GEO & ASO** | Canonical semantic URLs for public cultural hubs (`/radar/{region}/{entity}`); dynamic OpenGraph / WhatsApp / Instagram Story share cards with deep-link attribution; per-category XML sitemaps + `Schema.org` JSON-LD; `/llms.txt` & AI crawler rules (`OAI-SearchBot`, `PerplexityBot`, `Claude-SearchBot`, `Google-Extended`) strictly blocking private feeds/drafts; App Store Optimization (localized metadata, real-device screenshots, store A/B experiments); uplift-gated push notifications (suppressing churn-sensitive users). |
+| **15** | **Store Release Ops, FinOps, i18n & Institutional Readiness** | **Apple App Store Connect (2026)**: explicit AI feature/data disclosures, App Privacy Labels, Sign in with Apple, working reviewer demo account, TestFlight soak, full account deletion; **Google Play (2026)**: Android 16 API 36 target, Data Safety form, Play Integrity API, staged rollouts; full i18n/RTL/multi-currency/multi-language NLP architecture; FinOps cost-per-million-requests & 1k–10M MAU unit-economics matrix; external readiness tracker (legal incorporation, DPO/Grievance Officer appointment, SOC 2 Type II, bug bounty). |
+
+---
+
+## The Multi-Month Weekly Mastery Schedule (20 Weeks to 100/100)
+
+Do not try to perfect all 15 domains at once. Build in **4 Phases** so you have a real, store-ready app halfway through while reaching full Apple/Google/Meta depth across all 15 domains:
+
+| Phase | Weeks | Domains Perfected | Milestone Reached |
+| --- | --- | --- | --- |
+| **Phase 1: Core & Native Foundation** | Weeks 1–5 | **D1** (Architecture), **D8** (Core Auth/RLS/Crypto), **D10** (Block/Report/Safety), **D2** (Native iOS/Android CNG + Share Extensions), **D3** (Web/Edge/Extension) | Real native iOS & Android builds on your phone with 1-tap Share Sheet capture, 9 PM Draft Inbox, Stacked Collisions, and hardened auth/RLS. |
+| **Phase 2: Intelligence & Data Engine** | Weeks 6–10 | **D4** (Data/Streaming/OLAP), **D5** (Telemetry/Feature Store `AS OF JOIN`), **D6** (Bi-Temporal Graph/GraphSAGE/4-Stage Cascade/CUPED/mSPRT) | Full Meta/Google-grade behavioral graph, feed ranking cascade, Taste Twin matching, and zero-leakage MLOps & experimentation. |
+| **Phase 3: Revenue, Legal & Trust** | Weeks 11–15 | **D7** (Full Ad Stack, PAVA/PID, Retargeting, Look-Alikes, Ghost-Ad iROAS, OpenRTB/CAPI, Culture Radar), **D9** (DPDP 2025/IT Rules/GDPR/DSA/GPC/DP), **D10** (Dinic Sybil Trust + Fraud + Multi-lang Moderation) | Complete $0-for-users revenue engine with mathematically verified 5-Way Firewall, DP guarantees, and global statutory compliance. |
+| **Phase 4: Hardening, Growth & Store Launch** | Weeks 16–20 | **D11** (SLSA/SBOM/4-Ring Rollout/Maestro), **D12** (SRE/Chaos/Load/PITR), **D13** (OTel/RUM/`/owner`/`/ops`), **D14** (SEO/GEO/ASO/Viral Share Cards), **D15** (App Store + Play Store 2026 Submission + FinOps + Final 10-Phase Security Audit) | Full 15-domain `100/100` verification, live TestFlight & Play Internal Testing, and zero-critical-finding security sign-off. |
+
+---
+
+## How to Run This With Claude (2 Exact Prompts)
+
+### Step 1 — Run This Once Today (Locks All 15 Domains Into the Repo Permanently)
+
+Copy-paste this to Claude right now so it creates the permanent master ledger inside `echo/` and never loses track of any domain or sub-control across future sessions:
+
+```text
+Create a permanent, authoritative master tracking document in this repository at `docs/DOMAIN_MASTERY_MATRIX.md` and register it as mandatory reading in `CLAUDE.md`.
+
+Structure `docs/DOMAIN_MASTERY_MATRIX.md` around the complete 15 Engineering Domains of a $100B+ Apple/Google/Meta consumer platform:
+- Domain 1: Product Core, DDD Architecture & Multi-Client System Design
+- Domain 2: Native Mobile Craft, Rendering & OS Deep Integration (Expo CNG, Bridgeless New Arch, SQLite WAL, Swift NSExtension / Kotlin ACTION_SEND, 120Hz UI thread, Android 16 API 36, Dynamic Type/Dark Mode)
+- Domain 3: Web Experience, Edge Architecture, Core Web Vitals & Browser Extension (Manifest V3 decoupled from ads)
+- Domain 4: Data Platform, PostgreSQL 17 Storage Engine, Streaming & OLAP Sketches (HLL++, CMS, t-digest, PITR)
+- Domain 5: Behavioral Telemetry, Cross-Device Identity Graph & Dual Feature Store (Point-in-Time AS OF JOIN, drift detection)
+- Domain 6: ML, Bi-Temporal Social Graph, GraphSAGE, 4-Stage Feed Cascade, Bandits, Counterfactual Eval, Model Registry & Experimentation (SRM, CUPED, mSPRT, X-Learner)
+- Domain 7: Advertising Stack & Commercial Intelligence (5-Way Firewall, FTRL + PAVA + Delayed CVR + PID Pacing + Retargeting + Look-Alike k>=100 + Ghost-Ad iROAS + OpenRTB 2.6/SDA/CAPI/Topics/Protected Audience + Affiliates + Sponsored Drops + Culture Radar B2B API)
+- Domain 8: Application, Mobile & Cryptographic Security (OWASP ASVS 5.0.0, OWASP MASVS L1/L2/R/P, Sign in with Apple + Passkeys + Recovery Codes, <=300s step-up auth, FORCE RLS + NOBYPASSRLS, SHA-256 audit chains, DNSSEC/CAA/DMARC/HSTS Preload/CSP, 10-phase multi-agent audit)
+- Domain 9: Privacy Engineering & Global Legal Compliance (India DPDP Act 2023 & Rules 2025 incl. Rule 4 Consent Manager & Rule 10 parental/18+ gating & 3-year erasure, IT Rules 2021 24h/72h/15d SLAs, GDPR/DSA Art. 16-17 Statement of Reasons + legal_hold, CCPA/W3C Sec-GPC: 1, DMCA, Symmetry Consent Modal, HMAC-seeded Laplace DP + Renyi budget ledger)
+- Domain 10: Trust, Safety, Anti-Abuse & Integrity (Dinic Max-Flow Sybil bounds, ad/click fraud, pHash/dHash dedup, multi-language moderation, instant Block/Mute/Report propagation, Taste Twin anti-stalking cooldowns)
+- Domain 11: CI/CD, Supply Chain & Quality Governance (frozen lockfiles, ephemeral Postgres 17 CI, deterministic lock tests, fast-check invariants, fail-closed mutation testing, Playwright Chromium/Firefox/WebKit + axe-core, Maestro native E2E, SLSA provenance, CycloneDX SBOM, 4-Ring RolloutGovernor)
+- Domain 12: SRE, Reliability, Chaos Engineering & Disaster Recovery (SLIs/SLOs/error budgets, circuit breakers/bulkheads, graceful AI fallback, PITR restore drills, chaos injection, k6 1k-10M capacity testing)
+- Domain 13: Observability, Diagnostics & Executive Intelligence (OpenTelemetry tracing, PII-redacted structured logs, native crash/ANR + 120Hz RUM, /ops console, /owner Executive Dashboard)
+- Domain 14: Discovery, Growth Engineering, SEO, GEO & ASO (canonical cultural hub URLs, dynamic WhatsApp/IG Story deep-link share cards, Schema.org JSON-LD, /llms.txt, ASO metadata/localization, uplift-gated push notifications)
+- Domain 15: Store Release Operations, FinOps, i18n & Institutional Readiness (Apple 2026 App Store Review & AI/Privacy disclosures, Google Play 2026 API 36 & Data Safety & Play Integrity, full i18n/RTL, 1k-10M FinOps cost matrix, vendor exit adapters, external legal/SOC 2 readiness checklist)
+
+For EVERY domain, break it down into concrete, testable sub-controls (10 to 20 sub-controls per domain = ~200+ atomic engineering controls total), each with:
+- Unique ID (e.g., `D02-01` through `D15-15`)
+- Exact Technical Requirement & Measurable Acceptance Gate (benchmark, test, or invariant required to mark it DONE)
+- Current Honest Status (`NOT_STARTED` | `PARTIAL` | `VERIFIED_100` | `EXTERNAL_BLOCKED`)
+- Target Phase (Phase 1 to Phase 4)
+
+Audit the current repository honestly to populate each control's starting status, compute a per-domain 0–100 score and overall platform score, commit `docs/DOMAIN_MASTERY_MATRIX.md` + the `CLAUDE.md` update, update the Echo work log, and do NOT write feature code yet—stop right after committing the matrix so we can execute Domain-by-Domain perfection sprints cleanly.
+
+```
+
+---
+
+### Step 2 — Reuse This Exact Prompt Every Week (To Perfect One Domain at a Time)
+
+Once the matrix is committed, every week you simply pick the next domain in order (starting with **Domain 1 + Domain 8/10 Wave 1 gaps**, then **Domain 2 Native Mobile**) and send Claude this exact prompt:
+
+```text
+Weekly Deep-Perfection Sprint: Target **Domain [X] — [Domain Name]** in `docs/DOMAIN_MASTERY_MATRIX.md`.
+
+Your mission this sprint is to drive every implementable sub-control in Domain [X] from its current state to `VERIFIED_100` at Apple / Google / Meta Principal Engineer quality—no shortcuts, no mocks, no TODO placeholders.
+
+Execution rules:
+1. Read `docs/DOMAIN_MASTERY_MATRIX.md` and list all sub-controls in Domain [X] that are not yet `VERIFIED_100`.
+2. For any architectural or algorithmic choice, write an ADR in `docs/adr/` comparing at least 3 alternatives with asymptotic complexity, memory footprint, failure modes, and rollback strategy.
+3. Implement all sub-controls in small, clean, reviewable commits obeying the strict inward-dependency rule and $0/month free-tier constraint.
+4. Prove every sub-control with real tests: unit, real Postgres 17 + RLS integration, property-based (`fast-check`), intentional mutation tests (break each invariant on purpose to prove tests fail, then restore), browser/mobile E2E, and real execution benchmarks.
+5. Run an adversarial security & performance self-audit over everything added this sprint and fix every verified issue before finishing.
+6. Push all commits, verify GitHub Actions CI is 100% green, and update `docs/DOMAIN_MASTERY_MATRIX.md`, `PROJECT_REPORT.md`, and the Echo work log with the honest new Domain [X] score (explicitly flagging anything that requires an external account, lawyer, or paid credential as `EXTERNAL_BLOCKED`).
+
+```
+
+This completely solves the problem you spotted: Claude will never forget a single hidden layer because every one of the 15 domains and its ~200+ deep sub-controls lives permanently in `docs/DOMAIN_MASTERY_MATRIX.md` inside your repo, and every weekly sprint turns one entire domain green with real tests and zero fluff.
+
+Do you want to kick off **Step 1** with Claude right now and share its generated starting scorecard here so we can pick your exact Sprint 1 target?
+
+Create a permanent, authoritative master tracking document in this repository at `docs/DOMAIN_MASTERY_MATRIX.md` and register it as mandatory reading in `CLAUDE.md`.
+
+Structure `docs/DOMAIN_MASTERY_MATRIX.md` around the complete 15 Engineering Domains of a $100B+ Apple/Google/Meta consumer platform:
+- Domain 1: Product Core, DDD Architecture & Multi-Client System Design
+- Domain 2: Native Mobile Craft, Rendering & OS Deep Integration (Expo CNG, Bridgeless New Arch, SQLite WAL, Swift NSExtension / Kotlin ACTION_SEND, 120Hz UI thread, Android 16 API 36, Dynamic Type/Dark Mode)
+- Domain 3: Web Experience, Edge Architecture, Core Web Vitals & Browser Extension (Manifest V3 decoupled from ads)
+- Domain 4: Data Platform, PostgreSQL 17 Storage Engine, Streaming & OLAP Sketches (HLL++, CMS, t-digest, PITR)
+- Domain 5: Behavioral Telemetry, Cross-Device Identity Graph & Dual Feature Store (Point-in-Time AS OF JOIN, drift detection)
+- Domain 6: ML, Bi-Temporal Social Graph, GraphSAGE, 4-Stage Feed Cascade, Bandits, Counterfactual Eval, Model Registry & Experimentation (SRM, CUPED, mSPRT, X-Learner)
+- Domain 7: Advertising Stack & Commercial Intelligence (5-Way Firewall, FTRL + PAVA + Delayed CVR + PID Pacing + Retargeting + Look-Alike k>=100 + Ghost-Ad iROAS + OpenRTB 2.6/SDA/CAPI/Topics/Protected Audience + Affiliates + Sponsored Drops + Culture Radar B2B API)
+- Domain 8: Application, Mobile & Cryptographic Security (OWASP ASVS 5.0.0, OWASP MASVS L1/L2/R/P, Sign in with Apple + Passkeys + Recovery Codes, <=300s step-up auth, FORCE RLS + NOBYPASSRLS, SHA-256 audit chains, DNSSEC/CAA/DMARC/HSTS Preload/CSP, 10-phase multi-agent audit)
+- Domain 9: Privacy Engineering & Global Legal Compliance (India DPDP Act 2023 & Rules 2025 incl. Rule 4 Consent Manager & Rule 10 parental/18+ gating & 3-year erasure, IT Rules 2021 24h/72h/15d SLAs, GDPR/DSA Art. 16-17 Statement of Reasons + legal_hold, CCPA/W3C Sec-GPC: 1, DMCA, Symmetry Consent Modal, HMAC-seeded Laplace DP + Renyi budget ledger)
+- Domain 10: Trust, Safety, Anti-Abuse & Integrity (Dinic Max-Flow Sybil bounds, ad/click fraud, pHash/dHash dedup, multi-language moderation, instant Block/Mute/Report propagation, Taste Twin anti-stalking cooldowns)
+- Domain 11: CI/CD, Supply Chain & Quality Governance (frozen lockfiles, ephemeral Postgres 17 CI, deterministic lock tests, fast-check invariants, fail-closed mutation testing, Playwright Chromium/Firefox/WebKit + axe-core, Maestro native E2E, SLSA provenance, CycloneDX SBOM, 4-Ring RolloutGovernor)
+- Domain 12: SRE, Reliability, Chaos Engineering & Disaster Recovery (SLIs/SLOs/error budgets, circuit breakers/bulkheads, graceful AI fallback, PITR restore drills, chaos injection, k6 1k-10M capacity testing)
+- Domain 13: Observability, Diagnostics & Executive Intelligence (OpenTelemetry tracing, PII-redacted structured logs, native crash/ANR + 120Hz RUM, /ops console, /owner Executive Dashboard)
+- Domain 14: Discovery, Growth Engineering, SEO, GEO & ASO (canonical cultural hub URLs, dynamic WhatsApp/IG Story deep-link share cards, Schema.org JSON-LD, /llms.txt, ASO metadata/localization, uplift-gated push notifications)
+- Domain 15: Store Release Operations, FinOps, i18n & Institutional Readiness (Apple 2026 App Store Review & AI/Privacy disclosures, Google Play 2026 API 36 & Data Safety & Play Integrity, full i18n/RTL, 1k-10M FinOps cost matrix, vendor exit adapters, external legal/SOC 2 readiness checklist)
+
+For EVERY domain, break it down into concrete, testable sub-controls (10 to 20 sub-controls per domain = ~200+ atomic engineering controls total), each with:
+- Unique ID (e.g., `D02-01` through `D15-15`)
+- Exact Technical Requirement & Measurable Acceptance Gate (benchmark, test, or invariant required to mark it DONE)
+- Current Honest Status (`NOT_STARTED` | `PARTIAL` | `VERIFIED_100` | `EXTERNAL_BLOCKED`)
+- Target Phase (Phase 1 to Phase 4)
+
+Audit the current repository honestly to populate each control's starting status, compute a per-domain 0–100 score and overall platform score, commit `docs/DOMAIN_MASTERY_MATRIX.md` + the `CLAUDE.md` update, update the Echo work log, and do NOT write feature code yet—stop right after committing the matrix so we can execute Domain-by-Domain perfection sprints cleanly.
+
+
+ECHO — 18-DOMAIN × 3-DEPTH MASTER ROADMAP (24-WEEK EXECUTION PLAN)
+
+Operating Philosophy: Do not dump 1,000 layers into a single tangled sprint. Build Depth 1 across all 18 domains first (Weeks 1–4) so every architectural boundary, lint rule, database schema, and client interface is locked in with zero future rewrites. Then zoom into Depth 2 (App Store / Play Store Launch) in Weeks 5–12, and Depth 3 (Apple / Google / Meta Hyperscale Mastery) in Weeks 13–24—perfecting one focused domain slice per week with 100% green CI, benchmarks, and mutation tests.
+
+Executive Milestone Timeline
+
+Phase
+
+Weeks
+
+Objective
+
+Key Deliverable
+
+Phase 1: Foundation
+
+Weeks 1–4
+
+Lock Depth 1 across all 18 domains
+
+Full monorepo (api, web, mobile, extension, shared), zero-rewrite boundaries, Wave 1 gaps closed, native Expo CNG shell, CI green across 3 browsers + Postgres 17
+
+Phase 2: Store Launch
+
+Weeks 5–12
+
+Upgrade core domains to Depth 2 & ship publicly
+
+Offline-first SQLite, Swift/Kotlin Share Extensions, 120Hz Reanimated/Haptics, Taste Graph + Taste Twin, 4-Stage Feed, Moment Ads, DPDP/IT Rules/DSA, SEO/GEO/ASO, App Store & Play Store Public Release
+
+Phase 3: Hyperscale Mastery
+
+Weeks 13–24
+
+Upgrade all 18 domains to Depth 3
+
+Multi-Task Pareto LTR, CUPED/mSPRT + AutoTuner, Full Bidirectional Ad Exchange + DP Culture Radar B2B API, OLAP Lakehouse Sketches, Indic i18n, 10-Phase Multi-Agent Security Audit, Chaos/Load Drills
+
+Phase 1 (Weeks 1–4): Depth 1 Foundation Across All 18 Domains
+
+Goal: Every domain exists in its own clean bounded context with strict ESLint inward-dependency rules, real Postgres 17 RLS, and automated CI gates.
+
+Week 1 — Domains #1, #5, #14, #16 (Safety, Auth & Wave 1 Closure)
+
+Domain #16 (Trust & Safety — Depth 1): Implement User Block, Mute, and Content/User Report (API + Postgres RLS + Web UI). Blocked users vanish immediately from feeds, collision stacks, threads, and Taste Twin.
+
+Domain #5 (Identity & Auth — Depth 1): Add hashed single-use Passkey recovery codes so losing a device never permanently locks out an account.
+
+Domain #6 (Data Lifecycle — Depth 1): Add PostgreSQL FOR UPDATE SKIP LOCKED retention worker purging expired drafts, old raw telemetry, and withdrawn-consent artifacts.
+
+Domain #18 (CI/CD — Depth 1): Add WebKit to Playwright CI alongside Chromium and Firefox.
+
+Week 2 — Domains #2, #3, #4 (Native Mobile CNG Shell & Dual-Client Split)
+
+Domain #3 (Native Mobile — Depth 1): Initialize apps/mobile on Expo CNG + React Native Bridgeless New Architecture (JSI, Fabric, TurboModules, Hermes) targeting EAS Custom Dev Builds. Keep apps/web separate (< 10 KB core gzip).
+
+Domain #2 (Design System — Depth 1): Share OKLCH design tokens across apps/web and apps/mobile (Light, Dark, OLED Pure Black), system typography (SF Pro / Roboto), and >= 44px hit targets.
+
+Core Mobile Screens: Symmetry Consent Modal, 9 PM Private Draft Inbox, Stacked Collision Feed, Ghost Mode, Preferences, and Block/Report controls.
+
+Week 3 — Domains #7, #11, #12, #17 (Ingestion, Realtime, Deep Links & i18n Seams)
+
+Domain #7 (Ingestion — Depth 1): Unify Share Sheet/URL parser, Manifest V3 extension local capture, and app.user_behavior_events telemetry pipeline.
+
+Domain #11 (Notifications & Realtime — Depth 1): Postgres LISTEN/NOTIFY → SSE for live collision threads; APNs/FCM push token registration tables.
+
+Domain #12 (Deep Linking — Depth 1): Serve /.well-known/apple-app-site-association and /.well-known/assetlinks.json + clean /c/{cardId} share routes.
+
+Domain #17 (i18n — Depth 1): Externalize all UI strings into ICU message catalogs (zero hardcoded copy in components).
+
+Week 4 — Domains #8, #9, #10, #13, #15 (Intelligence, Ads, SEO/GEO & Legal Seams)
+
+Domain #15 (Privacy & Legal — Depth 1): Wire app.legal_grievance_tickets (24h/72h/15d SLAs), app.moderation_statements_of_reasons (DSA Art. 17 + legal_hold), Sec-GPC: 1 hard override, and adults-only age gate.
+
+Domain #13 (SEO/GEO — Depth 1): Serve /robots.txt, /llms.txt, canonical public /trend/* hub routes, and XML sitemaps.
+
+Domains #8, #9, #10 (ML, Experiments & Ads — Depth 1): Lock compile-time 5-Way Social/Commercial Firewall lint rules, feature flags (FF_ADS_*), contextual moment ad slot contracts, and 1-tap affiliate disclosure routing.
+
+Phase 1 Gate: All 18 domains exist at Depth 1; CI is 100% green across API, Postgres 17 RLS, Web (Chromium/Firefox/WebKit + axe-core), Mobile, and Mutation tests.
+
+Phase 2 (Weeks 5–12): Depth 2 Production Hardening → App Store & Play Store Launch
+
+Goal: Upgrade every user-facing, security, legal, and monetization domain to Depth 2 so Echo feels Apple-native and clears Apple App Review and Google Play Review on the first try.
+
+Week 5 — Domain #3 (Offline-First SQLite & Native OS Share Extensions)
+
+Upgrade: Depth 1 → Depth 2
+
+Build:
+
+Encrypted local SQLite in WAL mode (expo-sqlite + SQLCipher + synchronous KV store) with optimistic < 16ms local-first writes and a durable background mutation outbox with idempotency keys.
+
+Expo Config Plugins generating native iOS Swift ShareViewController (NSExtension + shared App Group container) and Android Kotlin ACTION_SEND intent receiver—capturing links from YouTube, Spotify, Netflix, and Safari in 1 tap.
+
+Hardware Keychain/Keystore token storage + biometric step-up guard.
+
+Week 6 — Domain #2 & #12 (120Hz Motion, Haptics & Viral Share-Card Engine)
+
+Upgrade: Depth 1 → Depth 2
+
+Build:
+
+Native UI-thread 120Hz swipe physics (react-native-reanimated worklets + react-native-gesture-handler) and tuned haptic choreography (expo-haptics) on the 9 PM Draft Inbox and Collision Stacks.
+
+@shopify/flash-list virtualized feeds, Dynamic Type scaling up to 200%, and VoiceOver/TalkBack audit.
+
+High-DPI 9:16 Instagram Story / WhatsApp Share-Card Renderer + deferred deep-link routing so invited friends land straight inside the exact Collision thread.
+
+Week 7 — Domain #8 (Wave 2: Bi-Temporal Taste Graph, GraphSAGE, Dinic Trust & Taste Twin)
+
+Upgrade: Depth 1 → Depth 2
+
+Build:
+
+4D Bi-Temporal Taste Graph (valid_from/to × tx_from/to) and Intra-Session Markov Transition Matrix.
+
+Pure Float32Array 2-layer relation-aware GraphSAGE embeddings.
+
+Advogato / Dinic Max-Flow Min-Cut Sybil trust solver (verified with a simulated 1,000-bot Sybil attack test).
+
+Opt-in Daily Taste Twin Matcher with Log-Q popularity debiasing, mutual-reveal gating, block-list exclusion, and 30-day anti-stalking cooldown.
+
+Week 8 — Domains #6, #8 & #9 (Wave 3: Feature Store AS OF JOIN, 4-Stage Feed & Model Registry)
+
+Upgrade: Depth 1 → Depth 2
+
+Build:
+
+Dual Online (UNLOGGED PG + LRU < 5ms) / Offline (app.feature_store_history) Feature Store with strict fn_feature_as_of_join(valid_from <= label_observed_at) verified by fast-check non-leakage property tests.
+
+4-Stage Stacked Feed Cascade (Candidate Gen → Pre-Rank → Multi-Task LTR → MMR/DPP Diversity + LinUCB exploration).
+
+Immutable Model Lineage Registry + MurmurHash3 orthogonal experimentation layers + SRM $\chi^2$ gate + Welford CUPED + always-valid mSPRT.
+
+Week 9 — Domain #10 (Moment-Triggered Native Ads, PAVA/PID Pacing & Affiliates)
+
+Upgrade: Depth 1 → Depth 2
+
+Build:
+
+FTRL-Proximal CTR/CVR + PAVA Isotonic Calibration ($\text{ECE} < 0.015$) + Delayed-Feedback Survival CVR + Primal-Dual Lagrangian PID budget pacing.
+
+Frequency-capped behavioral retargeting and spherical $K$-means + HNSW Look-Alike audiences with hard $k \ge 100$ cohort floor.
+
+Double-entry financial ledger for advertiser spend and 1-tap cultural affiliate commissions (rel="sponsored noopener noreferrer" + FTC/ASCI disclosures).
+
+Mutation test proving commercial bids alter organic feed/anomaly/trust/twin scores by exact 0.000000.
+
+Week 10 — Domains #14, #15 & #16 (Security Hardening, Legal Engineering & Moderation Console)
+
+Upgrade: Depth 1 → Depth 2
+
+Build:
+
+DNSSEC (Alg 13), CAA (RFC 8659), SPF (-all), DMARC (p=reject), HSTS Preload, and SHA-256 tamper-evident audit hash chain verification on /ops.
+
+OWASP MASVS/MASTG mobile security hardening (SSL pinning readiness, tamper/root checks, zero sensitive data in logs/backups).
+
+Automated toxicity/PII-leak filters on 1-line user takes + /ops human moderation queue + 14-day appeals flow + automated RoPA/DPIA ledger (GET /api/v1/privacy/ropa).
+
+Week 11 — Domains #4, #11 & #13 (SEO/GEO, Dynamic OG Cards, Push & ASO Assets)
+
+Upgrade: Depth 1 → Depth 2
+
+Build:
+
+Cloudflare edge caching (stale-while-revalidate) masking Render free-tier cold starts + dynamic OpenGraph preview images for WhatsApp/iMessage/X.
+
+Schema.org JSON-LD on public cultural trend hubs + citation-ready GEO summaries for ChatGPT/Perplexity/Google AI Overviews.
+
+Circadian 9 PM local draft-drop APNs/FCM push scheduler with quiet hours.
+
+Complete App Store & Play Store ASO pack: App Name, Subtitle, 100-char iOS keyword field, Play descriptions, 6 conversion screenshots, 15s App Preview video, Privacy Nutrition Labels, and Google Play Data Safety form.
+
+Week 12 — Domain #18 (SHIP TO APP STORE, PLAY STORE & WEB PRODUCTION)
+
+Upgrade: Depth 1 → Depth 2
+
+Build & Ship:
+
+SLSA L2/L3 SHA-256 provenance manifest (dist-manifest.json) + CycloneDX SBOM + 4-Ring RolloutGovernor (1% → 5% → 25% → 100% with automatic SLO rollback).
+
+Run eas build --platform ios → Apple TestFlight → App Store Review submission (with reviewer demo credentials & working Block/Report/Delete Account).
+
+Run eas build --platform android → Google Play Internal → Closed Testing (14-day / 12-tester gate) → Staged Production Rollout (5% → 25% → 100%).
+
+Milestone Achieved: Echo is live on iOS, Android, and Web at $0.00/month infrastructure cost.
+
+Phase 3 (Weeks 13–24): Depth 3 Apple / Google / Meta Hyperscale Mastery
+
+Goal: Elevate every domain from production-ready to acquisition-grade $100B architectural mastery while live users generate real behavioral data.
+
+Week
+
+Target Domain(s)
+
+Depth 2 → Depth 3 Mastery Deliverables
+
+Week 13
+
+#10 Monetization & Ad Exchange
+
+Full Bidirectional Ad Exchange (FF_ADS_PARTNER_EXCHANGE): Outbound IAB OpenRTB 2.6 + SDA (/24 IP scrub, 60ms bulkhead) + Protected Audience API; Inbound < 5ms referrer hydration + S2S CAPI (HMAC gclid) + W3C document.browsingTopics() + 10% Ghost-Ad Holdout Incrementality (iROAS).
+
+Week 14
+
+#6 & #10 OLAP Lakehouse & Culture Radar B2B API
+
+Incremental OLAP Star-Schema rollup cubes embedding binary HyperLogLog++ (12 KB 14-bit), Count-Min Sketch, and t-digest; FP-Growth/PMI co-occurrence lift; 30/90-day Holt-Winters + Split Conformal Prediction (90% guaranteed intervals); HMAC-seeded $(\epsilon, \delta)$-DP B2B Culture Radar API with daily Rényi privacy budget ledger; /owner Executive Dashboard.
+
+Week 15
+
+#8 & #9 Deep ML & Causal Inference
+
+Position-Bias Examination Model + Clipped Doubly Robust (DR) off-policy evaluator; walk-forward ASHA/TPE AutoTuner; PSI/embedding drift monitors; X-Learner Causal Uplift suppressing notification fatigue and targeting positive-lift retention nudges.
+
+Week 16
+
+#7 Offline LLM & Multimodal Pipeline
+
+Offline batch Cultural Entity Resolver & teacher-student distillation (with Cloudflare Workers AI 10k Neurons/day circuit breaker + deterministic regex fallback); 64-bit dHash/pHash perceptual image deduplication; NLI citation faithfulness guard on public radar summaries.
+
+Week 17
+
+#17 & #16 Indic i18n & Multi-Language Safety
+
+Full Indic script typography & localization (Telugu, Hindi, Tamil, Kannada) + RTL mirroring; multi-language sensitive-content & harassment classifiers (eliminating English-only safety gaps); PhotoDNA/CSAM perceptual safety hooks before any user media uploads.
+
+Week 18
+
+#3 & #2 Mobile Bare-Metal Performance
+
+Cold-start < 600ms profiling, memory/battery leak audits, automated frame-drop (jank) telemetry, adaptive prefetching on flaky 3G/4G networks, and automated visual regression diffs across iOS/Android/Web.
+
+Week 19
+
+#4 & #13 Programmatic SEO/GEO & ASO Optimization
+
+Programmatic city/genre cultural trend hubs, Apple Custom Product Pages matched to viral referral channels, automated screenshot A/B testing, and peak-delight in-app review prompts (SKStoreReviewController / ReviewManager).
+
+Week 20
+
+#12 & #11 Growth Loops & Uplift Push
+
+K-factor viral cohort tracking, contact-hash privacy-safe friend finder, anti-abuse referral caps, uplift-gated push throttling, and silent background sync pushes.
+
+Week 21
+
+#5 & #15 Global Compliance & Adaptive Auth
+
+Risk-based adaptive auth (device/impossible-travel challenges), zero-downtime key rotation, jurisdiction-aware policy engine (India DPDP / EU GDPR+DSA / US CCPA+GPC / UK), and third-party SDK privacy manifest auditing.
+
+Week 22
+
+#6 & #18 Chaos, Load Testing & DR Drills
+
+k6 load testing to 10× target QPS, EXPLAIN ANALYZE query-plan regression gates, automated PITR backup/restore disaster recovery drill, read-replica routing seams, and OpenTelemetry distributed tracing.
+
+Week 23
+
+#14 10-Phase Multi-Agent Security Audit (Part 1)
+
+Execute Phases 1–6: Full repository topology reconstruction, threat modeling, independent multi-agent review (Auth, RLS, Backend, Frontend, Mobile, Crypto, Privacy/DP, Ads, Supply-Chain), exploit verification, and structured Security Review Report.
+
+Week 24
+
+#14 & #18 10-Phase Security Audit (Part 2) & Final Sign-Off
+
+Execute Phases 7–10: Minimal production patches, independent patch review, full validation pipeline (unit, Postgres 17 RLS, mobile, 3-browser Playwright + axe-core, fast-check invariants, 100% mutation kill rate, bundle budgets, SLSA/SBOM), clean re-audit (0 Critical/High), and final PROJECT_REPORT.md targeting 95–100/100.
+
+Reusable Weekly Execution Prompt for Claude Code
+
+Copy-paste this prompt at the start of each week (Weeks 1–24), filling in the week's target from the schedule above:
+
+This week's autonomous engineering sprint is **Week [X]** from `docs/ECHO_18_DOMAIN_ROADMAP.md`:
+- **Target Domain(s):** [e.g., Domain #3 — Native Mobile & Client Performance]
+- **Target Depth Upgrade:** [Depth 1 -> Depth 2] (or [Depth 2 -> Depth 3])
+- **Exact Deliverables:**
+  [Paste the bullet points for Week X from this roadmap]
+
+Non-Negotiable Execution Rules:
+1. Audit the current codebase for the target domain(s) first and write/update an ADR in `docs/adr/` documenting design, alternatives rejected, complexity, failure modes, and rollback strategy.
+2. Implement cleanly within bounded DDD contexts obeying all ESLint inward-dependency and 5-Way Social/Commercial Firewall rules. Keep `$0.00/month` free-tier compatibility.
+3. Prove correctness with real tests: unit tests, real Postgres 17 + `FORCE RLS` negative tests, mobile/web tests, `fast-check` property invariants, latency/memory benchmarks, and deliberate mutation tests (break the new rules on purpose and confirm tests catch 100%).
+4. Run the full CI verification gate—all previously built domains must remain 100% green with zero regressions.
+5. Commit cleanly in small logical chunks, push to `Chiranjeevi560/echo`, and update the Echo work log + `PROJECT_REPORT.md` readiness scorecard.

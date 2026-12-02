@@ -295,6 +295,39 @@ describe('OAuth PKCE', () => {
     expect((await call('GET', '/v1/export', ck)).status).toBe(200);
   });
 });
+describe('block, mute and report over HTTP', () => {
+  const pair = async () => { const a = await user(), b = await user(); await call('POST', '/v1/circle', a.ck, { handle: b.handle }); await call('POST', '/v1/circle', b.ck, { handle: a.handle }); return [a, b] as const; };
+  it('mute hides a person from my feed and threads only', async () => {
+    const [a, b] = await pair(); await publish(a);
+    const feed = async (u: U) => (await call('GET', '/v1/feed', u.ck)).body.items as { entityId: number; cards: { userId: number }[] }[];
+    const item = (await feed(b))[0]!;
+    expect(item.cards[0]!.userId).toBe(a.id);
+    await call('POST', `/v1/threads/${item.entityId}`, a.ck, { body: 'mine' });
+    expect((await call('POST', '/v1/mutes', b.ck, { userId: a.id })).status).toBe(200);
+    expect(await feed(b)).toEqual([]);
+    expect((await call('GET', `/v1/threads/${item.entityId}`, b.ck)).body.messages).toEqual([]);
+    expect((await feed(a)).length).toBe(1);
+    expect((await call('GET', '/v1/safety', b.ck)).body).toEqual({ blocked: [], muted: [{ id: a.id, handle: a.handle }] });
+    await call('DELETE', `/v1/mutes/${a.id}`, b.ck);
+    expect((await feed(b)).length).toBe(1);
+  });
+  it('block disconnects, and the blocked person cannot add back', async () => {
+    const [a, b] = await pair();
+    expect((await call('POST', '/v1/blocks', a.ck, { userId: b.id })).status).toBe(200);
+    expect((await call('GET', '/v1/circle', a.ck)).body.people).toEqual([]);
+    expect((await call('POST', '/v1/circle', b.ck, { handle: a.handle })).body.error).toBe('NO_SUCH_PERSON');
+    expect((await call('GET', '/v1/safety', a.ck)).body.blocked).toEqual([{ id: b.id, handle: b.handle }]);
+    expect((await call('POST', '/v1/blocks', (await user()).ck, { userId: a.id })).body.error).toBe('NO_SUCH_PERSON');
+  });
+  it('reports go in, and bad ones are refused', async () => {
+    const [a, b] = await pair(); await publish(a);
+    const card = (await call('GET', '/v1/feed', b.ck)).body.items[0].cards[0].cardId;
+    expect((await call('POST', '/v1/reports', b.ck, { kind: 'CARD', id: card, reason: 'SPAM', note: 'ads' })).status).toBe(200);
+    expect((await call('POST', '/v1/reports', b.ck, { kind: 'CARD', id: card, reason: 'NOPE' })).status).toBe(400);
+    expect((await call('POST', '/v1/reports', (await user()).ck, { kind: 'CARD', id: card, reason: 'SPAM' })).body.error).toBe('NOT_FOUND');
+    expect((await owner.query('SELECT reason, note FROM app.reports WHERE reporter_id=$1', [b.id])).rows).toEqual([{ reason: 'SPAM', note: 'ads' }]);
+  });
+});
 describe('limits and edges', () => {
   it('limits every class, per person', async () => {
     const tight = buildServer({ pool, origin: ORIGIN, devAuth: true, limits: { auth: BIG, read: [3, 3600], write: [3, 3600], capture: [3, 3600], events: [3, 3600], account: [3, 3600] } });

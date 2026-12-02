@@ -7,13 +7,14 @@ The five Wave 1 items are built and pass locally and in CI, with the gaps listed
 
 | Check | Result |
 |---|---|
-| Unit, property, database, API and extension-logic tests (real Postgres 17) | 112 of 112, ten runs in a row locally |
-| Browser tests in Chrome: passkeys, consent, drag, share target, threads, telemetry | 12 of 12 |
+| Unit, property, database, API and extension-logic tests (real Postgres 17) | 138 of 138 locally |
+| Mobile unit, component and production-bundle tests (Jest) | 19 of 19 locally |
+| Browser tests in Chrome: passkeys, consent, drag, share target, threads, telemetry, block and report | 20 of 20 locally (13 web, 7 phone build) |
 | axe WCAG 2.2 AA, light and dark, 320 px wide | No violations on the screens tested |
-| Hand-written mutations | 74 of 74 |
-| GitHub Actions, run 46774812632 | All three jobs passed: checks (112 tests), browser (14 passed in Chromium and Firefox, 1 screenshot-only test skipped), mutations (74 of 74) |
+| Hand-written mutations | 86 of 86 locally, across backend and mobile tests (81 on the first run; five gaps fixed) |
+| GitHub Actions, run 46774812632 (before the phone app) | All three jobs passed: checks (112 tests), browser (14 passed in Chromium and Firefox, 1 screenshot-only test skipped), mutations (74 of 74) |
 | Typecheck, lint, `npm audit`, SBOM | Clean |
-| App JavaScript, gzip | 8.3 KB (budget 25) |
+| Web app JavaScript, gzip | 9.1 KB (budget 25) |
 | Local page load | LCP about 44 ms, CLS 0, on one laptop with no network |
 | Server entry point | Started and answered |
 
@@ -23,10 +24,15 @@ The first CI run found one surviving mutation: a lock test depended on timing. T
 
 ## Phone apps (Expo)
 
-`apps/mobile` is one Expo codebase for iOS and Android. It bundles for both and passes 6 flow tests (24 of 24
-over four repeats) on its web build against the real API, including accessibility checks. It has not run on a
-real phone, simulator or emulator; native-only parts (keychain, haptics, the native gesture recognizer) are
-untested. Passkeys, the share sheet and notifications need a development build and a real domain.
+`apps/mobile` is one Expo codebase for iOS and Android; `apps/web` stays separate (9.1 KB). Both use the
+shared contract and OKLCH tokens in `packages/shared` (ADR 0004).
+
+- 19 mobile unit and component tests, including a check that the production bundle has no development sign-in.
+- 7 phone flow tests on the Expo web build against the real API, with accessibility checks.
+- Block, Mute and Report work on phone and web, backed by the database.
+
+It has not run on a real phone, simulator or emulator; native-only parts (keychain, haptics, the native gesture
+recognizer) are untested. Passkeys, the share sheet and notifications need a development build and a real domain.
 
 ## Not verified
 
@@ -66,7 +72,7 @@ One reviewer, the author. This is not the independent multi-agent audit.
 | E-5, E-6 | High | No sign-in; no rate limits | Fixed, tested |
 | E-7 | Medium | Sensitive and blocked checks use English keywords and URLs, so some sensitive items will be stored as ordinary and could reach ads | Open |
 | E-8 | Medium | In the web app, blocked links reach the server before being dropped. The extension checks on the device | Open |
-| E-9 | High | No block or report tool. App stores require both for social apps | Open |
+| E-9 | High | No block or report tool. App stores require both for social apps | Fixed: block, mute and report on phone and web; no moderator console yet |
 | E-10 | Low | Audit chain has no external anchor | Open |
 | E-11 | Low | Withdrawing and re-granting consent resets the draft cap | Accepted |
 | E-12 | Medium | Losing the only passkey means losing the account | Open |
@@ -87,17 +93,17 @@ Judgement, not measurement. Unbuilt work scores 0. Phone apps are a new, sixteen
 | Ingestion and privacy guard | 50 |
 | Anomaly engine | 50 |
 | Draft inbox and publishing | 75 |
-| Feed and collisions | 60 |
+| Feed and collisions | 65 |
 | Taste graph and Twin | 0 |
 | Feature store and MLOps | 0 |
 | Experimentation | 0 |
 | Monetization | 5 |
 | Culture Radar and analytics | 5 |
 | Web client and accessibility | 65 |
-| Phone apps | 35 |
+| Phone apps | 50 |
 | CI, supply chain and rollout | 40 |
 
-Mean: **36 of 100** (22 before this wave's work).
+Mean: **37 of 100** (22 before this wave's work).
 
 ## Cost and capacity
 

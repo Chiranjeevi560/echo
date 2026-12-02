@@ -1,0 +1,31 @@
+import { useState } from 'react';
+import { StyleSheet, Text } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { api, saveToken } from './api';
+import { useTheme } from './theme';
+import { Btn, Field, Screen, T, Toggle } from './ui';
+
+/* Development builds only. Creates an account on a local server with no proof of identity. */
+export function DevSignIn({ onDone, run }: { onDone: () => Promise<void>; run: (fn: () => Promise<unknown>) => Promise<void> }) {
+  const t = useTheme();
+  const [handle, setHandle] = useState(''), [country, setCountry] = useState('IN'), [adult, setAdult] = useState(false);
+  return (
+    <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }}>
+      <Screen>
+        <Text accessibilityRole="header" style={[st.logo, { fontSize: 56, color: t.fg, marginTop: 40 }]}>echo</Text>
+        <T>What you are really into, one card a day.</T>
+        <Field label="Handle" value={handle} onChangeText={setHandle} autoCapitalize="none" maxLength={20} />
+        <T kind="small" muted>3 to 20 lowercase letters, numbers or underscores.</T>
+        <Field label="Country code" value={country} onChangeText={(v) => setCountry(v.toUpperCase())} autoCapitalize="characters" maxLength={2} />
+        <Toggle testID="adult" label="I am 18 or older" text="Echo is for adults." value={adult} onChange={setAdult} />
+        <Btn testID="create" label="Create account" disabled={!adult} onPress={() => void run(async () => {
+          const r = await api<{ token: string }>('POST', '/v1/dev/session', { handle: handle.trim(), country, adult: true, client: 'mobile' });
+          await saveToken(r.token); await onDone();
+        })} />
+        <T kind="small" muted>Development build: passkey sign-in arrives with hosting.</T>
+      </Screen>
+    </SafeAreaView>
+  );
+}
+
+const st = StyleSheet.create({ logo: { fontSize: 24, fontWeight: '800', letterSpacing: -1 } });

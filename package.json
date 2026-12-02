@@ -14,11 +14,13 @@
     "typecheck": "tsc -p tsconfig.base.json --noEmit && tsc -p apps/mobile --noEmit",
     "lint": "eslint .",
     "test": "vitest run",
-    "check": "npm run typecheck && npm run lint && npm run test",
+    "check": "npm run typecheck && npm run lint && npm run -w @echo/mobile lint && npm run test && npm run -w @echo/mobile test",
     "build": "node apps/web/build.ts",
     "e2e": "npm run build && npm run -w @echo/mobile export:web && playwright test",
     "dev": "npm run build && node db/dev.ts",
-    "mutate": "node db/test/mutate.ts"
+    "mutate": "node db/test/mutate.ts",
+    "dev:phone": "npm run build && node db/dev.ts --phone",
+    "phone": "npm run -w @echo/mobile start"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",

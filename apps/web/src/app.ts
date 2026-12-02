@@ -1,11 +1,8 @@
+import { PURPOSES, REPORT_LABELS, REPORT_REASONS, type Draft, type FeedItem, type Me, type Message, type Privacy, type SafetyLists } from '../../../packages/shared/src/contracts/api.ts';
 import { api, ApiError, explain, passkeyAssert, passkeyRegister, passkeysWork, setTelemetry, track } from './api.ts';
 
-interface Privacy { ghost: boolean; taste: boolean; ads: boolean; partner: boolean; sensitive: boolean }
-interface Me { userId: number; handle: string; privacy: Privacy; needsChoice: boolean; gpc: boolean; fresh: boolean }
-interface Draft { id: number; type: string; proof: string; explanation: Explain; title: string; domain: string }
+type Item = FeedItem;
 interface Explain { count: number; usual: number; unit: string }
-interface Card { cardId: number; who: string; mine: boolean; title: string; domain: string; take: string | null; theme: string; proof: string; explanation: Explain }
-interface Item { kind: string; entityId: number; cards: Card[] }
 type Kid = Node | string | false | null | undefined;
 
 /* DOM helpers. Text is always a text node, so nothing people write is parsed as HTML. */
@@ -107,11 +104,6 @@ async function signIn(): Promise<void> {
 }
 
 /* Consent: three equal choices, nothing pre-selected, none harder to reach than another. */
-const PURPOSES: [keyof Privacy, string, string][] = [
-  ['taste', 'Personalization', 'Records what you view, tap, search, replay and save in Echo, on all your signed-in devices, to make drafts and rank your feed.'],
-  ['ads', 'Personalized ads', 'Uses that activity to choose ads in Echo. Extension and sensitive items are never used.'],
-  ['partner', 'Partner sharing', 'Lets ad partners match and measure across other apps and sites.'],
-  ['sensitive', 'Sensitive items', 'Stores things about health, beliefs, sexuality or politics. Never used for ads or drafts.']];
 async function setPrivacy(p: Partial<Privacy>): Promise<void> {
   me!.privacy = await api<Privacy>('PUT', '/v1/privacy', p);
   setTelemetry(me!.privacy.taste && !me!.privacy.ghost);
@@ -228,6 +220,22 @@ function swipe(el: HTMLElement, right: () => void, left: () => void): () => void
   return () => { done = false; v = 0; spring(0, 1); };
 }
 
+/* Report: a reason, an optional note, then a thank-you. Moderators see a copy of what was reported. */
+function report(kind: 'CARD' | 'MESSAGE' | 'USER', id: number, what: string): void {
+  let reason = '';
+  dialog(`Report ${what}`, (close) => [h('div', { class: 'stack', role: 'radiogroup', 'aria-label': 'Reason' }, ...REPORT_REASONS.map((r) => h('label', { class: 'check', for: `r-${r}` },
+      h('input', { type: 'radio', name: 'reason', id: `r-${r}`, onchange: () => { reason = r; } }), REPORT_LABELS[r]))),
+    field('note', 'Anything else (optional)', { maxlength: 500 }),
+    h('div', { class: 'two' }, btn('Cancel', close, 'btn quiet'), btn('Send report', async () => {
+      if (!reason) { toast('Pick a reason.'); return; }
+      await api('POST', '/v1/reports', { kind, id, reason, note: val('note') }); close(); toast('Thanks. Our team will review it.');
+    }, 'btn', { id: 'send-report' }))]);
+}
+async function blockOrMute(path: 'blocks' | 'mutes', userId: number, who: string): Promise<void> {
+  await api('POST', `/v1/${path}`, { userId }); await render();
+  toast(path === 'blocks' ? `Blocked @${who}. They can no longer see your cards or add you.` : `Muted @${who}. They are not told.`);
+}
+
 /* Friends */
 let seen: IntersectionObserver | null = null;
 function observe(el: HTMLElement, entity: number, card: number): void {
@@ -255,7 +263,11 @@ async function friends(): Promise<Kid[]> {
           ...i.cards.filter((x) => x.take).map((x) => h('div', { class: 'take' }, `${x.who}: “${x.take}”`)))) : cardEl(c, c.theme),
       h('div', { class: 'row' }, btn('Thread', () => thread(i.entityId, c.title), 'btn quiet sm', { 'aria-label': `Thread about ${c.title}` }),
         btn('Hide', () => { hidden.add(i.entityId); track({ type: 'HIDE', surface: 'feed', entity_id: i.entityId }); el.remove(); toast('Hidden'); }, 'btn quiet sm', { 'aria-label': `Hide ${c.title}` }),
-        ...i.cards.filter((x) => x.mine).map((x) => btn('Delete my card', async () => { await api('DELETE', `/v1/cards/${x.cardId}`); await render(); toast('Deleted'); }, 'btn quiet sm'))));
+        ...i.cards.filter((x) => x.mine).map((x) => btn('Delete my card', async () => { await api('DELETE', `/v1/cards/${x.cardId}`); await render(); toast('Deleted'); }, 'btn quiet sm')),
+        ...i.cards.filter((x) => !x.mine).flatMap((x) => [
+          btn('Report', () => report('CARD', x.cardId, `${x.who}'s card`), 'btn quiet sm', { 'aria-label': `Report ${x.who}'s card` }),
+          btn('Mute', () => blockOrMute('mutes', x.userId, x.who), 'btn quiet sm', { 'aria-label': `Mute ${x.who}` }),
+          btn('Block', () => blockOrMute('blocks', x.userId, x.who), 'btn quiet sm', { 'aria-label': `Block ${x.who}` })])));
     observe(el, i.entityId, c.cardId);
     return el;
   });
@@ -266,8 +278,9 @@ async function thread(entity: number, title: string): Promise<void> {
   track({ type: 'TAP', surface: 'thread', entity_id: entity });
   const list = h('div', { class: 'stack', role: 'log', 'aria-label': 'Messages' });
   const load = async () => {
-    const { messages } = await api<{ messages: { who: string; body: string }[] }>('GET', `/v1/threads/${entity}`);
-    list.replaceChildren(...(messages.length ? messages.map((m) => h('div', { class: 'msg' }, h('b', { class: 'small' }, m.who), h('p', {}, m.body))) : [h('p', { class: 'muted' }, 'No messages yet.')]));
+    const { messages } = await api<{ messages: Message[] }>('GET', `/v1/threads/${entity}`);
+    list.replaceChildren(...(messages.length ? messages.map((m) => h('div', { class: 'msg' }, h('b', { class: 'small' }, m.who), h('p', {}, m.body),
+      m.who !== 'You' && btn('Report', () => report('MESSAGE', m.id, 'message'), 'link', { 'aria-label': `Report message from ${m.who}` }))) : [h('p', { class: 'muted' }, 'No messages yet.')]));
   };
   await load();
   dialog(title, (close) => [list, h('form', { class: 'row', onsubmit: (e: Event) => { e.preventDefault(); void act(async () => {
@@ -297,13 +310,18 @@ async function log(): Promise<Kid[]> {
 /* You */
 async function ghost(): Promise<void> { await setPrivacy({ ghost: !me!.privacy.ghost }); await render(); toast(me!.privacy.ghost ? 'Ghost Mode on. Nothing is recorded.' : 'Ghost Mode off'); }
 async function you(): Promise<Kid[]> {
-  const { people } = await api<{ people: { id: number; handle: string; seesMe: boolean; iSee: boolean }[] }>('GET', '/v1/circle');
+  const [{ people }, safety] = await Promise.all([api<{ people: { id: number; handle: string; seesMe: boolean; iSee: boolean }[] }>('GET', '/v1/circle'), api<SafetyLists>('GET', '/v1/safety')]);
   return [h('h1', {}, `@${me!.handle}`),
     h('section', { class: 'panel', 'aria-label': 'Circle' }, h('h2', {}, 'Who sees your cards'), h('form', { class: 'row', onsubmit: (e: Event) => { e.preventDefault(); void act(async () => {
       const q = val('add').replace(/^@/, ''); track({ type: 'SEARCH', surface: 'circle', query: q }); await api('POST', '/v1/circle', { handle: q }); await render(); toast(`Added @${q}`);
     }); } }, h('input', { id: 'add', class: 'field', 'aria-label': 'Handle to add', placeholder: 'handle', autocapitalize: 'none', autocomplete: 'off' }), h('button', { class: 'btn' }, 'Add')),
       h('ul', { class: 'list' }, ...people.map((p) => h('li', {}, h('div', {}, `@${p.handle}`, h('p', { class: 'muted small' }, p.seesMe && p.iSee ? 'You see each other' : p.seesMe ? 'Sees your cards' : 'Shares with you')),
-        btn('Remove', async () => { await api('DELETE', `/v1/circle/${p.id}`); await render(); }, 'btn quiet sm', { 'aria-label': `Remove ${p.handle}` }))))),
+        h('div', { class: 'row' }, btn('Remove', async () => { await api('DELETE', `/v1/circle/${p.id}`); await render(); }, 'btn quiet sm', { 'aria-label': `Remove ${p.handle}` }),
+          btn('Report', () => report('USER', p.id, `@${p.handle}`), 'btn quiet sm', { 'aria-label': `Report ${p.handle}` }),
+          btn('Block', () => blockOrMute('blocks', p.id, p.handle), 'btn quiet sm', { 'aria-label': `Block ${p.handle}` })))))),
+    (safety.blocked.length || safety.muted.length) ? h('section', { class: 'panel', 'aria-label': 'Blocked and muted' }, h('h2', {}, 'Blocked and muted'),
+      h('ul', { class: 'list' }, ...[...safety.blocked.map((p) => ['blocks', 'Blocked', 'Unblock', p] as const), ...safety.muted.map((p) => ['mutes', 'Muted', 'Unmute', p] as const)].map(([path, state, verb, p]) =>
+        h('li', {}, h('div', {}, `@${p.handle}`, h('p', { class: 'muted small' }, state)), btn(verb, async () => { await api('DELETE', `/v1/${path}/${p.id}`); await render(); }, 'btn quiet sm', { 'aria-label': `${verb} ${p.handle}` }))))) : null,
     h('section', { class: 'panel', 'aria-label': 'Privacy' }, h('h2', {}, 'Privacy choices'), me!.gpc && h('p', { class: 'note' }, 'Global Privacy Control honored: partner sharing stays off.'),
       toggles((k) => me!.privacy[k], async (k, v) => { await setPrivacy({ [k]: v }); for (const [p] of PURPOSES) $(`#sw-${p}`)?.setAttribute('aria-checked', String(me!.privacy[p])); }),
       h('p', { class: 'muted small' }, 'Turning off Personalization deletes your log, drafts and activity.')),

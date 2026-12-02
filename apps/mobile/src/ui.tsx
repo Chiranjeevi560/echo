@@ -1,4 +1,4 @@
-import { createContext, useContext, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View, type TextInputProps, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DOMAIN, INK, useTheme } from './theme';
@@ -109,7 +109,8 @@ export function ToastHost({ children }: { children: ReactNode }) {
   const t = useTheme(), inset = useSafeAreaInsets();
   const [msg, setMsg] = useState<{ text: string; undo?: () => void } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const show: ToastFn = (text, undo) => { clearTimeout(timer.current); setMsg(undo ? { text, undo } : { text }); timer.current = setTimeout(() => setMsg(null), undo ? 5000 : 4000); };
+  // Stable across renders: screens depend on it, so a new identity would reload them every time a toast shows.
+  const show = useCallback<ToastFn>((text, undo) => { clearTimeout(timer.current); setMsg(undo ? { text, undo } : { text }); timer.current = setTimeout(() => setMsg(null), undo ? 5000 : 4000); }, []);
   return (
     <ToastCtx.Provider value={show}>
       {children}
