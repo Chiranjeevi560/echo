@@ -246,3 +246,46 @@ SRE, observability, store release), not because anything got worse.
 **Update, same day:** pushed `4603a5c` and `fbceed3`. CI run 46879044727 passed all three jobs: checks (138
 backend and 19 mobile tests, matrix scores match their rows), browser (22 of 22 in Chromium and Firefox) and
 mutations (86 of 86). D11-09 (green CI on the branch head) moved to verified; the platform score is unchanged at 26.
+
+## 11. Sprint 1: store blockers and open findings (2026-12-02)
+
+**Asked:** start the first sprint from the matrix.
+
+**Done (ADR 0005, migration 0005):**
+
+- **Retention jobs** (E-14): a job table claimed with `FOR UPDATE SKIP LOCKED`, purging old events, past drafts,
+  expired sessions, sign-in flows and rate windows, 10,000 rows a run, with backoff on failure. Runs every minute.
+- **Recovery codes** (E-12): ten codes, stored hashed, each works once with the handle. Plus "Add a passkey". On web
+  and phone.
+- **Terms and guidelines at sign-up**: the terms version is required to create an account and is asked for again
+  when it changes. Draft `/guidelines`, `/terms` and `/delete-account` pages (not reviewed by a lawyer).
+- **Moderation queue**: moderators listed in the database only; dismiss or remove; every decision audited; a
+  moderator never sees reports about themselves. Web only.
+- **Complete export**: one section per table, checked against the schema by a test.
+- **Phone deletion**: see the correction below.
+- **Operations**: `/healthz` and `/readyz`, request ids, JSON logs without personal data, clean shutdown on SIGTERM,
+  HSTS `preload`, `security.txt` when a contact is configured. Web budget tightened from 25 KB to 15 KB (10.0 KB now).
+
+**Correction to entry 10:** I wrote that the phone app had no Delete Account. That was wrong: my search output was cut
+off before the line. The real gap: deletion and export need a sign-in within five minutes, and the phone had no way
+to confirm identity, so both failed after five minutes. Development builds now confirm with a development-only
+route (locked out of production like dev sign-in, with a test). Store builds still need phone passkeys (D08-08).
+
+**Checked:** 159 backend tests, 19 mobile tests, 27 browser tests (Chromium), all passing locally. One test starts
+the real server, sends SIGTERM in the middle of a request and checks it completes. Deliberate breakages: 126 of 127
+caught. The survivor showed a test that failed for the wrong reason (an unknown moderator action tried on a report
+that was already closed). It was fixed and the breakage seen to fail; the full run was not repeated.
+
+**Mistakes:**
+
+- I started the mutation run as a child of a shell that exited. When I stopped it, it had applied the first
+  breakage (the anomaly variance floor) and not restored it, and my safety copy was taken after that, so it held
+  the broken file too. Lint caught it. The diff showed the breakage was that file's only change, so I restored it
+  from the last commit. From now on, long runs that rewrite files only run as tracked background tasks.
+- Several of my new tests were wrong at first: circle direction, a count that depended on other tests, a line that
+  could never fail. Each was fixed and re-run.
+
+**Scores:** 28 of 100 (was 26). The eleven controls stay `PARTIAL` until CI passes on them, per the matrix rule.
+
+**Open:** phone passkeys and real sign-in (need a domain); account suspension and DSA statements of reasons;
+legal review of the texts; a real security contact for `security.txt`. CI has not run on this sprint.

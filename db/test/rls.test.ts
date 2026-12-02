@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type pg from 'pg';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { runOneJob } from '../../apps/api/src/worker.ts';
 import { startPg, untilBlocked } from './pg.ts';
 import { asUser } from '../../apps/api/src/rlsContext.ts';
 
@@ -8,7 +9,7 @@ let db: ReturnType<typeof startPg>, owner: pg.Pool, api: pg.Pool;
 let a: number, b: number, n = 0;
 beforeAll(async () => { db = startPg(); await db.migrate(); owner = db.pool('owner'); api = db.pool('echo_api'); }, 60_000);
 afterAll(async () => { await owner?.end(); await api?.end(); db?.stop(); });
-const mk = async () => Number((await api.query("SELECT app.create_user($1,'IN','Asia/Kolkata',true) id", [`u_${++n}`])).rows[0].id);
+const mk = async () => Number((await api.query("SELECT app.create_user($1,'IN','Asia/Kolkata',true,1) id", [`u_${++n}`])).rows[0].id);
 const consent = (u: number) => asUser(api, u, (c) => c.query('SELECT app.set_privacy($1,false)', [{ ghost: false, taste: true }]));
 const draft = (u: number, slug = 'x/1') => asUser(api, u, async (c) => {
   const e = (await c.query("SELECT app.upsert_entity('MUSIC',$1,'https://x') id", [slug])).rows[0].id;
@@ -256,7 +257,7 @@ describe('rate limits and flows', () => {
     expect(r.filter(Boolean)).toHaveLength(1);
   });
   it('refuses minors at the database', async () => {
-    await expect(api.query("SELECT app.create_user('kid','IN','UTC',false)")).rejects.toThrow(/check/);
+    await expect(api.query("SELECT app.create_user('kid','IN','UTC',false,1)")).rejects.toThrow(/check/);
   });
 });
 
@@ -317,5 +318,87 @@ describe('block, mute and report', () => {
     expect((await owner.query('SELECT 1 FROM app.inner_circle WHERE owner_id=$1 AND member_id=$2', [a, b])).rowCount).toBe(1);
     await asUser(api, a, async (c) => expect((await c.query('SELECT * FROM app.mutes')).rowCount).toBe(0));
     await asUser(api, b, async (c) => expect((await c.query('SELECT * FROM app.safety_lists()')).rows.map((x) => x.kind)).toEqual(['MUTED']));
+  });
+});
+describe('retention jobs', () => {
+  const only = async (name: string) => {
+    await owner.query("UPDATE app.jobs SET next_run = now() + interval '1 day'");
+    await owner.query("UPDATE app.jobs SET next_run = now() - interval '1 second' WHERE name = $1", [name]);
+  };
+  it('a claimed job is skipped by other workers, never run twice', async () => {
+    await only('PURGE_FLOWS');
+    const c = await api.connect();
+    try {
+      await c.query('BEGIN');
+      expect((await c.query('SELECT app.claim_job() j')).rows[0].j).toBe('PURGE_FLOWS');
+      // Another worker does not wait for the lock and does not get the job.
+      expect((await api.query('SELECT app.claim_job() j')).rows[0].j).toBeNull();
+      await c.query("SELECT app.run_job('PURGE_FLOWS')");
+      await c.query('COMMIT');
+    } finally { c.release(); }
+    expect((await api.query('SELECT app.claim_job() j')).rows[0].j).toBeNull();
+    expect((await owner.query("SELECT runs > 0 AND next_run > now() ok FROM app.jobs WHERE name = 'PURGE_FLOWS'")).rows[0].ok).toBe(true);
+  });
+  it('purges only what is past its time', async () => {
+    await ev(a); await ev(b);
+    await owner.query("UPDATE app.user_behavior_events SET received_at = now() - interval '14 months' WHERE user_id = $1", [a]);
+    await draft(a, 'old/1'); await draft(b, 'new/1');
+    await owner.query("UPDATE app.draft_inbox SET draft_day = draft_day - 2 WHERE user_id = $1", [a]);
+    await owner.query("INSERT INTO app.sessions (token_hash, user_id, expires_at) VALUES (sha256('old'::bytea), $1, now() - interval '1 minute'), (sha256('live'::bytea), $1, now() + interval '1 day')", [a]);
+    for (const j of ['PURGE_EVENTS', 'PURGE_DRAFTS', 'PURGE_SESSIONS']) { await only(j); expect(await runOneJob(api)).toBe(j); }
+    expect((await events(a)).length).toBe(0); expect((await events(b)).length).toBe(1);
+    expect((await owner.query('SELECT user_id FROM app.draft_inbox WHERE user_id IN ($1,$2)', [a, b])).rows.map((r) => Number(r.user_id))).toEqual([b]);
+    expect((await owner.query("SELECT 1 FROM app.sessions WHERE token_hash IN (sha256('old'::bytea), sha256('live'::bytea))")).rowCount).toBe(1);
+  });
+  it('deletes at most 10,000 rows a run and stays due until done', async () => {
+    await owner.query(`INSERT INTO app.user_behavior_events (user_id, event_id, type, surface, source, sensitive, ads_eligible, occurred_at, received_at)
+      SELECT $1, gen_random_uuid(), 'TAP', 'feed', 'APP', false, false, now(), now() - interval '14 months' FROM generate_series(1, 10001)`, [a]);
+    await only('PURGE_EVENTS');
+    expect(await runOneJob(api)).toBe('PURGE_EVENTS');
+    expect((await events(a)).length).toBe(1);
+    expect(await runOneJob(api)).toBe('PURGE_EVENTS');
+    expect((await events(a)).length).toBe(0);
+    expect(await runOneJob(api)).toBeNull();
+  });
+  it('a failing job backs off and records why, without stopping the others', async () => {
+    await only('PURGE_FLOWS');
+    await owner.query('ALTER TABLE app.auth_flows RENAME TO auth_flows_away');
+    try { expect(await runOneJob(api)).toBe('PURGE_FLOWS'); } finally { await owner.query('ALTER TABLE app.auth_flows_away RENAME TO auth_flows'); }
+    const j = (await owner.query("SELECT failures, last_error, next_run > now() + interval '50 seconds' later FROM app.jobs WHERE name = 'PURGE_FLOWS'")).rows[0];
+    expect(j.failures).toBe(1); expect(j.last_error).toMatch(/auth_flows/); expect(j.later).toBe(true);
+  });
+  it('request roles cannot read or change the job table', async () => {
+    await expect(api.query('SELECT * FROM app.jobs')).rejects.toThrow(/permission/);
+    await expect(asUser(api, a, (c) => c.query("SELECT app.run_job('PURGE_EVENTS')"))).rejects.toThrow(/permission/);
+  });
+});
+describe('terms, recovery and moderation in the database', () => {
+  it('refuses an account without accepted terms, and never lowers an accepted version', async () => {
+    await expect(api.query("SELECT app.create_user('noterms','IN','UTC',true,0)")).rejects.toThrow(/terms/);
+    await asUser(api, a, (c) => c.query('SELECT app.accept_terms(0)'));
+    expect((await row(a)).terms_version).toBe(1);
+  });
+  it('a recovery code needs the right handle and works once', async () => {
+    const h = (s: string) => Buffer.from(createHash('sha256').update(s).digest());
+    const codes = Array.from({ length: 10 }, (_, i) => h(`code${i}`));
+    await expect(asUser(api, a, (c) => c.query('SELECT app.set_recovery_codes($1)', [codes.slice(0, 9)]))).rejects.toThrow(/ten/);
+    await asUser(api, a, (c) => c.query('SELECT app.set_recovery_codes($1)', [codes]));
+    expect((await api.query('SELECT app.use_recovery_code($1,$2) u', [await handle(b), codes[0]])).rows[0].u).toBeNull();
+    expect(Number((await api.query('SELECT app.use_recovery_code($1,$2) u', [await handle(a), codes[0]])).rows[0].u)).toBe(a);
+    expect((await api.query('SELECT app.use_recovery_code($1,$2) u', [await handle(a), codes[0]])).rows[0].u).toBeNull();
+    await expect(asUser(api, b, (c) => c.query('SELECT * FROM app.recovery_codes'))).rejects.toThrow(/permission/);
+  });
+  it('only moderators read the queue; one decision settles every report on the item', async () => {
+    await add(a, b); await add(b, a);
+    const m = await mk(); await add(a, m);
+    const d = (await draft(a))!; const card = Number((await publish(a, d)).rows[0].id);
+    for (const u of [b, m]) await asUser(api, u, (c) => c.query("SELECT app.report('CARD',$1,'SPAM','')", [card]));
+    await expect(asUser(api, b, (c) => c.query('SELECT * FROM app.mod_queue()'))).rejects.toThrow(/moderators only/);
+    await owner.query('INSERT INTO app.moderators VALUES ($1)', [m]);
+    const id = Number((await owner.query('SELECT report_id FROM app.reports WHERE card_id=$1 AND reporter_id=$2', [card, b])).rows[0].report_id);
+    await expect(asUser(api, m, (c) => c.query("SELECT app.mod_resolve($1,'BAN','')", [id]))).rejects.toThrow(/unknown action/);
+    await asUser(api, m, (c) => c.query("SELECT app.mod_resolve($1,'DISMISS','not spam')", [id]));
+    expect((await owner.query('SELECT DISTINCT status FROM app.reports WHERE card_id=$1', [card])).rows).toEqual([{ status: 'DISMISSED' }]);
+    expect((await owner.query('SELECT 1 FROM app.published_cards WHERE card_id=$1', [card])).rowCount).toBe(1);
   });
 });

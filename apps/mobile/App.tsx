@@ -1,3 +1,4 @@
+import { TERMS_VERSION } from '@echo/shared/contracts';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -6,6 +7,7 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { api, ApiError, explain, flush, loadToken, saveToken, setTelemetry, track } from './src/api';
 import { Friends, Log, PURPOSES, Tonight, You, type Ctx, type Me, type Privacy } from './src/screens';
+import { RecoverySignIn, TermsToggle } from './src/Recovery';
 import { useTheme } from './src/theme';
 import { Btn, Screen, Sheet, T, ToastHost, Toggle, useToast } from './src/ui';
 
@@ -55,6 +57,7 @@ function Shell() {
           </Pressable>
         ))}
       </SafeAreaView>
+      <Terms ctx={ctx} onAccepted={() => setMe((m) => (m ? { ...m, needsTerms: false } : m))} />
       <Consent ctx={ctx} />
     </View>
   );
@@ -71,9 +74,22 @@ function SignIn({ onDone, run }: { onDone: () => Promise<void>; run: Ctx['run'] 
     <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }}>
       <Screen>
         <Text accessibilityRole="header" style={[st.logo, { fontSize: 56, color: t.fg, marginTop: 40 }]}>echo</Text>
-        <T>Sign-in opens when Echo launches.</T>
+        <T>Sign-in with a passkey opens when Echo launches.</T>
+        <RecoverySignIn onDone={onDone} run={run} />
       </Screen>
     </SafeAreaView>
+  );
+}
+
+/* Asked again whenever the terms change. Consent waits until this is done. */
+function Terms({ ctx, onAccepted }: { ctx: Ctx; onAccepted: () => void }) {
+  const [ok, setOk] = useState(false);
+  return (
+    <Sheet title="Updated guidelines and terms" visible={ctx.me.needsTerms} onClose={() => undefined} canClose={false}>
+      <T>Please read and accept them to keep using Echo.</T>
+      <TermsToggle value={ok} onChange={setOk} />
+      <Btn testID="accept-terms" label="Continue" disabled={!ok} onPress={() => void ctx.run(async () => { await api('POST', '/v1/terms', { version: TERMS_VERSION }); onAccepted(); })} />
+    </Sheet>
   );
 }
 
@@ -85,7 +101,7 @@ function Consent({ ctx }: { ctx: Ctx }) {
     <Pressable testID={id} accessibilityRole="button" onPress={onPress} style={[st.choice, { borderColor: t.line, backgroundColor: t.surface }]}><Text style={{ color: t.fg, fontWeight: '500' }}>{label}</Text></Pressable>
   );
   return (
-    <Sheet title="Your data, your choice" visible={ctx.me.needsChoice} onClose={() => undefined} canClose={false}>
+    <Sheet title="Your data, your choice" visible={ctx.me.needsChoice && !ctx.me.needsTerms} onClose={() => undefined} canClose={false}>
       <T>Echo can record your activity to make your nightly drafts, choose ads and share with partners. You can change this any time in You.</T>
       {ctx.me.gpc && <T kind="small">Global Privacy Control honored: partner sharing stays off.</T>}
       <View style={{ flexDirection: 'row', gap: 8 }}>

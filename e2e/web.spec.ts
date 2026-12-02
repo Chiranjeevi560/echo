@@ -31,7 +31,7 @@ const call = (p: Page, method: string, path: string, body?: object) => p.evaluat
 async function dev(browser: Browser, opts: object = {}, privacy: object | null = { taste: true }): Promise<{ page: Page; handle: string }> {
   const page = await open(browser, opts), handle = `w_${++n}`;
   await page.goto(ORIGIN);
-  expect(await call(page, 'POST', '/v1/dev/session', { handle, country: 'IN', adult: true })).toBe(200);
+  expect(await call(page, 'POST', '/v1/dev/session', { handle, country: 'IN', adult: true, terms: 1 })).toBe(200);
   if (privacy) expect(await call(page, 'PUT', '/v1/privacy', privacy)).toBe(200);
   await page.reload();
   await expect(page.getByRole('navigation')).toBeVisible();
@@ -63,7 +63,7 @@ test('passkey sign-up, sign-out, sign-in and step-up', async ({ browser, browser
   await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } });
   await p.goto(ORIGIN);
   await axe(p, 'sign in');
-  await p.getByLabel('Handle').fill('passkey_fan'); await p.getByLabel('Country code').fill('IN'); await p.getByLabel('I am 18 or older').check();
+  await p.getByLabel('Handle').fill('passkey_fan'); await p.getByLabel('Country code').fill('IN'); await p.getByLabel('I am 18 or older').check(); await p.getByLabel(/I agree to the community guidelines/).check();
   await p.getByRole('button', { name: 'Create account with a passkey' }).click();
   await p.getByRole('button', { name: 'Essential only' }).click();
   await p.getByRole('link', { name: 'You' }).click();
@@ -233,5 +233,85 @@ test('report and block from the web feed', async ({ browser }) => {
   await p.getByRole('link', { name: 'You' }).click();
   await expect(p.getByRole('button', { name: `Unblock ${a.handle}` })).toBeVisible();
   await axe(p, 'you with blocked');
+  await clean(p);
+});
+
+test('recovery codes restore access after every passkey is lost', async ({ browser, browserName }) => {
+  test.skip(browserName !== 'chromium', 'needs a virtual authenticator');
+  const p = await open(browser);
+  const cdp = await p.context().newCDPSession(p);
+  await cdp.send('WebAuthn.enable');
+  const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } });
+  await p.goto(ORIGIN);
+  await p.getByRole('button', { name: 'Create account with a passkey' }).click(); // the browser blocks it: terms not accepted
+  await expect(p.getByRole('heading', { name: 'New here?' })).toBeVisible();
+  await p.getByLabel('Handle').fill('lost_keys'); await p.getByLabel('I am 18 or older').check(); await p.getByLabel(/I agree to the community guidelines/).check();
+  await p.getByRole('button', { name: 'Create account with a passkey' }).click();
+  await p.getByRole('button', { name: 'Essential only' }).click();
+  await p.getByRole('link', { name: 'You' }).click();
+  await p.getByRole('button', { name: 'Recovery codes' }).click();
+  await expect(p.locator('#codes li')).toHaveCount(10);
+  const codes = await p.locator('#codes li').allInnerTexts();
+  await axe(p, 'recovery codes');
+  await p.getByRole('button', { name: 'I saved them' }).click();
+  await p.getByRole('button', { name: 'Sign out' }).click();
+  await cdp.send('WebAuthn.clearCredentials', { authenticatorId }); // the phone is lost
+  await p.getByRole('button', { name: 'Lost your passkey? Use a recovery code' }).click();
+  const dlg = p.getByRole('dialog');
+  await dlg.getByLabel('Handle').fill('lost_keys'); await dlg.getByLabel('Recovery code').fill(codes[3]!.toLowerCase());
+  await axe(p, 'recover');
+  await p.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await p.getByRole('link', { name: 'You' }).click();
+  await expect(p.getByRole('heading', { name: '@lost_keys' })).toBeVisible();
+  await p.getByRole('button', { name: 'Add a passkey' }).click();
+  await expect(p.getByText('Passkey added')).toBeVisible();
+  await p.getByRole('button', { name: 'Sign out' }).click();
+  await p.getByRole('button', { name: 'Sign in with a passkey' }).click();
+  await expect(p.getByRole('heading', { name: '@lost_keys' })).toBeVisible();
+  await clean(p);
+});
+test('updated terms are asked for again before anything else', async ({ browser }) => {
+  const { page: p, handle } = await dev(browser);
+  await owner.query('UPDATE app.users SET terms_version = 0 WHERE handle = $1', [handle]);
+  await p.reload();
+  await expect(p.getByRole('heading', { name: 'Updated guidelines and terms' })).toBeVisible();
+  await axe(p, 'terms');
+  await p.getByRole('button', { name: 'Continue' }).click();
+  await expect(p.getByRole('heading', { name: 'Updated guidelines and terms' })).toBeVisible(); // not ticked yet
+  await p.getByLabel(/I agree to the community guidelines/).check();
+  await p.getByRole('button', { name: 'Continue' }).click();
+  await expect(p.getByRole('heading', { name: 'Updated guidelines and terms' })).toHaveCount(0);
+  expect((await owner.query('SELECT terms_version FROM app.users WHERE handle = $1', [handle])).rows[0].terms_version).toBe(1);
+  await clean(p);
+});
+test('a moderator removes a reported card', async ({ browser }) => {
+  const a = await dev(browser), b = await dev(browser), m = await dev(browser);
+  for (const [x, y] of [[a, b], [b, a]] as const) expect(await call(x.page, 'POST', '/v1/circle', { handle: y.handle })).toBe(200);
+  await obsess(a.page);
+  const d = await a.page.evaluate(async () => (await (await fetch('/v1/drafts')).json()).drafts[0].id);
+  expect(await call(a.page, 'POST', `/v1/drafts/${d}/publish`, { theme: 'rings', take: 'awful take' })).toBe(200);
+  const card = await b.page.evaluate(async () => (await (await fetch('/v1/feed')).json()).items[0].cards[0].cardId);
+  expect(await call(b.page, 'POST', '/v1/reports', { kind: 'CARD', id: card, reason: 'HATE', note: 'cruel' })).toBe(200);
+  await owner.query('INSERT INTO app.moderators SELECT user_id FROM app.users WHERE handle = $1', [m.handle]);
+  await m.page.reload(); await m.page.getByRole('link', { name: 'You' }).click();
+  // Other tests in this run file reports too, so look for this one rather than a count.
+  await expect(m.page.getByRole('heading', { name: /^Reports to review/ })).toBeVisible();
+  const item = m.page.getByRole('listitem').filter({ hasText: '“Husn / awful take”' });
+  await expect(item).toBeVisible();
+  await axe(m.page, 'moderation');
+  await item.getByRole('button', { name: /^Remove reported card/ }).click();
+  await expect(m.page.getByText('“Husn / awful take”')).toHaveCount(0);
+  expect((await owner.query('SELECT 1 FROM app.published_cards WHERE card_id = $1', [card])).rowCount).toBe(0);
+  await b.page.reload(); await b.page.getByRole('link', { name: 'You' }).click();
+  await expect(b.page.getByRole('heading', { name: /Reports to review/ })).toHaveCount(0);
+  for (const x of [a, b, m]) await clean(x.page);
+});
+test('guidelines, terms and the account deletion page are public and accessible @all', async ({ browser }) => {
+  const p = await open(browser);
+  for (const [path, title] of [['/guidelines', 'Community guidelines'], ['/terms', 'Terms'], ['/delete-account', 'Delete your account']]) {
+    await p.goto(ORIGIN + path);
+    await expect(p.getByRole('heading', { level: 1, name: title })).toBeVisible();
+    await axe(p, path);
+  }
   await clean(p);
 });

@@ -3,7 +3,8 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 const A = 'packages/shared/src/math/anomalyCusumEwma.ts', C = 'packages/shared/src/math/collisionStacker.ts', G = 'packages/shared/src/privacy/sensitiveCategoryGuard.ts',
   Q = 'db/migrations/0001_core.sql', T = 'db/migrations/0002_identity_telemetry.sql', S = 'apps/api/src/server.ts', H = 'apps/api/src/auth.ts', O = 'apps/api/src/routes.ts', R = 'apps/api/src/rlsContext.ts', P = 'apps/extension/src/plays.ts',
-  F = 'db/migrations/0004_safety.sql', D = 'apps/api/src/devAuth.ts', K = 'apps/mobile/src/capture.ts';
+  F = 'db/migrations/0004_safety.sql', D = 'apps/api/src/devAuth.ts', K = 'apps/mobile/src/capture.ts',
+  N = 'db/migrations/0005_sprint1.sql', W = 'apps/api/src/worker.ts', MAIN = 'apps/api/src/main.ts';
 const M: [string, string, string][] = [
   [A, 'Math.max(0.25, 0.25 * mean)', '1e-4'], [A, 'cusumPos: fired ? 0 : pos', 'cusumPos: pos'], [A, 's.sampleCount >= p.warmup', 'true'], [A, 'const clipped = warm ?', 'const clipped = !warm ?'],
   [C, 'age < 0 ||', ''], [C, '`${c.userId}:${c.localDay}`', '`${c.userId}`'], [C, 'if (!held || better(c, held)) daily', 'daily'],
@@ -34,6 +35,33 @@ const M: [string, string, string][] = [
   [O, "AND NOT EXISTS (SELECT 1 FROM app.mutes m WHERE m.muter_id = app.uid() AND m.muted_id = p.user_id)`);", '`);'], [O, 'AND NOT EXISTS (SELECT 1 FROM app.mutes m WHERE m.muter_id = app.uid() AND m.muted_id = t.user_id) ORDER BY', 'ORDER BY'],
   [D, "if (env.NODE_ENV !== 'development') throw", "if (false) throw"], [D, "if (new URL(origin).hostname !== 'localhost') throw", 'if (false) throw'],
   [K, ".replace(/https?:\\/\\/\\S+/g, ' ')", ''], [K, "if (!/^https:\\/\\//.test(url)) return null;", ''],
+  // Sprint 1 (ADR 0005): terms, recovery codes, moderation, retention jobs, export, operations.
+  [N, 'IF p_terms IS NULL OR p_terms < 1 THEN', 'IF false THEN'], [N, 'WHERE user_id = app.uid() AND terms_version < p_version', 'WHERE user_id = app.uid()'],
+  [N, 'IF cardinality(p_hashes) <> 10 THEN', 'IF false THEN'], [N, 'DELETE FROM app.recovery_codes WHERE user_id = app.uid();\n  INSERT', 'INSERT'],
+  [N, 'WHERE x.handle = p_handle AND r.user_id = x.user_id', 'WHERE r.user_id = x.user_id'],
+  [N, 'DELETE FROM app.recovery_codes r USING app.users x WHERE x.handle = p_handle AND r.user_id = x.user_id AND r.code_hash = p_hash RETURNING r.user_id INTO u;',
+    'SELECT r.user_id INTO u FROM app.recovery_codes r JOIN app.users x ON r.user_id = x.user_id WHERE x.handle = p_handle AND r.code_hash = p_hash;'],
+  [N, "IF NOT app.is_moderator() THEN RAISE EXCEPTION 'moderators only' USING ERRCODE = '42501'; END IF;\n  RETURN QUERY", 'RETURN QUERY'],
+  [N, "IF NOT app.is_moderator() THEN RAISE EXCEPTION 'moderators only' USING ERRCODE = '42501'; END IF;\n  SELECT * INTO r", 'SELECT * INTO r'],
+  [N, 'AND r.target_user_id IS DISTINCT FROM app.uid()', ''], [N, 'IF r.target_user_id = app.uid() THEN', 'IF false THEN'],
+  [N, "IF r.kind = 'CARD' THEN DELETE FROM app.published_cards WHERE card_id = r.card_id; END IF;", ''],
+  [N, "WHERE report_id = p_report AND status IN ('OPEN', 'REVIEWING') FOR UPDATE", 'WHERE report_id = p_report FOR UPDATE'], [N, "ELSIF p_action <> 'DISMISS' THEN", 'ELSIF false THEN'],
+  [N, 'AND kind = r.kind AND coalesce(card_id, message_id, target_user_id) = coalesce(r.card_id, r.message_id, r.target_user_id)', 'AND report_id = p_report'],
+  [N, 'FOR UPDATE SKIP LOCKED LIMIT 1', 'LIMIT 1'], [N, 'WHERE next_run <= now() ORDER BY', 'ORDER BY'],
+  [N, "WHERE received_at < now() - interval '13 months' LIMIT lim", 'LIMIT lim'], [N, 'WHERE d.draft_day < (now() AT TIME ZONE u.zone)::date LIMIT lim', 'LIMIT lim'],
+  [N, "FROM app.sessions WHERE expires_at < now() LIMIT lim", 'FROM app.sessions LIMIT lim'], [N, 'CASE WHEN n >= lim THEN now() ELSE now() + every END', 'now() + every'],
+  [N, 'lim constant integer := 10000', 'lim constant integer := 100000'], [N, 'next_run = now() + least(', 'next_run = now() - least('],
+  [N, "'blocks', (SELECT", "'blockz', (SELECT"], [N, 'WHERE r.reporter_id = me.id', 'WHERE r.target_user_id = me.id'],
+  [W, "await c.query('ROLLBACK TO SAVEPOINT job');", ''], [W, "await c.query('SELECT app.job_failed($1,$2)', [name, (e as Error).message]);", ''],
+  [MAIN, '  await worker?.stop();\n  await app.close();\n', ''], [MAIN, 'process.once(s, () => void shutdown(s))', 'void s'],
+  [MAIN, "const worker = process.env.ECHO_WORKER === '0' ? null : startWorker(pool, app.log);", 'const worker = null as null | { stop(): Promise<void> };'],
+  [S, 'if (cfg.probe) return;', ''], [S, 'includeSubDomains; preload', 'includeSubDomains'], [S, "path: r.url.split('?')[0]", 'path: r.url'],
+  [S, 'message: e.message, stack', 'message: e.message, detail: (e as Error & { detail?: string }).detail, stack'], [S, "typeof h === 'string' && REQUEST_ID.test(h)", "typeof h === 'string'"],
+  [S, "pool.query('SELECT 1').then(() => true, () => false)", 'Promise.resolve(true)'],
+  [H, "{ config: { stepUp: true, rate: 'account' } }, async (req) => {\n    const codes", "{ config: { rate: 'account' } }, async (req) => {\n    const codes"],
+  [H, "'/v1/auth/passkey/add/options', { config: { stepUp: true, rate: 'auth' } }", "'/v1/auth/passkey/add/options', { config: { rate: 'auth' } }"],
+  [H, 'hash(normalizeCode(req.body.code))', 'hash(req.body.code)'], [H, "if (devAuth) app.post('/v1/dev/stepup'", "app.post('/v1/dev/stepup'"],
+  [O, 'needsTerms: u.terms_version < TERMS_VERSION', 'needsTerms: false'], [O, "'/v1/ops/reports/:id', { config: { stepUp: true }, schema", "'/v1/ops/reports/:id', { schema"],
 ];
 const passes = () => spawnSync('npx', ['vitest', 'run'], { stdio: 'ignore' }).status === 0
   && spawnSync('npx', ['jest', '--ci', 'test/capture.test.ts', 'test/components.test.tsx'], { cwd: 'apps/mobile', stdio: 'ignore' }).status === 0;

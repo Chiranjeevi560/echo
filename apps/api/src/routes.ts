@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type pg from 'pg';
 import { evaluateBehavioralAnomaly } from '../../../packages/shared/src/math/anomalyCusumEwma.ts';
-import { EVENT_TYPES, REPORT_KINDS, REPORT_REASONS, type FeedResponse, type Message, type Person, type SafetyLists } from '../../../packages/shared/src/contracts/api.ts';
+import { EVENT_TYPES, REPORT_KINDS, TERMS_VERSION, REPORT_REASONS, type FeedResponse, type Message, type Person, type SafetyLists } from '../../../packages/shared/src/contracts/api.ts';
 import { buildStackedFeed, type FriendCard } from '../../../packages/shared/src/math/collisionStacker.ts';
 import { localHour } from '../../../packages/shared/src/privacy/circadianZone.ts';
 import { cleanText, guardCapture, isSecretText, isSpecialCategory } from '../../../packages/shared/src/privacy/sensitiveCategoryGuard.ts';
@@ -25,7 +25,23 @@ export function coreRoutes(app: FastifyInstance, { pool, now = () => new Date(),
   app.get('/v1/me', async (req) => run(req, async (c) => {
     if (isGpc(req)) await c.query('SELECT app.apply_gpc()');
     const u = await self(c);
-    return { userId: Number(u.user_id), handle: u.handle, privacy: privacy(u), needsChoice: u.consent_choice_at === null, gpc: isGpc(req), fresh: session(req).fresh };
+    const moderator = (await c.query('SELECT app.is_moderator() m')).rows[0].m as boolean;
+    return { userId: Number(u.user_id), handle: u.handle, privacy: privacy(u), needsChoice: u.consent_choice_at === null, needsTerms: u.terms_version < TERMS_VERSION,
+      moderator, gpc: isGpc(req), fresh: session(req).fresh };
+  }));
+  app.post<{ Body: { version: number } }>('/v1/terms', { schema: { body: body(['version'], { version: { const: TERMS_VERSION } }) } }, async (req) => run(req, async (c) => {
+    await c.query('SELECT app.accept_terms($1)', [req.body.version]);
+    return { ok: true };
+  }));
+
+  // Moderation queue: the database refuses anyone not listed in app.moderators (ADR 0005).
+  app.get('/v1/ops/reports', async (req) => run(req, async (c) => ({
+    reports: (await c.query('SELECT * FROM app.mod_queue()')).rows.map((r) => ({ id: Number(r.report_id), kind: r.kind, reason: r.reason, note: r.note, snapshot: r.snapshot, target: r.target, at: r.reported_at })),
+  })));
+  app.post<{ Params: { id: number }; Body: { action: 'ACT' | 'DISMISS'; note?: string } }>('/v1/ops/reports/:id', { config: { stepUp: true }, schema: { params: idParam,
+    body: body(['action'], { action: { enum: ['ACT', 'DISMISS'] }, note: { type: 'string', maxLength: 500 } }) } }, async (req) => run(req, async (c) => {
+    await c.query('SELECT app.mod_resolve($1,$2,$3)', [req.params.id, req.body.action, req.body.note ?? '']);
+    return { ok: true };
   }));
   app.put<{ Body: object }>('/v1/privacy', {
     schema: { body: body([], Object.fromEntries(['ghost', 'taste', 'ads', 'partner', 'sensitive'].map((k) => [k, { type: 'boolean' }]))) },
@@ -172,12 +188,7 @@ export function coreRoutes(app: FastifyInstance, { pool, now = () => new Date(),
     await c.query('DELETE FROM app.inner_circle WHERE (owner_id=$1 AND member_id=$2) OR (owner_id=$2 AND member_id=$1)', [uid, req.params.id]);
     return { ok: true };
   }));
-  app.get('/v1/export', { config: { stepUp: true, rate: 'account' } }, async (req) => run(req, async (c) => {
-    const own = async (t: string) => (await c.query(`SELECT * FROM app.${t} WHERE user_id = app.uid()`)).rows;
-    const u = await self(c);
-    return { user: u, captures: await own('captures'), baselines: await own('user_anomaly_baselines'), drafts: await own('draft_inbox'), cards: await own('published_cards'),
-      events: await own('user_behavior_events'), devices: await own('devices'), messages: await own('thread_messages'), circle: (await c.query('SELECT * FROM app.people()')).rows };
-  }));
+  app.get('/v1/export', { config: { stepUp: true, rate: 'account' } }, async (req) => run(req, async (c) => (await c.query('SELECT app.export_me() e')).rows[0].e));
   app.delete('/v1/me', { config: { stepUp: true, rate: 'account' } }, async (req, rep) => {
     await run(req, (c) => c.query('SELECT app.delete_me()'));
     setCookie(rep, SESSION_COOKIE, '', 0);

@@ -2,7 +2,11 @@
 // shows every client and route that must follow.
 
 export interface Privacy { ghost: boolean; taste: boolean; ads: boolean; partner: boolean; sensitive: boolean }
-export interface Me { userId: number; handle: string; privacy: Privacy; needsChoice: boolean; gpc: boolean; fresh: boolean }
+export interface Me { userId: number; handle: string; privacy: Privacy; needsChoice: boolean; needsTerms: boolean; moderator: boolean; gpc: boolean; fresh: boolean }
+
+/** Bump when the terms or community guidelines change; everyone is asked to accept again. */
+export const TERMS_VERSION = 1;
+export interface ModReport { id: number; kind: 'CARD' | 'MESSAGE' | 'USER'; reason: string; note: string | null; snapshot: string | null; target: string | null; at: string }
 export interface Explanation { count: number; usual: number; unit: string; z?: number }
 export interface Draft { id: number; type: string; proof: 'LOGGED' | 'VERIFIED'; explanation: Explanation; title: string; domain: string }
 export interface DraftsResponse { open: boolean; posted: boolean; drafts: Draft[] }
@@ -45,7 +49,9 @@ export const ERROR_TEXT: Readonly<Record<string, string>> = {
   CONSENT_NEEDED: 'Turn on Personalization in You to save things.', SENSITIVE_CONSENT_NEEDED: 'This looks sensitive. Turn on Sensitive items in You to save it.',
   NO_SUCH_PERSON: 'No one has that handle.', CIRCLE_FULL: 'Your circle is full at 25 people.', DRAFT_NOT_FOUND: 'That draft is gone.', PASSKEY_REJECTED: 'That passkey did not work.',
   WRONG_PASSKEY: 'That passkey belongs to another account.', FLOW_EXPIRED: 'That took too long. Start again.', FORBIDDEN: 'You cannot do that.', NOT_FOUND: 'That is gone.',
-  STEP_UP: 'For your safety, confirm it is you, then try again.', BAD_REQUEST: 'Check what you entered and try again.',
+  STEP_UP: 'For your safety, confirm it is you, then try again.', RECOVERY_REJECTED: 'That handle and code do not match an unused recovery code.',
+  TERMS: 'Accept the community guidelines and terms to continue.',
+  PHONE_STEP_UP: 'To confirm it is you, sign out and sign in again, then try within five minutes.', BAD_REQUEST: 'Check what you entered and try again.',
 };
 export const BLOCKED_TEXT: Readonly<Record<string, string>> = { FINANCE: 'a banking or payment page', MEDICAL_RECORD: 'a medical record', CREDENTIAL: 'a password, code or card number', PRIVATE_HOST: 'a private address' };
 export function errorText(code: string, reason?: string): string {

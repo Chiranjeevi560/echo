@@ -32,15 +32,15 @@ sprint (see `CLAUDE.md`). First audit: 2026-12-02, at commit `9c737b4` plus the 
 | D05 Telemetry, identity graph and feature store | 13 | 4 | 4 | 5 | 0 | 43 |
 | D06 ML, taste graph, ranking and experimentation | 16 | 3 | 0 | 13 | 0 | 19 |
 | D07 Advertising and commercial intelligence | 19 | 2 | 1 | 15 | 1 | 13 |
-| D08 Security and cryptography | 19 | 10 | 1 | 5 | 3 | 55 |
-| D09 Privacy engineering and legal compliance | 18 | 6 | 3 | 7 | 2 | 40 |
-| D10 Trust, safety and integrity | 15 | 5 | 2 | 7 | 1 | 39 |
+| D08 Security and cryptography | 19 | 10 | 2 | 4 | 3 | 57 |
+| D09 Privacy engineering and legal compliance | 18 | 6 | 4 | 6 | 2 | 42 |
+| D10 Trust, safety and integrity | 15 | 5 | 4 | 5 | 1 | 44 |
 | D11 CI/CD, supply chain and quality | 16 | 8 | 3 | 4 | 1 | 58 |
-| D12 Reliability and disaster recovery | 13 | 0 | 1 | 10 | 2 | 3 |
-| D13 Observability and dashboards | 10 | 0 | 1 | 9 | 0 | 4 |
+| D12 Reliability and disaster recovery | 13 | 0 | 3 | 8 | 2 | 9 |
+| D13 Observability and dashboards | 10 | 0 | 3 | 7 | 0 | 12 |
 | D14 Discovery, growth, SEO, GEO and ASO | 14 | 0 | 0 | 14 | 0 | 0 |
 | D15 Store release, FinOps, i18n and readiness | 14 | 0 | 1 | 10 | 3 | 3 |
-| **All** | 227 | 47 | 37 | 127 | 16 | **26** |
+| **All** | 227 | 47 | 45 | 119 | 16 | **28** |
 <!-- scores:end -->
 
 ## Decisions this matrix needs from the product owner
@@ -101,7 +101,7 @@ sprint (see `CLAUDE.md`). First audit: 2026-12-02, at commit `9c737b4` plus the 
 
 | ID | Requirement | Acceptance gate | Status | Phase | Evidence or gap |
 |---|---|---|---|---|---|
-| D03-01 | Small web client | Core JavaScript at or under 15 KB gzip, enforced in CI | PARTIAL | P1 | 9.1 KB, but the CI budget is 25 KB |
+| D03-01 | Small web client | Core JavaScript at or under 15 KB gzip, enforced in CI | PARTIAL | P1 | Passes locally (sprint 1); promote after CI. Budget now 15 KB in `apps/web/build.ts`; app is 10.0 KB |
 | D03-02 | Core Web Vitals | LCP under 1.8 s, INP under 100 ms, CLS under 0.05, on a throttled profile in CI | PARTIAL | P2 | LCP and CLS checked locally with no throttling; INP not measured |
 | D03-03 | WCAG 2.2 AA | axe finds no violations on every screen, light and dark | VERIFIED_100 | P1 | `e2e/web.spec.ts` in Chromium and Firefox in CI |
 | D03-04 | Three browser engines | Playwright runs Chromium, Firefox and WebKit in CI | PARTIAL | P1 | No WebKit: it needs a TLS test host |
@@ -123,7 +123,7 @@ sprint (see `CLAUDE.md`). First audit: 2026-12-02, at commit `9c737b4` plus the 
 | D04-01 | Ordered SQL migrations | All migrations apply to a fresh Postgres 17 in CI | VERIFIED_100 | P1 | `db/test/pg.ts` in the CI check job |
 | D04-02 | Expand-and-contract migrations | CI applies each new migration to a database seeded at the previous version with data and runs the tests | NOT_STARTED | P2 | None |
 | D04-03 | UNLOGGED sliding-window rate tables | Exact counts under concurrency; window overlap correct | VERIFIED_100 | P1 | `db/test/rls.test.ts` rate tests |
-| D04-04 | SKIP LOCKED job queue and retention worker | Worker purges expired drafts, old telemetry and withdrawn-consent data on a schedule; two workers never take the same job | PARTIAL | P1 | Purge functions exist and are tested; no queue or scheduler (finding E-14) |
+| D04-04 | SKIP LOCKED job queue and retention worker | Worker purges expired drafts, old telemetry and withdrawn-consent data on a schedule; two workers never take the same job | PARTIAL | P1 | Passes locally (sprint 1); promote after CI. `app.jobs`, `claim_job` with SKIP LOCKED, 10,000-row batches, backoff; worker in `main.ts`; `rls.test.ts` "retention jobs" |
 | D04-05 | Live threads | LISTEN/NOTIFY to server-sent events; new message appears without reload | NOT_STARTED | P2 | Threads reload on demand |
 | D04-06 | Hot tables tuned | `fillfactor = 80` on hot update tables; test shows HOT updates | NOT_STARTED | P2 | None |
 | D04-07 | Query plan gates | Key queries checked with EXPLAIN in CI; a sequential scan on a large table fails | NOT_STARTED | P3 | None |
@@ -208,11 +208,11 @@ All of D07 sits behind the ADR 0003 limits: consent, GPC, no sensitive, health o
 | D08-03 | Passkeys on the web | Register, sign in, forged responses fail | VERIFIED_100 | P1 | API tests and Chrome virtual authenticator e2e |
 | D08-04 | OAuth with PKCE | Single-use state, bound to the starting browser | VERIFIED_100 | P1 | `api.test.ts` against a local provider |
 | D08-05 | Real sign-in providers | Sign in with Apple (with private relay email) and Google work end to end | EXTERNAL_BLOCKED | P2 | Needs developer accounts and a domain |
-| D08-06 | Recovery codes | Hashed, single-use codes restore access when every passkey is lost | NOT_STARTED | P1 | Finding E-12 |
+| D08-06 | Recovery codes | Hashed, single-use codes restore access when every passkey is lost | PARTIAL | P1 | Passes locally (sprint 1); promote after CI. `/v1/auth/recovery*`, add-a-passkey; API, database and web e2e with the passkey wiped; phone e2e |
 | D08-07 | Step-up within 300 seconds | Export, deletion and extension tokens need a recent sign-in of the same account | VERIFIED_100 | P1 | `api.test.ts` step-up tests |
 | D08-08 | Passkeys on the phone | Native passkey sign-in on iOS and Android | EXTERNAL_BLOCKED | P2 | Needs a domain for associated domains |
 | D08-09 | Rate limits | Per class and per person, plus sign-in per address | VERIFIED_100 | P1 | `api.test.ts` limit tests |
-| D08-10 | Security headers | HSTS with preload, COOP, CORP, CSP, Permissions-Policy, nosniff, and `/.well-known/security.txt` | PARTIAL | P1 | Headers set; HSTS lacks `preload`; no security.txt |
+| D08-10 | Security headers | HSTS with preload, COOP, CORP, CSP, Permissions-Policy, nosniff, and `/.well-known/security.txt` | PARTIAL | P1 | Passes locally (sprint 1); promote after CI. HSTS `preload`; `security.txt` when `ECHO_SECURITY_CONTACT` is set (needs a real address at deploy) |
 | D08-11 | Session cookies and CSRF | `__Host-` cookie, HttpOnly, Secure, Lax; cross-site writes refused | VERIFIED_100 | P1 | `api.test.ts` |
 | D08-12 | Title hijack defense | Nobody else chooses the title on my card | VERIFIED_100 | P1 | `api.test.ts` |
 | D08-13 | SSRF defense | Any server-side fetch blocks private, local and metadata addresses | NOT_STARTED | P2 | No server-side fetcher exists yet |
@@ -233,9 +233,9 @@ All of D07 sits behind the ADR 0003 limits: consent, GPC, no sensitive, health o
 | D09-04 | Global Privacy Control | `Sec-GPC: 1` turns partner sharing off and keeps it off; shown to the person; `/.well-known/gpc.json` | VERIFIED_100 | P1 | API, database and web e2e |
 | D09-05 | Consent ledger | Every change recorded with the notice version and readable by the person | PARTIAL | P1 | Consents stored; no notice version or ledger endpoint |
 | D09-06 | Itemized notice | Notice lists each purpose and data item before consent | PARTIAL | P1 | Purposes listed; wording not reviewed by counsel |
-| D09-07 | Complete export | Export includes every table holding the person's data; a test compares it against the schema | PARTIAL | P1 | Export misses consents, blocks, mutes, reports, identities and passkeys |
+| D09-07 | Complete export | Export includes every table holding the person's data; a test compares it against the schema | PARTIAL | P1 | Passes locally (sprint 1); promote after CI. `app.export_me()`; `api.test.ts` compares sections with every table that references a person |
 | D09-08 | Full erasure | Deleting an account removes every row of the person | VERIFIED_100 | P1 | `rls.test.ts` erasure test |
-| D09-09 | Account deletion in the phone app | Delete Account in the app, with step-up; public web page for deletion requests | NOT_STARTED | P1 | Web has it; the phone app does not. Store blocker (Apple 5.1.1(v), Play) |
+| D09-09 | Account deletion in the phone app | Delete Account in the app, with step-up; public web page for deletion requests | PARTIAL | P1 | Correction: the phone app always had Delete Account, but it failed five minutes after sign-in (no step-up). Now works in development builds (e2e) and `/delete-account` is public. Store builds still need phone passkeys (D08-08) |
 | D09-10 | Adults only | Database refuses anyone under 18 | VERIFIED_100 | P1 | `rls.test.ts`; age is self-declared (E-15) |
 | D09-11 | Verified age or parental consent | DPDP Rule 10 compliant age assurance | EXTERNAL_BLOCKED | P2 | Product owner and counsel decision |
 | D09-12 | Grievance tickets | `GRV-YYYYMMDD-XXXX` ids; 24 h, 72 h and 15 day timers | NOT_STARTED | P2 | None |
@@ -256,8 +256,8 @@ All of D07 sits behind the ADR 0003 limits: consent, GPC, no sensitive, health o
 | D10-04 | Safety controls in both apps | Report, mute and block reachable from the feed on phone and web | VERIFIED_100 | P1 | Web and phone e2e |
 | D10-05 | Ids cannot be probed | Strangers cannot be blocked, muted or reported | VERIFIED_100 | P1 | `rls.test.ts` |
 | D10-06 | Blocks reach every surface | Blocked people absent from feed, threads, collisions and Taste Twin | PARTIAL | P1 | Feed and threads done; Twin not built |
-| D10-07 | Moderator console | Role-gated queue; every action audited | NOT_STARTED | P1 | Reports have no reader yet |
-| D10-08 | Community guidelines and terms at sign-up | Accepted before first use (Apple guideline 1.2) | NOT_STARTED | P1 | None |
+| D10-07 | Moderator console | Role-gated queue; every action audited | PARTIAL | P1 | Passes locally (sprint 1); promote after CI. `app.moderators`, `mod_queue`, `mod_resolve`, web queue; API, database and web e2e. No suspension yet |
+| D10-08 | Community guidelines and terms at sign-up | Accepted before first use (Apple guideline 1.2) | PARTIAL | P1 | Passes locally (sprint 1); promote after CI. Terms version required at sign-up and re-asked when it changes; texts are drafts (D09-18) |
 | D10-09 | Filter on takes | Toxicity and personal-data filter on one-line takes, in several languages | NOT_STARTED | P2 | None |
 | D10-10 | Multi-language sensitive detection | Sensitive items detected beyond English | PARTIAL | P3 | English keywords only (E-7) |
 | D10-11 | Sybil-resistant trust | Dinic max-flow; 1,000-bot attack stays under the cut bound | NOT_STARTED | P2 | None |
@@ -291,14 +291,14 @@ All of D07 sits behind the ADR 0003 limits: consent, GPC, no sensitive, health o
 
 | ID | Requirement | Acceptance gate | Status | Phase | Evidence or gap |
 |---|---|---|---|---|---|
-| D12-01 | Health probes | `/healthz` for liveness and `/readyz` checking the database | NOT_STARTED | P1 | None |
+| D12-01 | Health probes | `/healthz` for liveness and `/readyz` checking the database | PARTIAL | P1 | Passes locally (sprint 1); promote after CI. `/healthz` without the database, `/readyz` with a 2 s limit |
 | D12-02 | Written SLOs | 99.9 percent availability, feed p95 under 150 ms, capture p95 under 50 ms, with error budgets | NOT_STARTED | P2 | None |
 | D12-03 | Burn-rate alerts | Fast and slow burn alerts on each SLO | NOT_STARTED | P2 | None |
 | D12-04 | Timeouts everywhere | Every outbound call and query has a timeout; tested with a slow fake | NOT_STARTED | P1 | None |
 | D12-05 | Retries with backoff | Exponential backoff with jitter in clients and workers | NOT_STARTED | P2 | None |
 | D12-06 | Circuit breakers | External providers isolated; AI quota exhaustion falls back without errors | NOT_STARTED | P3 | No external providers yet |
 | D12-07 | Load shedding | Overload returns 429 or 503 with `Retry-After` | PARTIAL | P2 | Rate limits return 429; no overload shedding |
-| D12-08 | Graceful shutdown | In-flight requests finish on SIGTERM | NOT_STARTED | P1 | None |
+| D12-08 | Graceful shutdown | In-flight requests finish on SIGTERM | PARTIAL | P1 | Passes locally (sprint 1); promote after CI. Test starts the real server, sends SIGTERM mid-request; request completes, exit 0 |
 | D12-09 | Backups and restore drill | Point-in-time restore rehearsed every quarter | EXTERNAL_BLOCKED | P2 | No hosted database |
 | D12-10 | Chaos tests | Database loss and slowness injected; API degrades cleanly | NOT_STARTED | P3 | None |
 | D12-11 | Load tests | k6 to 10 times target load; capacity ceiling recorded | NOT_STARTED | P3 | None |
@@ -309,8 +309,8 @@ All of D07 sits behind the ADR 0003 limits: consent, GPC, no sensitive, health o
 
 | ID | Requirement | Acceptance gate | Status | Phase | Evidence or gap |
 |---|---|---|---|---|---|
-| D13-01 | Structured logs without personal data | JSON logs; a test proves tokens, emails and handles are redacted | NOT_STARTED | P1 | None |
-| D13-02 | Correlation ids | Every response carries a request id that appears in its log lines | NOT_STARTED | P1 | None |
+| D13-01 | Structured logs without personal data | JSON logs; a test proves tokens, emails and handles are redacted | PARTIAL | P1 | Passes locally (sprint 1); promote after CI. JSON logs with path, status and id only; test checks codes, tokens, cookies and addresses are absent |
+| D13-02 | Correlation ids | Every response carries a request id that appears in its log lines | PARTIAL | P1 | Passes locally (sprint 1); promote after CI. `x-request-id` on every response; valid incoming ids kept |
 | D13-03 | Tracing | OpenTelemetry spans across API and database | NOT_STARTED | P3 | None |
 | D13-04 | Metrics | Rate, errors and duration per route | NOT_STARTED | P2 | None |
 | D13-05 | Crash reporting | Symbolicated iOS and Android crashes and ANRs | NOT_STARTED | P2 | None |

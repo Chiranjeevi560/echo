@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type pg from 'pg';
+import { TERMS_VERSION } from '../../../packages/shared/src/contracts/api.ts';
 
 export interface OAuthConfig {
   issuer: string; clientId: string; clientSecret?: string;
@@ -14,6 +15,8 @@ export const LIMITS: Record<RateClass, [number, number]> = {
 export interface Options {
   pool: pg.Pool; origin: string; now?: () => Date; devAuth?: boolean; oauth?: OAuthConfig;
   limits?: Partial<Record<RateClass, [number, number]>>; trustProxy?: boolean; webRoot?: string;
+  /** Where JSON logs go; off when absent. */ log?: { write(line: string): void };
+  /** A mailto: or https: address for /.well-known/security.txt. */ securityContact?: string;
 }
 export interface Session { userId: number; sessionId: number; kind: 'WEB' | 'EXTENSION' | 'MOBILE'; fresh: boolean; tokenHash: Buffer }
 export class HttpError extends Error {
@@ -22,10 +25,24 @@ export class HttpError extends Error {
 }
 declare module 'fastify' {
   interface FastifyRequest { session: Session | null }
-  interface FastifyContextConfig { public?: boolean; rate?: RateClass; stepUp?: boolean; extension?: boolean }
+  interface FastifyContextConfig { public?: boolean; rate?: RateClass; stepUp?: boolean; extension?: boolean; probe?: boolean }
 }
 export const hash = (t: string): Buffer => createHash('sha256').update(t).digest();
 export const secret = (): string => randomBytes(32).toString('base64url');
+const B32 = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'; // Crockford: no I, L, O or U
+/** 80 random bits as XXXX-XXXX-XXXX-XXXX. */
+export function recoveryCode(): string {
+  const b = randomBytes(10);
+  let bits = 0n;
+  for (const x of b) bits = (bits << 8n) | BigInt(x);
+  const s = Array.from({ length: 16 }, (_, i) => B32[Number((bits >> BigInt(75 - 5 * i)) & 31n)]).join('');
+  return s.match(/.{4}/g)!.join('-');
+}
+/** Accepts what people type: any case, with or without dashes or spaces, and O, I or L for 0 and 1. */
+export const normalizeCode = (c: string): string => {
+  const s = c.toUpperCase().replace(/[\s-]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
+  return /^[0-9A-HJKMNP-TV-Z]{16}$/.test(s) ? s.match(/.{4}/g)!.join('-') : '';
+};
 export const SESSION_COOKIE = '__Host-echo', FLOW_COOKIE = '__Host-echo-flow';
 export function cookie(req: FastifyRequest, name: string): string | null {
   for (const part of (req.headers.cookie ?? '').split(';')) {
@@ -45,8 +62,9 @@ export const session = (req: FastifyRequest): Session => {
 };
 export const body = (required: string[], properties: object) => ({ type: 'object', required, additionalProperties: false, properties });
 export const SIGNUP = {
-  handle: { type: 'string', pattern: '^[a-z0-9_]{3,20}$' }, country: { type: 'string', pattern: '^[A-Z]{2}$' }, adult: { const: true },
+  handle: { type: 'string', pattern: '^[a-z0-9_]{3,20}$' }, country: { type: 'string', pattern: '^[A-Z]{2}$' }, adult: { const: true }, terms: { const: TERMS_VERSION },
 };
+export const SIGNUP_REQUIRED = ['handle', 'country', 'adult', 'terms'];
 export const MOBILE_SIGNUP = { ...SIGNUP, client: { const: 'mobile' } };
 export async function startSession(db: pg.Pool | pg.PoolClient, rep: FastifyReply, userId: number): Promise<void> {
   const token = secret();

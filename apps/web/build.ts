@@ -6,7 +6,7 @@ const at = (p: string) => new URL(p, import.meta.url).pathname;
 rmSync(at('dist'), { recursive: true, force: true });
 mkdirSync(at('dist'));
 await build({ entryPoints: [at('src/app.ts'), at('src/sw.ts')], outdir: at('dist'), bundle: true, minify: true, format: 'esm', target: 'es2022' });
-for (const f of ['index.html', 'app.css', 'manifest.webmanifest', 'icon.svg']) cpSync(at(`src/${f}`), at(`dist/${f}`));
+for (const f of ['index.html', 'terms.html', 'guidelines.html', 'delete-account.html', 'app.css', 'manifest.webmanifest', 'icon.svg']) cpSync(at(`src/${f}`), at(`dist/${f}`));
 rmSync(at('../extension/dist'), { recursive: true, force: true });
 await build({ entryPoints: ['content', 'worker', 'options'].map((f) => at(`../extension/src/${f}.ts`)), outdir: at('../extension/dist'), bundle: true, minify: true, format: 'iife', target: 'es2022' });
 for (const f of ['manifest.json', 'options.html']) cpSync(at(`../extension/src/${f}`), at(`../extension/dist/${f}`));
@@ -14,5 +14,5 @@ for (const f of ['manifest.json', 'options.html']) cpSync(at(`../extension/src/$
 const kb = (f: string) => gzipSync(readFileSync(at(f))).length / 1024;
 const js = kb('dist/app.js'), css = kb('dist/app.css'), ext = kb('../extension/dist/content.js');
 console.log(`app.js ${js.toFixed(1)} KB, app.css ${css.toFixed(1)} KB, content.js ${ext.toFixed(1)} KB (gzip)`);
-// The charter allows 140 KB. The app is far smaller, so the budget is set to catch growth.
-if (js > 25 || css > 8 || ext > 5) throw new Error('bundle budget exceeded');
+// The charter allows 140 KB; the mastery matrix (D03-01) sets 15 KB to catch growth.
+if (js > 15 || css > 8 || ext > 5) throw new Error('bundle budget exceeded');

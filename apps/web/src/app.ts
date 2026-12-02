@@ -1,4 +1,4 @@
-import { PURPOSES, REPORT_LABELS, REPORT_REASONS, type Draft, type FeedItem, type Me, type Message, type Privacy, type SafetyLists } from '../../../packages/shared/src/contracts/api.ts';
+import { PURPOSES, REPORT_LABELS, REPORT_REASONS, TERMS_VERSION, type Draft, type ModReport, type FeedItem, type Me, type Message, type Privacy, type SafetyLists } from '../../../packages/shared/src/contracts/api.ts';
 import { api, ApiError, explain, passkeyAssert, passkeyRegister, passkeysWork, setTelemetry, track } from './api.ts';
 
 type Item = FeedItem;
@@ -80,9 +80,13 @@ function signupFields(): HTMLElement {
   return h('div', { class: 'stack' }, field('handle', 'Handle', { pattern: '[a-z0-9_]{3,20}', maxlength: 20, required: true, autocapitalize: 'none', spellcheck: 'false' }),
     h('p', { class: 'muted small' }, '3 to 20 lowercase letters, numbers or underscores.'),
     field('country', 'Country code', { value: region, pattern: '[A-Z]{2}', maxlength: 2, required: true }),
-    h('label', { class: 'check', for: 'adult' }, h('input', { id: 'adult', type: 'checkbox', required: true }), 'I am 18 or older'));
+    h('label', { class: 'check', for: 'adult' }, h('input', { id: 'adult', type: 'checkbox', required: true }), 'I am 18 or older'),
+    termsCheck());
 }
-const signup = () => ({ handle: val('handle'), country: val('country').toUpperCase(), adult: ($('#adult') as HTMLInputElement).checked });
+const termsCheck = () => h('label', { class: 'check', for: 'terms' }, h('input', { id: 'terms', type: 'checkbox', required: true }),
+  h('span', {}, 'I agree to the ', h('a', { href: '/guidelines', target: '_blank' }, 'community guidelines'), ' and ', h('a', { href: '/terms', target: '_blank' }, 'terms'),
+    '. Echo does not tolerate abuse or objectionable content.'));
+const signup = () => ({ handle: val('handle'), country: val('country').toUpperCase(), adult: ($('#adult') as HTMLInputElement).checked, terms: TERMS_VERSION });
 async function signIn(): Promise<void> {
   const m = await api<{ oauth: boolean; dev: boolean }>('GET', '/v1/auth/methods');
   const finish = location.hash === '#finish';
@@ -100,7 +104,21 @@ async function signIn(): Promise<void> {
     !finish && m.oauth && h('a', { class: 'btn quiet', href: '/v1/auth/oauth/start' }, 'Continue with your provider'),
     (finish || passkeysWork()) && h('form', { class: 'panel', onsubmit: submit(finish ? 'oauth' : 'passkey') }, h('h2', {}, finish ? 'Finish signing up' : 'New here?'), signupFields(),
       h('button', { class: 'btn', id: 'create' }, finish ? 'Create account' : 'Create account with a passkey')),
-    !passkeysWork() && !m.oauth && h('p', {}, 'This browser does not support passkeys. Update it and try again.')));
+    !passkeysWork() && !m.oauth && h('p', {}, 'This browser does not support passkeys. Update it and try again.'),
+    !finish && btn('Lost your passkey? Use a recovery code', recover, 'link', { id: 'recover' })));
+}
+function recover(): void {
+  dialog('Use a recovery code', (close) => [h('form', { class: 'stack', onsubmit: (e: Event) => { e.preventDefault(); void act(async () => {
+    await api('POST', '/v1/auth/recovery/use', { handle: val('r-handle'), code: val('r-code') }); close(); await boot();
+    toast('Signed in. Add a new passkey in You, then make new recovery codes.');
+  }); } }, field('r-handle', 'Handle', { required: true, autocapitalize: 'none' }), field('r-code', 'Recovery code', { required: true, autocapitalize: 'characters', placeholder: 'XXXX-XXXX-XXXX-XXXX' }),
+    h('p', { class: 'muted small' }, 'Each code works once.'), h('div', { class: 'two' }, btn('Cancel', close, 'btn quiet'), h('button', { class: 'btn', id: 'r-go' }, 'Sign in')))]);
+}
+/* Shown when the terms changed since this person last accepted them. */
+function terms(): void {
+  dialog('Updated guidelines and terms', (close) => [h('p', {}, 'Please read and accept them to keep using Echo.'),
+    h('form', { class: 'stack', onsubmit: (e: Event) => { e.preventDefault(); void act(async () => { await api('POST', '/v1/terms', { version: TERMS_VERSION }); me!.needsTerms = false; close(); if (me!.needsChoice) consent(); }); } },
+      termsCheck(), h('button', { class: 'btn', id: 'accept-terms' }, 'Continue'))], false);
 }
 
 /* Consent: three equal choices, nothing pre-selected, none harder to reach than another. */
@@ -309,9 +327,20 @@ async function log(): Promise<Kid[]> {
 
 /* You */
 async function ghost(): Promise<void> { await setPrivacy({ ghost: !me!.privacy.ghost }); await render(); toast(me!.privacy.ghost ? 'Ghost Mode on. Nothing is recorded.' : 'Ghost Mode off'); }
+/* Moderators only: the API refuses everyone else (ADR 0005). */
+async function moderation(): Promise<HTMLElement> {
+  const { reports } = await api<{ reports: ModReport[] }>('GET', '/v1/ops/reports');
+  const decide = (r: ModReport, action: 'ACT' | 'DISMISS') => async () => { await withStepUp(() => api('POST', `/v1/ops/reports/${r.id}`, { action })); await render(); toast(action === 'ACT' ? 'Removed' : 'Dismissed'); };
+  return h('section', { class: 'panel', 'aria-label': 'Moderation' }, h('h2', {}, `Reports to review (${reports.length})`),
+    reports.length ? h('ul', { class: 'list' }, ...reports.map((r) => h('li', {}, h('div', {}, h('b', {}, `${REPORT_LABELS[r.reason as keyof typeof REPORT_LABELS] ?? r.reason}: ${r.kind.toLowerCase()} by @${r.target ?? 'deleted'}`),
+      r.snapshot && h('p', { class: 'small' }, `“${r.snapshot}”`), r.note && h('p', { class: 'muted small' }, `Reporter: ${r.note}`)),
+      h('div', { class: 'row' }, btn(r.kind === 'USER' ? 'Action' : 'Remove', decide(r, 'ACT'), 'btn danger sm', { 'aria-label': `Remove reported ${r.kind.toLowerCase()} ${r.id}` }),
+        btn('Dismiss', decide(r, 'DISMISS'), 'btn quiet sm', { 'aria-label': `Dismiss report ${r.id}` })))))
+      : h('p', { class: 'muted' }, 'Nothing to review.'));
+}
 async function you(): Promise<Kid[]> {
-  const [{ people }, safety] = await Promise.all([api<{ people: { id: number; handle: string; seesMe: boolean; iSee: boolean }[] }>('GET', '/v1/circle'), api<SafetyLists>('GET', '/v1/safety')]);
-  return [h('h1', {}, `@${me!.handle}`),
+  const [{ people }, safety, mod] = await Promise.all([api<{ people: { id: number; handle: string; seesMe: boolean; iSee: boolean }[] }>('GET', '/v1/circle'), api<SafetyLists>('GET', '/v1/safety'), me!.moderator ? moderation() : null]);
+  return [h('h1', {}, `@${me!.handle}`), mod,
     h('section', { class: 'panel', 'aria-label': 'Circle' }, h('h2', {}, 'Who sees your cards'), h('form', { class: 'row', onsubmit: (e: Event) => { e.preventDefault(); void act(async () => {
       const q = val('add').replace(/^@/, ''); track({ type: 'SEARCH', surface: 'circle', query: q }); await api('POST', '/v1/circle', { handle: q }); await render(); toast(`Added @${q}`);
     }); } }, h('input', { id: 'add', class: 'field', 'aria-label': 'Handle to add', placeholder: 'handle', autocapitalize: 'none', autocomplete: 'off' }), h('button', { class: 'btn' }, 'Add')),
@@ -333,6 +362,12 @@ async function you(): Promise<Kid[]> {
       btn('Connect browser extension', async () => {
         const { token } = await withStepUp(() => api<{ token: string }>('POST', '/v1/extension/token', {}));
         dialog('Extension code', (close) => [h('p', {}, 'Paste this into the extension’s options. It is shown once.'), h('input', { class: 'field', readonly: true, value: token, 'aria-label': 'Extension code' }), btn('Done', close)]);
+      }, 'btn quiet'),
+      passkeysWork() && btn('Add a passkey', async () => { await withStepUp(() => passkeyRegister({}, 'add')); toast('Passkey added'); }, 'btn quiet'),
+      btn('Recovery codes', async () => {
+        const { codes } = await withStepUp(() => api<{ codes: string[] }>('POST', '/v1/auth/recovery', {}));
+        dialog('Your recovery codes', (close) => [h('p', {}, 'If you lose every passkey, one of these signs you in. Each works once. Keep them somewhere safe: they are shown only now, and any older codes no longer work.'),
+          h('ol', { class: 'codes', id: 'codes' }, ...codes.map((c) => h('li', {}, c))), btn('I saved them', close)], false);
       }, 'btn quiet'),
       btn('Sign out', async () => { await api('POST', '/v1/auth/logout', {}); me = null; setTelemetry(false); await signIn(); }, 'btn quiet'),
       btn('Delete account', () => { dialog('Delete your account?', (close) => [h('p', {}, 'This deletes your cards, log, activity and messages. It cannot be undone.'), h('div', { class: 'two' }, btn('Keep account', close, 'btn quiet'),
@@ -369,7 +404,7 @@ async function boot(): Promise<void> {
   setTelemetry(me.privacy.taste && !me.privacy.ghost);
   track({ type: 'SESSION_START', surface: 'app' });
   await route();
-  if (me.needsChoice) consent();
+  if (me.needsTerms) terms(); else if (me.needsChoice) consent();
 }
 addEventListener('hashchange', () => void act(route));
 addEventListener('pagehide', () => { if (pendingDelete) void fetch(`/v1/drafts/${pendingDelete.id}`, { method: 'DELETE', keepalive: true }); });

@@ -3,6 +3,7 @@ import pg from 'pg';
 import type { OAuthConfig } from './context.ts';
 import { devAuthDecision } from './devAuth.ts';
 import { buildServer } from './server.ts';
+import { startWorker } from './worker.ts';
 
 const env = (k: string): string => {
   const v = process.env[k];
@@ -15,8 +16,24 @@ const oauth: OAuthConfig | undefined = process.env.OAUTH_ISSUER ? {
   issuer: env('OAUTH_ISSUER'), clientId: env('OAUTH_CLIENT_ID'), authorizationEndpoint: env('OAUTH_AUTHORIZATION_ENDPOINT'),
   tokenEndpoint: env('OAUTH_TOKEN_ENDPOINT'), jwksUri: env('OAUTH_JWKS_URI'), ...(process.env.OAUTH_CLIENT_SECRET ? { clientSecret: process.env.OAUTH_CLIENT_SECRET } : {}),
 } : undefined;
-const app = buildServer({ pool: new pg.Pool({ connectionString: env('DATABASE_URL') }), origin, devAuth, trustProxy: process.env.ECHO_TRUST_PROXY === '1',
-  webRoot: fileURLToPath(new URL('../../web/dist', import.meta.url)), ...(oauth ? { oauth } : {}) });
+const pool = new pg.Pool({ connectionString: env('DATABASE_URL') });
+const app = buildServer({ pool, origin, devAuth, trustProxy: process.env.ECHO_TRUST_PROXY === '1', log: process.stdout,
+  webRoot: fileURLToPath(new URL('../../web/dist', import.meta.url)), ...(oauth ? { oauth } : {}),
+  ...(process.env.ECHO_SECURITY_CONTACT ? { securityContact: process.env.ECHO_SECURITY_CONTACT } : {}) });
 // ECHO_DEV_LAN=1 lets a phone on the same Wi-Fi reach the development server. Anyone on that network can then sign up to it.
 const lan = devAuth && process.env.ECHO_DEV_LAN === '1';
 await app.listen({ port: Number(process.env.PORT ?? 3000), host: devAuth && !lan ? 'localhost' : '0.0.0.0' });
+const worker = process.env.ECHO_WORKER === '0' ? null : startWorker(pool, app.log);
+// On SIGTERM: stop taking work, let in-flight requests finish, then close the database pool (ADR 0005).
+let closing = false;
+const shutdown = async (signal: string) => {
+  if (closing) return;
+  closing = true;
+  app.log.info({ signal }, 'shutting down');
+  await worker?.stop();
+  await app.close();
+  await pool.end();
+  app.log.info({}, 'stopped');
+  process.exit(0);
+};
+for (const s of ['SIGTERM', 'SIGINT'] as const) process.once(s, () => void shutdown(s));

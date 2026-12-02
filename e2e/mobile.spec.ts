@@ -48,7 +48,7 @@ const clean = (p: Page) => expect((p as Page & { bad: string[] }).bad).toEqual([
 async function signUp(p: Page, choice: 'c-essential' | 'c-all' = 'c-all'): Promise<string> {
   const handle = `m_${++n}`;
   await p.getByLabel('Handle').fill(handle);
-  await p.getByTestId('adult').click();
+  await p.getByTestId('adult').click(); await p.getByTestId('terms').click();
   await p.getByTestId('create').click();
   await p.getByTestId(choice).click();
   await expect(p.getByTestId('c-all')).toHaveCount(0);
@@ -77,7 +77,9 @@ test('sign up, consent choices are equal and unselected', async ({ browser }) =>
   const p = await open(browser);
   await axe(p, 'sign in');
   await expect(p.getByTestId('create')).toBeDisabled();
-  await p.getByLabel('Handle').fill(`m_${++n}`); await p.getByTestId('adult').click(); await p.getByTestId('create').click();
+  await p.getByLabel('Handle').fill(`m_${++n}`); await p.getByTestId('adult').click();
+  await expect(p.getByTestId('create')).toBeDisabled(); // terms not accepted yet
+  await p.getByTestId('terms').click(); await p.getByTestId('create').click();
   const boxes = await Promise.all(['c-essential', 'c-choose', 'c-all'].map((id) => p.getByTestId(id).boundingBox()));
   for (const b of boxes) { expect(Math.round(b!.height)).toBe(Math.round(boxes[0]!.height)); expect(Math.round(b!.width)).toBe(Math.round(boxes[0]!.width)); expect(b!.height).toBeGreaterThanOrEqual(44); }
   await axe(p, 'consent');
@@ -185,4 +187,43 @@ test('report, mute and block from the feed', async ({ browser }) => {
   await expect(b.getByText('Blocked', { exact: true })).toBeVisible();
   expect(await call(a, 'POST', '/v1/circle', { handle: hb })).toBe(404);
   await clean(a); await clean(b);
+});
+
+test('delete account works after the session is no longer fresh', async ({ browser }) => {
+  const p = await open(browser), h = await signUp(p);
+  await owner.query("UPDATE app.sessions s SET auth_at = now() - interval '1 hour' FROM app.users u WHERE u.user_id = s.user_id AND u.handle = $1", [h]);
+  await p.getByTestId('n-you').click();
+  await p.getByTestId('delete-account').click();
+  await p.getByTestId('delete-forever').click();
+  await expect(p.getByTestId('create')).toBeVisible();
+  expect((await owner.query('SELECT 1 FROM app.users WHERE handle = $1', [h])).rowCount).toBe(0);
+  await clean(p);
+});
+test('recovery codes sign you back in on the phone', async ({ browser }) => {
+  const p = await open(browser), h = await signUp(p, 'c-essential');
+  await p.getByTestId('n-you').click();
+  await p.getByTestId('recovery-codes').click();
+  const codes = (await p.getByTestId('codes').innerText()).split(/\s+/).filter(Boolean);
+  expect(codes).toHaveLength(10);
+  await axe(p, 'codes');
+  await p.getByRole('button', { name: 'I saved them' }).click();
+  await p.getByRole('button', { name: 'Sign out' }).click();
+  await p.getByTestId('recover').click();
+  await p.getByLabel('Handle', { exact: true }).last().fill(h); await p.getByRole('textbox', { name: 'Recovery code' }).fill(codes[0]!);
+  await p.getByTestId('recover-go').click();
+  await expect(p.getByTestId('n-you')).toBeVisible();
+  await p.getByTestId('n-you').click();
+  await expect(p.getByRole('heading', { name: `@${h}` })).toBeVisible();
+  await clean(p);
+});
+test('updated terms are asked for again on the phone', async ({ browser }) => {
+  const p = await open(browser), h = await signUp(p);
+  await owner.query('UPDATE app.users SET terms_version = 0 WHERE handle = $1', [h]);
+  await p.reload();
+  await expect(p.getByTestId('accept-terms')).toBeDisabled();
+  await axe(p, 'terms');
+  await p.getByTestId('terms').click(); await p.getByTestId('accept-terms').click();
+  await expect(p.getByTestId('accept-terms')).toHaveCount(0);
+  expect((await owner.query('SELECT terms_version FROM app.users WHERE handle = $1', [h])).rows[0].terms_version).toBe(1);
+  await clean(p);
 });

@@ -1,8 +1,8 @@
 import * as Haptics from 'expo-haptics';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Pressable, Share, StyleSheet, Text, View } from 'react-native';
+import { Linking, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import { PURPOSES as SHARED_PURPOSES, REPORT_LABELS, REPORT_REASONS, type Draft as SharedDraft, type DraftsResponse, type FeedItem, type FeedResponse, type LogItem, type Me, type Message, type Person, type Privacy, type SafetyLists } from '@echo/shared/contracts';
-import { api, track } from './api';
+import { api, API_URL, track, withStepUp } from './api';
 import { capture } from './capture';
 import { SwipeCard, type SwipeHandle } from './SwipeCard';
 import { COLLIDE, useTheme } from './theme';
@@ -215,7 +215,7 @@ export function Log({ ctx }: { ctx: Ctx }) {
 export const PURPOSES = SHARED_PURPOSES;
 const getCircle = () => Promise.all([api<{ people: Person[] }>('GET', '/v1/circle'), api<SafetyLists>('GET', '/v1/safety')]).then(([c, safety]) => ({ ...c, safety }));
 export function You({ ctx }: { ctx: Ctx }) {
-  const [r, reload] = useLoad(getCircle, ctx), [add, setAdd] = useState(''), [confirm, setConfirm] = useState(false), [reporting, setReporting] = useState<ReportTarget>(null), toast = useToast(), t = useTheme();
+  const [r, reload] = useLoad(getCircle, ctx), [add, setAdd] = useState(''), [confirm, setConfirm] = useState(false), [codes, setCodes] = useState<string[] | null>(null), [reporting, setReporting] = useState<ReportTarget>(null), toast = useToast(), t = useTheme();
   const lists = r ? [...r.safety.blocked.map((p) => ['blocks', 'Blocked', 'Unblock', p] as const), ...r.safety.muted.map((p) => ['mutes', 'Muted', 'Unmute', p] as const)] : [];
   return (
     <Screen>
@@ -252,14 +252,21 @@ export function You({ ctx }: { ctx: Ctx }) {
       </Panel>
       <Panel>
         <T kind="h2">Account</T>
-        <Btn quiet label="Share a copy of my data" onPress={() => void ctx.run(async () => { const data = await api('GET', '/v1/export'); await Share.share({ title: 'echo-data.json', message: JSON.stringify(data, null, 2) }); })} />
+        <Btn quiet label="Share a copy of my data" onPress={() => void ctx.run(async () => { const data = await withStepUp(() => api('GET', '/v1/export')); await Share.share({ title: 'echo-data.json', message: JSON.stringify(data, null, 2) }); })} />
+        <Btn quiet testID="recovery-codes" label="Recovery codes" onPress={() => void ctx.run(async () => setCodes((await withStepUp(() => api<{ codes: string[] }>('POST', '/v1/auth/recovery', {}))).codes))} />
         <Btn quiet label="Sign out" onPress={() => void ctx.run(ctx.signOut)} />
-        <Btn quiet label="Delete account" onPress={() => setConfirm(true)} />
+        <Btn quiet testID="delete-account" label="Delete account" onPress={() => setConfirm(true)} />
+        <Btn quiet label="Guidelines and terms" onPress={() => void Linking.openURL(`${API_URL}/guidelines`)} />
       </Panel>
       <Sheet title="Delete your account?" visible={confirm} onClose={() => setConfirm(false)}>
         <T>This deletes your cards, log, activity and messages. It cannot be undone.</T>
         <View style={st.two}><View style={{ flex: 1 }}><Btn label="Keep account" quiet onPress={() => setConfirm(false)} /></View>
-          <View style={{ flex: 1 }}><Btn danger label="Delete forever" onPress={() => void ctx.run(async () => { await api('DELETE', '/v1/me'); setConfirm(false); await ctx.signOut(); toast('Account deleted'); })} /></View></View>
+          <View style={{ flex: 1 }}><Btn danger testID="delete-forever" label="Delete forever" onPress={() => void ctx.run(async () => { await withStepUp(() => api('DELETE', '/v1/me')); setConfirm(false); await ctx.signOut(); toast('Account deleted'); })} /></View></View>
+      </Sheet>
+      <Sheet title="Your recovery codes" visible={codes !== null} onClose={() => setCodes(null)} canClose={false}>
+        <T>If you lose your way in, one of these signs you in. Each works once. They are shown only now, and older codes stop working.</T>
+        <View testID="codes">{codes?.map((c) => <Text key={c} selectable style={{ color: t.fg, fontSize: 18, fontWeight: '600', fontVariant: ['tabular-nums'], lineHeight: 30 }}>{c}</Text>)}</View>
+        <Btn label="I saved them" onPress={() => setCodes(null)} />
       </Sheet>
     </Screen>
   );

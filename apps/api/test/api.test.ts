@@ -1,10 +1,15 @@
+import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { request } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
-import type pg from 'pg';
+import pg from 'pg';
 import { startPg, untilBlocked } from '../../../db/test/pg.ts';
-import { buildServer } from '../src/server.ts';
+import { buildServer, LOG_SERIALIZERS } from '../src/server.ts';
 
 const ORIGIN = 'https://echo.test';
 const NINE = new Date('2026-12-02T15:30:00Z'), EARLY = new Date('2026-12-02T10:00:00Z');
@@ -41,7 +46,7 @@ const call = async (method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, ck: 
 };
 const S = '__Host-echo', F = '__Host-echo-flow';
 const user = async (privacy: object | null = { taste: true }) => {
-  const handle = `t_${++n}`, r = await call('POST', '/v1/dev/session', {}, { handle, country: 'IN', adult: true });
+  const handle = `t_${++n}`, r = await call('POST', '/v1/dev/session', {}, { handle, country: 'IN', adult: true, terms: 1 });
   const u = { handle, id: r.body.userId as number, ck: { [S]: r.cookies[S]! } };
   if (privacy) await call('PUT', '/v1/privacy', u.ck, privacy);
   return u;
@@ -166,7 +171,7 @@ describe('privacy', () => {
   it('export holds only my rows; deletion ends the session', async () => {
     const a = await user(), b = await user(); await obsess(a); await cap(b, 'bsecret', 'B only'); await call('POST', '/v1/events', a.ck, { events: [ev()] });
     const e = (await call('GET', '/v1/export', a.ck)).body;
-    expect(e.captures).toHaveLength(13); expect(e.events).toHaveLength(1);
+    expect(e.captures).toHaveLength(13); expect(e.user_behavior_events).toHaveLength(1);
     expect(JSON.stringify(e)).not.toContain('B only');
     expect((await call('DELETE', '/v1/me', a.ck)).status).toBe(200);
     expect((await call('GET', '/v1/me', a.ck)).status).toBe(401);
@@ -197,7 +202,7 @@ describe('telemetry', () => {
 });
 describe('sessions', () => {
   it('cookies are host-only, HttpOnly, Secure and Lax', async () => {
-    const r = await call('POST', '/v1/dev/session', {}, { handle: `t_${++n}`, country: 'IN', adult: true });
+    const r = await call('POST', '/v1/dev/session', {}, { handle: `t_${++n}`, country: 'IN', adult: true, terms: 1 });
     expect(String(r.headers['set-cookie'])).toMatch(/^__Host-echo=[\w-]{43}; Path=\/; HttpOnly; Secure; SameSite=Lax/);
     expect((await owner.query("SELECT 1 FROM app.sessions WHERE encode(token_hash,'escape') = $1", [r.cookies[S]])).rowCount).toBe(0);
   });
@@ -230,7 +235,7 @@ describe('sessions', () => {
     expect((await call('GET', '/v1/me', {}, undefined, { authorization: `Bearer ${a.ck[S]}` })).status).toBe(401);
   });
   it('a phone session uses a bearer token and can do everything a web session can', async () => {
-    const r = await call('POST', '/v1/dev/session', {}, { handle: `m_${++n}`, country: 'IN', adult: true, client: 'mobile' });
+    const r = await call('POST', '/v1/dev/session', {}, { handle: `m_${++n}`, country: 'IN', adult: true, terms: 1, client: 'mobile' });
     expect(r.cookies[S]).toBeUndefined();
     const h = { authorization: `Bearer ${r.body.token}`, origin: '' };
     expect((await call('PUT', '/v1/privacy', {}, { taste: true }, h)).status).toBe(200);
@@ -255,7 +260,7 @@ describe('OAuth PKCE', () => {
     const s = await start(); reset({ sub, nonce: s.p.get('nonce') });
     const r = await back(s.flow, s.p.get('state')!);
     expect(r.headers.location).toBe('/#finish');
-    const done = await call('POST', '/v1/auth/oauth/finish', { [F]: r.cookies[F]! }, { handle: `o_${++n}`, country: 'IN', adult: true });
+    const done = await call('POST', '/v1/auth/oauth/finish', { [F]: r.cookies[F]! }, { handle: `o_${++n}`, country: 'IN', adult: true, terms: 1 });
     expect(done.status).toBe(200);
     return { [S]: done.cookies[S]! };
   };
@@ -353,7 +358,7 @@ describe('limits and edges', () => {
   });
   it('refuses minors, extra fields, bad ids and unknown people', async () => {
     const a = await user();
-    expect((await call('POST', '/v1/dev/session', {}, { handle: 'kid1', country: 'IN', adult: false })).status).toBe(400);
+    expect((await call('POST', '/v1/dev/session', {}, { handle: 'kid1', country: 'IN', adult: false, terms: 1 })).status).toBe(400);
     expect((await call('POST', '/v1/auth/passkey/register/options', {}, { handle: 'kid1', country: 'IN' })).status).toBe(400);
     expect((await call('POST', '/v1/capture', a.ck, { url: 'https://x', title: 'a', category: 'MUSIC' })).status).toBe(400);
     expect((await call('DELETE', '/v1/drafts/1%20OR%201=1', a.ck)).status).toBe(400);
@@ -363,12 +368,188 @@ describe('limits and edges', () => {
   it('forged passkey responses fail', async () => {
     const o = await call('POST', '/v1/auth/passkey/login/options');
     expect((await call('POST', '/v1/auth/passkey/login/verify', { [F]: o.cookies[F]! }, { id: 'x', rawId: 'x', type: 'public-key', response: {}, clientExtensionResults: {} })).status).toBe(401);
-    const r = await call('POST', '/v1/auth/passkey/register/options', {}, { handle: `p_${++n}`, country: 'IN', adult: true });
+    const r = await call('POST', '/v1/auth/passkey/register/options', {}, { handle: `p_${++n}`, country: 'IN', adult: true, terms: 1 });
     expect((await call('POST', '/v1/auth/passkey/register/verify', { [F]: r.cookies[F]! }, { id: 'x' })).status).toBe(400);
   });
   it('has no dev sign-in unless enabled', async () => {
     const prod = buildServer({ pool, origin: ORIGIN });
-    expect((await prod.inject({ method: 'POST', url: '/v1/dev/session', headers: { origin: ORIGIN }, payload: { handle: 'abc', country: 'IN', adult: true } })).statusCode).not.toBe(200);
+    expect((await prod.inject({ method: 'POST', url: '/v1/dev/session', headers: { origin: ORIGIN }, payload: { handle: 'abc', country: 'IN', adult: true, terms: 1 } })).statusCode).not.toBe(200);
+    const a = await user();
+    expect((await prod.inject({ method: 'POST', url: '/v1/dev/stepup', headers: { origin: ORIGIN, cookie: `${S}=${a.ck[S]}` }, payload: {} })).statusCode).toBe(404);
+    await owner.query("UPDATE app.sessions SET auth_at = now() - interval '301 seconds' WHERE user_id=$1", [a.id]);
+    expect((await call('GET', '/v1/me', a.ck)).body.fresh).toBe(false);
+    expect((await call('POST', '/v1/dev/stepup', a.ck, {})).status).toBe(200);
+    expect((await call('GET', '/v1/me', a.ck)).body.fresh).toBe(true);
     await prod.close();
   });
+});
+
+describe('sprint 1: terms', () => {
+  it('sign-up needs the current terms version', async () => {
+    for (const terms of [undefined, 0, 2]) expect((await call('POST', '/v1/dev/session', {}, { handle: `x_${++n}`, country: 'IN', adult: true, ...(terms === undefined ? {} : { terms }) })).status).toBe(400);
+    const a = await user();
+    expect((await call('GET', '/v1/me', a.ck)).body.needsTerms).toBe(false);
+    expect((await owner.query('SELECT terms_version FROM app.users WHERE user_id=$1', [a.id])).rows[0].terms_version).toBe(1);
+  });
+  it('people who accepted older terms are asked again, and accepting is recorded', async () => {
+    const a = await user();
+    await owner.query('UPDATE app.users SET terms_version = 0 WHERE user_id=$1', [a.id]);
+    expect((await call('GET', '/v1/me', a.ck)).body.needsTerms).toBe(true);
+    expect((await call('POST', '/v1/terms', a.ck, { version: 0 })).status).toBe(400);
+    expect((await call('POST', '/v1/terms', a.ck, { version: 1 })).status).toBe(200);
+    expect((await call('GET', '/v1/me', a.ck)).body.needsTerms).toBe(false);
+    expect((await owner.query("SELECT 1 FROM app.audit_chain WHERE actor_id=$1 AND action='TERMS'", [a.id])).rowCount).toBe(1);
+  });
+});
+describe('sprint 1: recovery codes', () => {
+  it('ten codes, shown once, stored hashed, each works once', async () => {
+    const a = await user();
+    const { codes } = (await call('POST', '/v1/auth/recovery', a.ck, {})).body as { codes: string[] };
+    expect(codes).toHaveLength(10); expect(new Set(codes).size).toBe(10);
+    for (const c of codes) expect(c).toMatch(/^[0-9A-HJKMNP-TV-Z]{4}(-[0-9A-HJKMNP-TV-Z]{4}){3}$/);
+    const stored = (await owner.query('SELECT code_hash FROM app.recovery_codes WHERE user_id=$1', [a.id])).rows.map((r) => (r.code_hash as Buffer).toString('hex'));
+    expect(stored.sort()).toEqual(codes.map((c) => createHash('sha256').update(c).digest('hex')).sort());
+    expect((await call('POST', '/v1/auth/recovery/use', {}, { handle: (await user()).handle, code: codes[0] })).body.error).toBe('RECOVERY_REJECTED');
+    const typed = codes[0]!.toLowerCase().replace(/-/g, ' ');
+    const r = await call('POST', '/v1/auth/recovery/use', {}, { handle: a.handle, code: typed });
+    expect(r.status).toBe(200);
+    const me = (await call('GET', '/v1/me', { [S]: r.cookies[S]! })).body;
+    expect(me.userId).toBe(a.id); expect(me.fresh).toBe(true);
+    expect((await call('POST', '/v1/auth/recovery/use', {}, { handle: a.handle, code: codes[0] })).body.error).toBe('RECOVERY_REJECTED');
+    expect((await call('GET', '/v1/auth/recovery', a.ck)).body.unused).toBe(9);
+    expect((await owner.query("SELECT count(*)::int n FROM app.audit_chain WHERE action='RECOVERY_CODE_USED' AND payload->>'user' = $1", [String(a.id)])).rows[0].n).toBe(1);
+  });
+  it('new codes need step-up and replace the old ones; phones get a token', async () => {
+    const a = await user();
+    const old = (await call('POST', '/v1/auth/recovery', a.ck, {})).body.codes as string[];
+    const fresh = (await call('POST', '/v1/auth/recovery', a.ck, {})).body.codes as string[];
+    expect((await call('POST', '/v1/auth/recovery/use', {}, { handle: a.handle, code: old[1] })).body.error).toBe('RECOVERY_REJECTED');
+    const m = await call('POST', '/v1/auth/recovery/use', {}, { handle: a.handle, code: fresh[1], client: 'mobile' });
+    expect(m.body.token).toMatch(/^[\w-]{43}$/);
+    expect((await call('GET', '/v1/me', {}, undefined, { authorization: `Bearer ${m.body.token}` })).body.userId).toBe(a.id);
+    await owner.query("UPDATE app.sessions SET auth_at = now() - interval '301 seconds' WHERE user_id=$1", [a.id]);
+    expect((await call('POST', '/v1/auth/recovery', a.ck, {})).body.error).toBe('STEP_UP');
+    expect((await call('POST', '/v1/auth/passkey/add/options', a.ck, {})).body.error).toBe('STEP_UP');
+  });
+});
+describe('sprint 1: moderation queue', () => {
+  const pair = async () => { const a = await user(), b = await user(); await call('POST', '/v1/circle', a.ck, { handle: b.handle }); await call('POST', '/v1/circle', b.ck, { handle: a.handle }); return [a, b] as const; };
+  it('only moderators read and decide reports; acting removes the card and is audited', async () => {
+    const [a, b] = await pair(), mod = await user(); await publish(a);
+    await owner.query('INSERT INTO app.moderators VALUES ($1)', [mod.id]);
+    const card = (await call('GET', '/v1/feed', b.ck)).body.items[0].cards[0].cardId;
+    await call('POST', '/v1/reports', b.ck, { kind: 'CARD', id: card, reason: 'HATE' });
+    expect((await call('GET', '/v1/ops/reports', b.ck)).status).toBe(403);
+    expect((await call('GET', '/v1/me', mod.ck)).body.moderator).toBe(true);
+    const q = (await call('GET', '/v1/ops/reports', mod.ck)).body.reports as { id: number; target: string; reason: string }[];
+    const mine = q.find((x) => x.target === a.handle)!;
+    expect(mine.reason).toBe('HATE');
+    expect((await call('POST', `/v1/ops/reports/${mine.id}`, b.ck, { action: 'ACT' })).status).toBe(403);
+    await owner.query("UPDATE app.sessions SET auth_at = now() - interval '301 seconds' WHERE user_id=$1", [mod.id]);
+    expect((await call('POST', `/v1/ops/reports/${mine.id}`, mod.ck, { action: 'ACT' })).body.error).toBe('STEP_UP');
+    await owner.query('UPDATE app.sessions SET auth_at = now() WHERE user_id=$1', [mod.id]);
+    expect((await call('POST', `/v1/ops/reports/${mine.id}`, mod.ck, { action: 'ACT', note: 'hate' })).status).toBe(200);
+    expect((await owner.query('SELECT 1 FROM app.published_cards WHERE card_id=$1', [card])).rowCount).toBe(0);
+    expect((await owner.query('SELECT status, resolved_by FROM app.reports WHERE report_id=$1', [mine.id])).rows[0]).toEqual({ status: 'ACTIONED', resolved_by: String(mod.id) });
+    expect(((await call('GET', '/v1/ops/reports', mod.ck)).body.reports as { id: number }[]).some((x) => x.id === mine.id)).toBe(false);
+    expect((await call('POST', `/v1/ops/reports/${mine.id}`, mod.ck, { action: 'DISMISS' })).status).toBe(404);
+    expect((await owner.query("SELECT app.audit_verify('MODERATION') ok")).rows[0].ok).toBe(true);
+  });
+  it('a moderator never sees or decides a report about themselves', async () => {
+    const [a, b] = await pair();
+    await owner.query('INSERT INTO app.moderators VALUES ($1)', [a.id]);
+    await call('POST', '/v1/reports', b.ck, { kind: 'USER', id: a.id, reason: 'SPAM' });
+    const id = Number((await owner.query('SELECT report_id FROM app.reports WHERE reporter_id=$1', [b.id])).rows[0].report_id);
+    expect(((await call('GET', '/v1/ops/reports', a.ck)).body.reports as { id: number }[]).some((x) => x.id === id)).toBe(false);
+    expect((await call('POST', `/v1/ops/reports/${id}`, a.ck, { action: 'DISMISS' })).status).toBe(403);
+  });
+});
+describe('sprint 1: complete export', () => {
+  it('has a section for every table that holds a person\'s data, and leaks no secrets', async () => {
+    const a = await user(), b = await user();
+    await call('POST', '/v1/circle', a.ck, { handle: b.handle }); await call('POST', '/v1/circle', b.ck, { handle: a.handle });
+    await publish(a); await call('POST', '/v1/events', a.ck, { events: [ev()] }); await call('POST', '/v1/auth/recovery', a.ck, {});
+    await call('POST', '/v1/reports', a.ck, { kind: 'USER', id: b.id, reason: 'SPAM' }); await call('POST', '/v1/mutes', a.ck, { userId: b.id });
+    const tables = (await owner.query(`SELECT c.relname t FROM pg_class c JOIN pg_namespace s ON s.oid = c.relnamespace WHERE s.nspname = 'app' AND c.relkind = 'r' AND (
+      EXISTS (SELECT 1 FROM pg_constraint k WHERE k.conrelid = c.oid AND k.contype = 'f' AND k.confrelid = 'app.users'::regclass)
+      OR EXISTS (SELECT 1 FROM pg_attribute x WHERE x.attrelid = c.oid AND x.attname = 'user_id' AND NOT x.attisdropped))`)).rows.map((r) => r.t as string);
+    expect(tables.length).toBeGreaterThan(15);
+    const e = (await call('GET', '/v1/export', a.ck)).body;
+    for (const t of tables) expect(Object.keys(e), t).toContain(t);
+    expect(e.users.handle).toBe(a.handle);
+    expect(e.inner_circle).toEqual(expect.arrayContaining([{ handle: b.handle, sees_my_cards: true }, { handle: b.handle, sees_my_cards: false }])); expect(e.published_cards).toHaveLength(1);
+    expect(e.reports).toHaveLength(1); expect(e.mutes).toEqual([expect.objectContaining({ handle: b.handle })]);
+    expect(e.recovery_codes).toEqual({ unused: 10 }); expect(e.sessions.length).toBeGreaterThan(0); expect(e.audit_chain.length).toBeGreaterThan(0);
+    expect(JSON.stringify(e)).not.toMatch(/token_hash|code_hash|public_key/);
+  });
+});
+describe('sprint 1: operations', () => {
+  it('liveness does not touch the database; readiness does', async () => {
+    const dead = new pg.Pool({ host: join(tmpdir(), 'no-such-socket'), connectionTimeoutMillis: 500 });
+    const s = buildServer({ pool: dead, origin: ORIGIN });
+    expect((await s.inject({ url: '/healthz' })).statusCode).toBe(200);
+    expect((await s.inject({ url: '/readyz' })).statusCode).toBe(503);
+    expect((await app.inject({ url: '/readyz' })).statusCode).toBe(200);
+    await s.close(); await dead.end();
+  });
+  it('every response has a request id; a sensible incoming one is kept', async () => {
+    const r1 = await app.inject({ url: '/healthz' }), r2 = await app.inject({ url: '/healthz', headers: { 'x-request-id': 'abc-123-def' } });
+    const r3 = await app.inject({ url: '/healthz', headers: { 'x-request-id': 'bad id <x>' } });
+    expect(String(r1.headers['x-request-id'])).toMatch(/^[0-9a-f-]{36}$/); expect(r2.headers['x-request-id']).toBe('abc-123-def');
+    expect(String(r3.headers['x-request-id'])).toMatch(/^[0-9a-f-]{36}$/);
+  });
+  it('logs record path, status and id, never secrets, addresses or query strings', async () => {
+    const lines: string[] = [];
+    const s = buildServer({ pool, origin: ORIGIN, devAuth: true, limits: { auth: BIG, read: BIG }, log: { write: (l) => { lines.push(l); } } });
+    const a = await user();
+    await s.inject({ url: '/v1/me?code=SECRETCODE123&state=abc', headers: { cookie: `${S}=${a.ck[S]}`, 'x-forwarded-for': '203.0.113.9', 'x-request-id': 'trace-me-123' } });
+    await s.inject({ url: '/v1/me', headers: { authorization: `Bearer ${'A'.repeat(43)}` } });
+    const out = lines.join('');
+    expect(out).toContain('"path":"/v1/me"'); expect(out).toContain('trace-me-123'); expect(out).toContain('"status":200');
+    for (const bad of ['SECRETCODE123', a.ck[S]!, 'Bearer', 'AAAAAAAAAA', '203.0.113.9', '127.0.0.1', 'state=abc']) expect(out).not.toContain(bad);
+    const err = Object.assign(new Error('duplicate key'), { code: '23505', detail: 'Key (handle)=(alice) already exists.' });
+    expect(JSON.stringify(LOG_SERIALIZERS.err(err))).not.toContain('alice');
+    await s.close();
+  });
+  it('sends HSTS preload, and security.txt only when a contact is set', async () => {
+    expect(String((await app.inject({ url: '/healthz' })).headers['strict-transport-security'])).toBe('max-age=63072000; includeSubDomains; preload');
+    expect((await app.inject({ url: '/.well-known/security.txt' })).statusCode).not.toBe(200);
+    const s = buildServer({ pool, origin: ORIGIN, securityContact: 'mailto:security@echo.test' });
+    const r = await s.inject({ url: '/.well-known/security.txt' });
+    expect(r.headers['content-type']).toMatch(/^text\/plain/);
+    expect(r.body).toMatch(/^Contact: mailto:security@echo\.test\nExpires: \d{4}-/);
+    await s.close();
+    expect(() => buildServer({ pool, origin: ORIGIN, securityContact: 'http://insecure' })).toThrow();
+  });
+  it('serves public pages without their extension', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'echoweb-'));
+    writeFileSync(join(dir, 'index.html'), 'app'); writeFileSync(join(dir, 'terms.html'), 'terms');
+    const s = buildServer({ pool, origin: ORIGIN, webRoot: dir });
+    expect((await s.inject({ url: '/terms' })).body).toBe('terms'); expect((await s.inject({ url: '/' })).body).toBe('app');
+    await s.close();
+  });
+  it('the real server runs jobs, finishes a request in flight on SIGTERM, then exits cleanly', async () => {
+    const env = { PATH: process.env.PATH, NODE_ENV: 'production', ECHO_ORIGIN: ORIGIN, PORT: '0', DATABASE_URL: `postgresql://echo_api@${encodeURIComponent(db.dir)}/postgres` };
+    await owner.query('DELETE FROM app.rate_windows'); // earlier tests in this file share the sign-in limit
+    const child = spawn(process.execPath, ['apps/api/src/main.ts'], { env });
+    let out = '';
+    child.stdout.on('data', (d: Buffer) => { out += d.toString(); });
+    child.stderr.on('data', (d: Buffer) => { out += d.toString(); });
+    const exited = new Promise<number | null>((r) => child.on('exit', (code) => r(code)));
+    const until = async (re: RegExp) => { for (let i = 0; i < 200 && !re.test(out); i++) await new Promise((r) => setTimeout(r, 50)); return re.exec(out); };
+    const port = Number((await until(/listening at http:\/\/[^:]+:(\d+)/))?.[1]);
+    expect(port).toBeGreaterThan(0);
+    expect(await until(/"job ran"/)).not.toBeNull();
+    // Start a request, send only half its body, then ask the server to stop.
+    const res = new Promise<number>((resolve, reject) => {
+      const req = request({ port, host: '127.0.0.1', method: 'POST', path: '/v1/auth/passkey/login/options', headers: { origin: ORIGIN, 'content-type': 'application/json', 'content-length': 2 } },
+        (r) => { r.resume(); resolve(r.statusCode ?? 0); });
+      req.on('error', reject);
+      req.write('{');
+      setTimeout(() => { child.kill('SIGTERM'); setTimeout(() => req.end('}'), 300); }, 300);
+    });
+    expect(await res).toBe(200);
+    expect(await exited).toBe(0);
+    expect(out).toContain('"shutting down"'); expect(out).toContain('"stopped"');
+  }, 30_000);
 });

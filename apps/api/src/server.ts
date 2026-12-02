@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import Fastify from 'fastify';
@@ -12,13 +13,25 @@ const DB_ERRORS: Record<string, [number, string]> = {
 const MIME: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.png': 'image/png' };
 const PAGE_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
+/* Logs carry the method, the path without its query, the status and the request id. Never addresses, headers,
+   query strings or database error details, which can hold handles or one-time codes (ADR 0005). */
+export const LOG_SERIALIZERS = {
+  req: (r: { method: string; url: string; id: string }) => ({ method: r.method, path: r.url.split('?')[0], id: r.id }),
+  res: (r: { statusCode: number }) => ({ status: r.statusCode }),
+  err: (e: Error & { code?: string }) => ({ type: e.name, code: e.code, message: e.message, stack: e.stack ?? '' }),
+};
+const REQUEST_ID = /^[A-Za-z0-9._-]{8,64}$/;
+
 export function buildServer(opts: Options) {
-  const { pool, origin, limits = {}, trustProxy = false, webRoot } = opts;
-  const app = Fastify({ bodyLimit: 16_384, trustProxy: trustProxy ? (_addr: string, hop: number) => hop < 1 : false, ajv: { customOptions: { removeAdditional: false, coerceTypes: 'array' } } });
+  const { pool, origin, limits = {}, trustProxy = false, webRoot, log, securityContact } = opts;
+  const app = Fastify({ bodyLimit: 16_384, logger: log ? { level: 'info', stream: log, serializers: LOG_SERIALIZERS } : false,
+    genReqId: (req) => { const h = req.headers['x-request-id']; return typeof h === 'string' && REQUEST_ID.test(h) ? h : randomUUID(); }, trustProxy: trustProxy ? (_addr: string, hop: number) => hop < 1 : false, ajv: { customOptions: { removeAdditional: false, coerceTypes: 'array' } } });
   app.decorateRequest('session', null);
 
   app.addHook('onRequest', async (req, rep) => {
     const cfg = req.routeOptions.config;
+    rep.header('x-request-id', req.id);
+    if (cfg.probe) return; // liveness must not depend on the database
     const bearer = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(req.headers.authorization ?? '')?.[1];
     const token = bearer ?? cookie(req, SESSION_COOKIE);
     if (token) {
@@ -44,19 +57,19 @@ export function buildServer(opts: Options) {
     rep.headers({
       'x-content-type-options': 'nosniff', 'referrer-policy': 'strict-origin-when-cross-origin',
       'cross-origin-opener-policy': 'same-origin', 'cross-origin-resource-policy': 'same-origin',
-      'strict-transport-security': 'max-age=63072000; includeSubDomains',
+      'strict-transport-security': 'max-age=63072000; includeSubDomains; preload',
       'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
     });
     if (!rep.hasHeader('cache-control')) rep.header('cache-control', 'no-store');
     if (!rep.hasHeader('content-security-policy')) rep.header('content-security-policy', "default-src 'none'; frame-ancestors 'none'");
     if (isGpc(req)) rep.header('x-gpc-honored', '1');
   });
-  app.setErrorHandler((e: Error & { code?: string; status?: number; statusCode?: number }, _req, rep) => {
+  app.setErrorHandler((e: Error & { code?: string; status?: number; statusCode?: number }, req, rep) => {
     if (e instanceof HttpError) return rep.code(e.status).send({ error: e.message });
     const m = DB_ERRORS[e.code ?? ''];
     if (m) return rep.code(m[0]).send({ error: m[1] });
     if (e.statusCode && e.statusCode < 500) return rep.code(e.statusCode).send({ error: 'BAD_REQUEST' });
-    app.log.error(e);
+    req.log.error({ err: e }, 'request failed');
     return rep.code(500).send({ error: 'INTERNAL' });
   });
   app.setNotFoundHandler({ preHandler: [] }, (_req, rep) => rep.code(404).send({ error: 'NOT_FOUND' }));
@@ -64,6 +77,18 @@ export function buildServer(opts: Options) {
   authRoutes(app, opts);
   coreRoutes(app, opts);
   app.get('/.well-known/gpc.json', { config: { public: true } }, async () => ({ gpc: true, lastUpdate: '2026-12-02' }));
+  app.get('/healthz', { config: { public: true, probe: true } }, async () => ({ ok: true }));
+  app.get('/readyz', { config: { public: true, probe: true } }, async (_req, rep) => {
+    const ok = await Promise.race([pool.query('SELECT 1').then(() => true, () => false), new Promise<boolean>((r) => setTimeout(() => r(false), 2000).unref())]);
+    return rep.code(ok ? 200 : 503).send({ ok });
+  });
+  if (securityContact) {
+    if (!/^(mailto:|https:\/\/)/.test(securityContact)) throw new Error('ECHO_SECURITY_CONTACT must be a mailto: or https: address');
+    app.get('/.well-known/security.txt', { config: { public: true } }, async (_req, rep) => {
+      const expires = new Date(Date.now() + 180 * 86_400_000).toISOString();
+      return rep.type('text/plain; charset=utf-8').send(`Contact: ${securityContact}\nExpires: ${expires}\nPreferred-Languages: en\nCanonical: ${origin}/.well-known/security.txt\n`);
+    });
+  }
   // The service worker handles shares. This is the fallback before it is installed.
   app.addContentTypeParser('application/x-www-form-urlencoded', (_r, p, done) => { p.resume(); p.on('end', () => done(null, {})); });
   app.post('/share', { config: { public: true } }, async (_req, rep) => rep.redirect('/#log', 303));
@@ -72,7 +97,9 @@ export function buildServer(opts: Options) {
       const type = MIME[extname(f)];
       if (!type) continue;
       const data = readFileSync(join(webRoot, f));
-      app.get(f === 'index.html' ? '/' : `/${f}`, { config: { public: true } }, async (_req, rep) =>
+      // index.html is the app; other pages (terms, guidelines, account deletion) are served without their extension.
+      const path = f === 'index.html' ? '/' : f.endsWith('.html') ? `/${f.slice(0, -5)}` : `/${f}`;
+      app.get(path, { config: { public: true } }, async (_req, rep) =>
         rep.headers({ 'content-type': type, 'content-security-policy': PAGE_CSP, 'cache-control': 'no-cache' }).send(data));
     }
   }

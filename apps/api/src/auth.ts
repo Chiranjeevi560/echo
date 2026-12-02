@@ -2,10 +2,11 @@ import { generateAuthenticationOptions, generateRegistrationOptions, verifyAuthe
   type AuthenticationResponseJSON, type RegistrationResponseJSON } from '@simplewebauthn/server';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
+import { asUser } from './rlsContext.ts';
 import { zoneForCountry } from '../../../packages/shared/src/privacy/circadianZone.ts';
-import { body, cookie, FLOW_COOKIE, hash, HttpError, MOBILE_SIGNUP, secret, session, SESSION_COOKIE, setCookie, SIGNUP, startSession, tx, type Options } from './context.ts';
+import { body, cookie, FLOW_COOKIE, hash, HttpError, MOBILE_SIGNUP, normalizeCode, recoveryCode, secret, session, SESSION_COOKIE, setCookie, SIGNUP, SIGNUP_REQUIRED, startSession, tx, type Options } from './context.ts';
 
-interface Signup { handle: string; country: string; adult: true }
+interface Signup { handle: string; country: string; adult: true; terms: number }
 export function authRoutes(app: FastifyInstance, { pool, origin, devAuth, oauth }: Options): void {
   const rpID = new URL(origin).hostname;
   const pub = { public: true, rate: 'auth' as const };
@@ -22,14 +23,14 @@ export function authRoutes(app: FastifyInstance, { pool, origin, devAuth, oauth 
     return r as T;
   };
   const createUser = async (c: { query: typeof pool.query }, s: Signup) =>
-    Number((await c.query('SELECT app.create_user($1,$2,$3,$4) id', [s.handle, s.country, zoneForCountry(s.country), s.adult])).rows[0].id);
+    Number((await c.query('SELECT app.create_user($1,$2,$3,$4,$5) id', [s.handle, s.country, zoneForCountry(s.country), s.adult, s.terms])).rows[0].id);
 
-  app.post<{ Body: Signup }>('/v1/auth/passkey/register/options', { config: pub, schema: { body: body(['handle', 'country', 'adult'], SIGNUP) } }, async (req, rep) => {
+  app.post<{ Body: Signup }>('/v1/auth/passkey/register/options', { config: pub, schema: { body: body(SIGNUP_REQUIRED, SIGNUP) } }, async (req, rep) => {
     const { handle, country } = req.body;
     if ((await pool.query('SELECT app.handle_taken($1) t', [handle])).rows[0].t) throw new HttpError(409, 'HANDLE_TAKEN');
     const o = await generateRegistrationOptions({ rpName: 'Echo', rpID, userName: handle, attestationType: 'none',
       authenticatorSelection: { residentKey: 'required', userVerification: 'required' } });
-    await begin(rep, 'REGISTER', { challenge: o.challenge, handle, country, adult: true });
+    await begin(rep, 'REGISTER', { challenge: o.challenge, handle, country, adult: true, terms: req.body.terms });
     return o;
   });
   app.post<{ Body: RegistrationResponseJSON }>('/v1/auth/passkey/register/verify', { config: pub }, async (req, rep) => {
@@ -82,6 +83,44 @@ export function authRoutes(app: FastifyInstance, { pool, origin, devAuth, oauth 
   });
   app.get('/v1/auth/methods', { config: { public: true } }, async () => ({ passkey: true, oauth: Boolean(oauth), dev: Boolean(devAuth) }));
 
+  // Recovery codes: shown once, stored hashed, each works once. Making new ones replaces the old (ADR 0005).
+  const asMe = <T>(req: FastifyRequest, fn: (c: { query: typeof pool.query }) => Promise<T>) => asUser(pool, session(req).userId, fn as never) as Promise<T>;
+  app.get('/v1/auth/recovery', async (req) => ({ unused: await asMe(req, async (c) => (await c.query('SELECT app.recovery_left() n')).rows[0].n as number) }));
+  app.post('/v1/auth/recovery', { config: { stepUp: true, rate: 'account' } }, async (req) => {
+    const codes = Array.from({ length: 10 }, () => recoveryCode());
+    await asMe(req, (c) => c.query('SELECT app.set_recovery_codes($1)', [codes.map((x) => hash(x))]));
+    return { codes };
+  });
+  app.post<{ Body: { handle: string; code: string; client?: 'mobile' } }>('/v1/auth/recovery/use', { config: pub, schema: { body: body(['handle', 'code'], {
+    handle: SIGNUP.handle, code: { type: 'string', minLength: 16, maxLength: 24 }, client: { const: 'mobile' } }) } }, async (req, rep) => {
+    const u = (await pool.query('SELECT app.use_recovery_code($1,$2) u', [req.body.handle, hash(normalizeCode(req.body.code))])).rows[0].u;
+    if (u === null) throw new HttpError(401, 'RECOVERY_REJECTED');
+    if (req.body.client === 'mobile') {
+      const token = secret();
+      await pool.query("SELECT app.create_session($1,$2,'MOBILE')", [Number(u), hash(token)]);
+      return { token };
+    }
+    await startSession(pool, rep, Number(u));
+    return { ok: true };
+  });
+  // Add a passkey to the signed-in account, for example after recovery.
+  app.post('/v1/auth/passkey/add/options', { config: { stepUp: true, rate: 'auth' } }, async (req, rep) => {
+    const me = (await asMe(req, (c) => c.query('SELECT handle FROM app.users'))).rows[0];
+    const o = await generateRegistrationOptions({ rpName: 'Echo', rpID, userName: me.handle, attestationType: 'none',
+      authenticatorSelection: { residentKey: 'required', userVerification: 'required' } });
+    await begin(rep, 'ADD_PASSKEY', { challenge: o.challenge, user: session(req).userId });
+    return o;
+  });
+  app.post<{ Body: RegistrationResponseJSON }>('/v1/auth/passkey/add/verify', { config: { stepUp: true, rate: 'auth' } }, async (req, rep) => {
+    const f = await take<{ challenge: string; user: number }>(req, rep, 'ADD_PASSKEY');
+    if (f.user !== session(req).userId) throw new HttpError(403, 'FORBIDDEN');
+    const v = await verifyRegistrationResponse({ response: req.body, expectedChallenge: f.challenge, expectedOrigin: origin, expectedRPID: rpID, requireUserVerification: true }).catch(() => null);
+    if (!v?.verified || !v.registrationInfo) throw new HttpError(400, 'PASSKEY_REJECTED');
+    const k = v.registrationInfo.credential;
+    await pool.query('SELECT app.add_passkey($1,$2,$3,$4)', [k.id, f.user, Buffer.from(k.publicKey), k.counter]);
+    return { ok: true };
+  });
+
   if (oauth) {
     const jwks = createRemoteJWKSet(new URL(oauth.jwksUri));
     const redirect = `${origin}/v1/auth/oauth/callback`;
@@ -120,7 +159,7 @@ export function authRoutes(app: FastifyInstance, { pool, origin, devAuth, oauth 
       await startSession(pool, rep, Number(known));
       return rep.redirect('/', 303);
     });
-    app.post<{ Body: Signup }>('/v1/auth/oauth/finish', { config: pub, schema: { body: body(['handle', 'country', 'adult'], SIGNUP) } }, async (req, rep) => {
+    app.post<{ Body: Signup }>('/v1/auth/oauth/finish', { config: pub, schema: { body: body(SIGNUP_REQUIRED, SIGNUP) } }, async (req, rep) => {
       if ((await pool.query('SELECT app.handle_taken($1) t', [req.body.handle])).rows[0].t) throw new HttpError(409, 'HANDLE_TAKEN');
       const f = await take<{ issuer: string; subject: string }>(req, rep, 'PENDING');
       await tx(pool, async (c) => {
@@ -132,7 +171,7 @@ export function authRoutes(app: FastifyInstance, { pool, origin, devAuth, oauth 
     });
   }
   // Local development only: main.ts refuses to enable this off localhost.
-  if (devAuth) app.post<{ Body: Signup & { client?: 'mobile' } }>('/v1/dev/session', { config: pub, schema: { body: body(['handle', 'country', 'adult'], MOBILE_SIGNUP) } }, async (req, rep) => {
+  if (devAuth) app.post<{ Body: Signup & { client?: 'mobile' } }>('/v1/dev/session', { config: pub, schema: { body: body(SIGNUP_REQUIRED, MOBILE_SIGNUP) } }, async (req, rep) => {
     const u = await createUser(pool as never, req.body);
     if (req.body.client === 'mobile') {
       const token = secret();
@@ -141,5 +180,11 @@ export function authRoutes(app: FastifyInstance, { pool, origin, devAuth, oauth 
     }
     await startSession(pool, rep, u);
     return { userId: u };
+  });
+  // Development only, like sign-in above: confirms it is you, standing in for a passkey until phones have one (ADR 0005).
+  if (devAuth) app.post('/v1/dev/stepup', { config: { rate: 'auth' } }, async (req) => {
+    const s = session(req);
+    await pool.query('SELECT app.refresh_auth($1,$2)', [s.tokenHash, s.userId]);
+    return { ok: true };
   });
 }

@@ -7,16 +7,16 @@ The five Wave 1 items are built and pass locally and in CI, with the gaps listed
 
 | Check | Result |
 |---|---|
-| Unit, property, database, API and extension-logic tests (real Postgres 17) | 138 of 138 locally |
+| Unit, property, database, API and extension-logic tests (real Postgres 17) | 159 of 159 locally (sprint 1) |
 | Mobile unit, component and production-bundle tests (Jest) | 19 of 19 locally |
 | Browser tests in Chrome: passkeys, consent, drag, share target, threads, telemetry, block and report | 20 of 20 locally (13 web, 7 phone build) |
 | axe WCAG 2.2 AA, light and dark, 320 px wide | No violations on the screens tested |
-| Hand-written mutations | 86 of 86 locally, across backend and mobile tests (81 on the first run; five gaps fixed) |
+| Hand-written mutations | 126 of 127 locally after sprint 1; the survivor's test was fixed and seen to fail on it, but the full run was not repeated |
 | GitHub Actions, run 46774812632 (before the phone app) | All three jobs passed: checks (112 tests), browser (14 passed in Chromium and Firefox, 1 screenshot-only test skipped), mutations (74 of 74) |
 | GitHub Actions, run 46875783023 (phone app) | Checks and mutations passed. Browser job failed: a race in the phone telemetry test |
 | GitHub Actions, run 46879044727 (test fix and matrix) | **All three jobs passed**: checks (138 and 19 tests, matrix scores match), browser (22 passed in Chromium and Firefox), mutations (86 of 86) |
 | Typecheck, lint, `npm audit`, SBOM | Clean |
-| Web app JavaScript, gzip | 9.1 KB (budget 25) |
+| Web app JavaScript, gzip | 10.0 KB (budget 15) |
 | Local page load | LCP about 44 ms, CLS 0, on one laptop with no network |
 | Server entry point | Started and answered |
 
@@ -77,15 +77,15 @@ One reviewer, the author. This is not the independent multi-agent audit.
 | E-9 | High | No block or report tool. App stores require both for social apps | Fixed: block, mute and report on phone and web; no moderator console yet |
 | E-10 | Low | Audit chain has no external anchor | Open |
 | E-11 | Low | Withdrawing and re-granting consent resets the draft cap | Accepted |
-| E-12 | Medium | Losing the only passkey means losing the account | Open |
+| E-12 | Medium | Losing the only passkey means losing the account | Fixed locally: recovery codes (sprint 1) |
 | E-13 | Low | Every request does a rate-limit write, static files included | Open |
-| E-14 | Medium | Event retention has a 13-month function but no scheduler | Open |
+| E-14 | Medium | Event retention has a 13-month function but no scheduler | Fixed locally: SKIP LOCKED job worker (sprint 1) |
 | E-15 | Medium | Age is self-declared | Open; legal review |
 
 ## Domain mastery matrix
 
 `docs/DOMAIN_MASTERY_MATRIX.md` is now the authoritative list: 15 domains, 227 controls, scored by a script
-from the rows. **Platform score 26 of 100** (46 verified, 38 partial, 127 not started, 16 blocked externally).
+from the rows. **Platform score 28 of 100** (47 verified, 45 partial, 119 not started, 16 blocked externally). Sprint 1's eleven controls pass locally and are promoted to verified once CI passes.
 It is lower than the 37 below because it covers more ground, not because anything regressed. The table below is
 kept for history and will be retired once the matrix has been through a sprint.
 
@@ -124,7 +124,7 @@ Missing: hosting, domain, OAuth provider, backups, monitoring, scheduler, modera
 
 ## Decisions
 
-`docs/adr/0001` (charter corrections), `0002` (architecture), `0003` (telemetry and commercial data), `0004` (mobile app, shared contracts, safety).
+`docs/adr/0001` (charter corrections), `0002` (architecture), `0003` (telemetry and commercial data), `0004` (mobile app, shared contracts, safety), `0005` (sprint 1).
 
 ## Run it
 

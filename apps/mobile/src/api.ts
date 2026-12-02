@@ -37,6 +37,17 @@ export async function api<T>(method: string, path: string, body?: unknown, heade
   if (!r.ok) throw new ApiError(r.status, j.error ?? 'INTERNAL', j.reason);
   return j as T;
 }
+/* Export, deletion and new recovery codes need a sign-in within five minutes. Development builds confirm with a
+   development-only route; store builds have no passkeys yet (needs a domain), so people are asked to sign in again. */
+export async function withStepUp<T>(fn: () => Promise<T>): Promise<T> {
+  try { return await fn(); } catch (e) {
+    if (!(e instanceof ApiError) || e.message !== 'STEP_UP') throw e;
+    const m = await api<{ dev: boolean }>('GET', '/v1/auth/methods');
+    if (!m.dev) throw new ApiError(403, 'PHONE_STEP_UP');
+    await api('POST', '/v1/dev/stepup', {});
+    return fn();
+  }
+}
 export const explain = (e: unknown): string => (e instanceof ApiError ? errorText(e.message, e.reason) : 'Something went wrong. Try again.');
 
 /* Telemetry. Nothing is queued until Personalization is on, and Ghost Mode stops it. */

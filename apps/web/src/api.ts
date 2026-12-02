@@ -40,10 +40,11 @@ addEventListener('visibilitychange', () => { if (document.visibilityState === 'h
 interface PkJson { parseCreationOptionsFromJSON(o: unknown): PublicKeyCredentialCreationOptions; parseRequestOptionsFromJSON(o: unknown): PublicKeyCredentialRequestOptions }
 export const passkeysWork = (): boolean => typeof PublicKeyCredential !== 'undefined' && 'parseCreationOptionsFromJSON' in PublicKeyCredential;
 const pk = () => PublicKeyCredential as unknown as PkJson;
-export async function passkeyRegister(body: object): Promise<void> {
-  const o = await api('POST', '/v1/auth/passkey/register/options', body);
+/** 'register' creates an account; 'add' adds a passkey to the signed-in one. */
+export async function passkeyRegister(body: object, kind: 'register' | 'add' = 'register'): Promise<void> {
+  const o = await api('POST', `/v1/auth/passkey/${kind}/options`, body);
   const c = await navigator.credentials.create({ publicKey: pk().parseCreationOptionsFromJSON(o) }) as unknown as { toJSON(): unknown };
-  await api('POST', '/v1/auth/passkey/register/verify', c.toJSON());
+  await api('POST', `/v1/auth/passkey/${kind}/verify`, c.toJSON());
 }
 export async function passkeyAssert(to: string): Promise<void> {
   const o = await api('POST', '/v1/auth/passkey/login/options', {});
