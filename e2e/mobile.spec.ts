@@ -8,6 +8,7 @@ import { expect, test, type Browser, type BrowserContext, type Page } from '@pla
 import Fastify, { type FastifyInstance } from 'fastify';
 import type pg from 'pg';
 import { startPg } from '../db/test/pg.ts';
+import { appendReport } from '../scripts/report.ts';
 import { buildServer } from '../apps/api/src/infrastructure/http/server.ts';
 
 const ROOT = fileURLToPath(new URL('../apps/mobile/dist-web', import.meta.url)), PORT = 4174, ORIGIN = `http://localhost:${PORT}`, BIG: [number, number] = [100_000, 60];
@@ -70,6 +71,7 @@ async function axe(p: Page, where: string): Promise<void> {
   // React Native Web's Modal wraps our dialog in a role-less div carrying aria-modal. That wrapper exists only
   // in the web build, and our own dialog inside it has role=dialog, so it is left out of the scan.
   const r = await new AxeBuilder({ page: p }).exclude('div[aria-modal]:not([role])').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
+  appendReport('axe', { app: 'mobile-web', where, engine: p.context().browser()?.browserType().name(), rules: r.passes.length, violations: r.violations.map((v) => v.id) });
   expect(r.violations.map((v) => `${where}: ${v.id} ${v.nodes.slice(0, 3).map((x) => `${x.target.join(' ')} ${x.html.slice(0, 200)}`).join(' | ')}`)).toEqual([]);
 }
 

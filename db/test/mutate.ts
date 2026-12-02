@@ -1,6 +1,7 @@
 // Breaks one rule at a time and checks that the suite notices.
 import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
+import { fingerprint, writeReport } from '../../scripts/report.ts';
 const A = 'packages/shared/src/math/anomalyCusumEwma.ts', C = 'packages/shared/src/math/collisionStacker.ts', G = 'packages/shared/src/privacy/sensitiveCategoryGuard.ts',
   Q = 'db/migrations/0001_core.sql', T = 'db/migrations/0002_identity_telemetry.sql', S = 'apps/api/src/infrastructure/http/server.ts', H = 'apps/api/src/modules/identity/auth.ts', O = 'ROUTES', R = 'apps/api/src/infrastructure/adapters/postgres/database.ts', P = 'apps/extension/src/plays.ts',
   F = 'db/migrations/0004_safety.sql', D = 'apps/api/src/domain/devAuth.ts', K = 'apps/mobile/src/capture.ts',
@@ -95,23 +96,27 @@ const passes = () => spawnSync('npx', ['vitest', 'run'], { stdio: 'ignore' }).st
   && spawnSync('npx', ['jest', '--ci', 'test/capture.test.ts', 'test/components.test.tsx'], { cwd: 'apps/mobile', stdio: 'ignore' }).status === 0;
 // A suite that is already failing would "catch" everything.
 if (!passes()) throw new Error('the unmodified code must pass first');
+fingerprint(); // of the unmodified code, before any mutation is written
 // MUTATE_FILTER=<regex> re-checks only matching mutations (file and text), e.g. after retargeting some.
 const only = process.env.MUTATE_FILTER ? new RegExp(process.env.MUTATE_FILTER) : null;
 // MUTATE_SHARD=i/n runs every n-th mutation starting at i (1-based), so CI can split the run across machines.
 const shard = /^(\d+)\/(\d+)$/.exec(process.env.MUTATE_SHARD ?? '');
 const run = (only ? M.filter(([f, from]) => only.test(`${f} ${from}`)) : M).filter((_, i) => !shard || i % Number(shard[2]) === Number(shard[1]) - 1);
 let survived = 0;
+const survivors: string[] = [];
 // O ("ROUTES") means whichever HTTP module holds the text; the routes were split into modules in Wave 2A.
 const MODULES = ['identity/http', 'identity/auth', 'privacy/http', 'ingestion/http', 'feed/http', 'safety/http', 'taste-graph/http', 'release/http'].map((m) => `apps/api/src/modules/${m}.ts`)
   .filter((m) => { try { readFileSync(m); return true; } catch { return false; } });
 for (const [where, from, to] of run) {
   const f = where === O ? (MODULES.find((m) => readFileSync(m, 'utf8').includes(from)) ?? MODULES[0]!) : where;
   const src = readFileSync(f, 'utf8');
-  if (!src.includes(from)) { console.log('STALE   ', f, from); survived++; continue; }
+  if (!src.includes(from)) { console.log('STALE   ', f, from); survived++; survivors.push(`STALE ${f} :: ${from.slice(0, 90)}`); continue; }
   try {
     writeFileSync(f, src.replace(from, () => to));
-    if (passes()) { survived++; console.log('SURVIVED', f, '::', from.slice(0, 90)); }
+    if (passes()) { survived++; survivors.push(`${f} :: ${from.slice(0, 90)}`); console.log('SURVIVED', f, '::', from.slice(0, 90)); }
   } finally { writeFileSync(f, src); }
 }
 console.log(`${run.length - survived}/${run.length} mutations caught${only ? ' (filtered)' : ''}${shard ? ` (shard ${shard[1]} of ${shard[2]})` : ''}`);
+// The fingerprint was taken before the first mutation, so it names the unmodified code.
+writeReport(shard ? `mutation-${shard[1]}-of-${shard[2]}` : 'mutation', { total: run.length, caught: run.length - survived, survivors, filtered: Boolean(only), shard: shard ? [Number(shard[1]), Number(shard[2])] : null, defined: M.length });
 if (survived) process.exitCode = 1;

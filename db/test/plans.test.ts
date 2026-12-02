@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type pg from 'pg';
 import { asUser } from '../../apps/api/src/infrastructure/adapters/postgres/database.ts';
 import { startPg } from './pg.ts';
+import { reporting, writeReport } from '../../scripts/report.ts';
 
 // Query plan gate (D04-07): with realistic volume (tens of thousands of rows), every hot query runs as a real person
 // under row-level security and must not sequentially scan a large table. The SQL is the routes' own SQL.
@@ -33,6 +34,15 @@ const scans = (n: Node): string[] => [...(n['Node Type'] === 'Seq Scan' && read(
 const plan = async (sql: string, params: unknown[] = []) => asUser(api, me, async (c) =>
   (await c.query(`EXPLAIN (ANALYZE, BUFFERS, SETTINGS, FORMAT JSON) ${sql}`, params)).rows[0]['QUERY PLAN'][0] as { Plan: Node; 'Execution Time': number }, new Date());
 
+const measured: { query: string; ms: number; largeSeqScans: string[]; jit: boolean }[] = [];
+// Registered after the pool-closing afterAll, so it runs first (hooks run in stack order).
+afterAll(async () => {
+  if (!reporting() || !measured.length) return;
+  const rows = (await owner.query(`SELECT (SELECT count(*) FROM app.users)::int users, (SELECT count(*) FROM app.published_cards)::int cards,
+    (SELECT count(*) FROM app.captures)::int captures, (SELECT count(*) FROM app.thread_messages)::int messages, (SELECT count(*) FROM app.user_behavior_events)::int events`)).rows[0];
+  writeReport('plans', { budgetMs: 50, rows, queries: measured });
+});
+
 describe('query plans at scale', () => {
   const hot: [string, string, unknown[]][] = [
     ['feed', `SELECT p.*, p.publish_day::text AS day, (SELECT e.domain FROM app.cultural_entities e WHERE e.entity_id = p.entity_id) AS domain FROM app.published_cards p WHERE p.created_at > app.clock() - interval '72 hours'
@@ -45,8 +55,9 @@ describe('query plans at scale', () => {
     ['circle', 'SELECT * FROM app.people()', []],
     ['sessions', 'SELECT * FROM app.my_sessions(20)', []],
   ];
-  it.each(hot)('%s: no sequential scan of a large table, under 50 ms', async (_name, sql, params) => {
+  it.each(hot)('%s: no sequential scan of a large table, under 50 ms', async (name, sql, params) => {
     const p = await plan(sql, params);
+    measured.push({ query: name, ms: Math.round(p['Execution Time'] * 100) / 100, largeSeqScans: scans(p.Plan), jit: JSON.stringify(p).includes('"JIT"') });
     const why = JSON.stringify(p).slice(0, 4000); // the plan itself, so a CI failure shows its cause
     expect(scans(p.Plan), why).toEqual([]);
     expect(p['Execution Time'], why).toBeLessThan(50);

@@ -3,16 +3,21 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import type pg from 'pg';
 import { startPg } from '../db/test/pg.ts';
+import { appendReport, writeReport } from '../scripts/report.ts';
 import { buildServer } from '../apps/api/src/infrastructure/http/server.ts';
+import { tlsHost } from './tls.ts';
 
-const BIG: [number, number] = [100_000, 60], ORIGIN = 'http://localhost:4173';
+const BIG: [number, number] = [100_000, 60];
+// WebKit reaches the server over TLS (it refuses Secure cookies on plain http://localhost); the others use plain HTTP.
+let ORIGIN = 'http://localhost:4173', tls: Awaited<ReturnType<typeof tlsHost>> | null = null;
 let db: ReturnType<typeof startPg>, pool: pg.Pool, owner: pg.Pool, app: ReturnType<typeof buildServer>, n = 0;
-test.beforeAll(async () => {
+test.beforeAll(async ({ browserName }) => {
+  if (browserName === 'webkit') { tls = await tlsHost(4443, 4173); ORIGIN = tls.origin; }
   db = startPg(); await db.migrate(); pool = db.pool('echo_api'); owner = db.pool('owner');
   app = buildServer({ pool, origin: ORIGIN, devAuth: true, now: () => new Date('2026-12-02T15:30:00Z'), webRoot: fileURLToPath(new URL('../apps/web/dist', import.meta.url)), limits: { auth: BIG, read: BIG, write: BIG, capture: BIG, events: BIG, account: BIG } });
   await app.listen({ port: 4173, host: 'localhost' });
 });
-test.afterAll(async () => { await app?.close(); await pool?.end(); await owner?.end(); db?.stop(); });
+test.afterAll(async () => { await tls?.close(); await app?.close(); await pool?.end(); await owner?.end(); db?.stop(); });
 
 const problems = new WeakMap<Page, string[]>();
 // Every window a test opens is closed after it, so no open connection can hold up the server's shutdown.
@@ -44,6 +49,7 @@ async function obsess(p: Page): Promise<void> {
 }
 async function axe(p: Page, where: string): Promise<void> {
   const r = await new AxeBuilder({ page: p }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
+  appendReport('axe', { app: 'web', where, engine: p.context().browser()?.browserType().name(), rules: r.passes.length, violations: r.violations.map((v) => v.id) });
   expect(r.violations.map((v) => `${where}: ${v.id} ${v.nodes.map((x) => x.target.join(' ') + ' ' + x.any.map((a) => a.message).join()).join(' | ')}`)).toEqual([]);
 }
 async function fits(p: Page): Promise<void> {
@@ -312,7 +318,7 @@ test('a moderator removes a reported card', async ({ browser }) => {
 });
 test('guidelines, terms and the account deletion page are public and accessible @all', async ({ browser }) => {
   const p = await open(browser);
-  for (const [path, title] of [['/guidelines', 'Community guidelines'], ['/terms', 'Terms'], ['/delete-account', 'Delete your account']]) {
+  for (const [path, title] of [['/guidelines', 'Community guidelines'], ['/terms', 'Terms'], ['/delete-account', 'Delete your account']] as const) {
     await p.goto(ORIGIN + path);
     await expect(p.getByRole('heading', { level: 1, name: title })).toBeVisible();
     await axe(p, path);
@@ -447,8 +453,10 @@ test('Core Web Vitals on a throttled phone profile (Fast 3G, 4x slower CPU)', as
   // Each tap comes after the previous page has appeared, as a person would tap.
   await p.getByRole('link', { name: 'You' }).click(); await expect(p.getByRole('heading', { name: 'Privacy choices' })).toBeVisible();
   await p.getByRole('link', { name: 'Log' }).click(); await expect(p.getByRole('heading', { name: 'Your log' })).toBeVisible();
+  await expect(p.locator('main[aria-busy]')).toHaveCount(0); // the dimmed loading state ends with the new page
   await p.waitForTimeout(500);
   const v = await p.evaluate(() => { const w = window as unknown as { lcp: number; cls: number; inp: number }; return { lcp: w.lcp, cls: w.cls, inp: w.inp }; });
+  writeReport('vitals', { profile: 'Fast 3G, 4x slower CPU', ...v, budget: { lcp: 1800, inp: 100, cls: 0.05 } });
   expect(v.lcp).toBeGreaterThan(0);
   expect(v.lcp).toBeLessThan(1800); expect(v.cls).toBeLessThan(0.05); expect(v.inp).toBeLessThan(100);
 });
@@ -477,6 +485,8 @@ test('keyboard only: consent, publish a draft, delete one, reply in a collision 
   await expect(p.getByRole('log').getByText('by keyboard')).toBeVisible();
   await p.keyboard.press('Escape');
   await tabTo(p, 'You'); await p.keyboard.press('Enter');
+  // Wait for the page, as a person would: the Friends page has a Block button with the same name.
+  await expect(p.getByRole('heading', { name: 'Privacy choices' })).toBeVisible();
   await tabTo(p, `Block ${b.handle}`); await p.keyboard.press('Enter');
   await expect(p.getByText(`Blocked @${b.handle}`)).toBeVisible();
   await clean(p);

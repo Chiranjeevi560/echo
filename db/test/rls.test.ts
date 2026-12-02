@@ -136,6 +136,22 @@ describe('consent, ghost mode and erasure', () => {
       expect((await owner.query(`SELECT 1 FROM app.${t} WHERE user_id=$1`, [a])).rowCount).toBe(0);
     expect((await owner.query('SELECT 1 FROM app.users WHERE user_id=$1', [b])).rowCount).toBe(1);
   });
+  // Sign-in links, passkeys and event dedupe ids: no person reads them directly, not even their own, and they go
+  // with the account (found by the continuity gate, db/test/continuity.test.ts).
+  it('sign-in links, passkeys and event ids are unreadable from a request and erased with the person', async () => {
+    for (const u of [a, b]) {
+      await owner.query("INSERT INTO app.identities (issuer, subject, user_id) VALUES ('https://idp.test', $1, $2)", [`s${u}`, u]);
+      await owner.query("INSERT INTO app.passkeys (credential_id, user_id, public_key, counter) VALUES ($1, $2, '\\x00', 0)", [`k${u}`, u]);
+      await owner.query('INSERT INTO app.event_ids (user_id, event_id) VALUES ($1, $2)', [u, randomUUID()]);
+    }
+    for (const t of ['identities', 'passkeys', 'event_ids'])
+      await expect(asUser(api, a, async (c) => (await c.query(`SELECT * FROM app.${t}`)).rowCount)).rejects.toThrow(/permission denied/);
+    await asUser(api, a, (c) => c.query('SELECT app.delete_me()'));
+    for (const t of ['identities', 'passkeys', 'event_ids']) {
+      expect((await owner.query(`SELECT 1 FROM app.${t} WHERE user_id=$1`, [a])).rowCount).toBe(0);
+      expect((await owner.query(`SELECT 1 FROM app.${t} WHERE user_id=$1`, [b])).rowCount).toBe(1);
+    }
+  });
 });
 describe('audit chain', () => {
   it('survives concurrent writers and detects tampering', async () => {

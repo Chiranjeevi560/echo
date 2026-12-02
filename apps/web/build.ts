@@ -2,6 +2,7 @@ import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { gzipSync } from 'node:zlib';
 import { build } from 'esbuild';
 import { icon } from './icons.ts';
+import { writeReport } from '../../scripts/report.ts';
 
 const at = (p: string) => new URL(p, import.meta.url).pathname;
 rmSync(at('dist'), { recursive: true, force: true });
@@ -17,4 +18,5 @@ const kb = (f: string) => gzipSync(readFileSync(at(f))).length / 1024;
 const js = kb('dist/app.js'), css = kb('dist/app.css'), ext = kb('../extension/dist/content.js');
 console.log(`app.js ${js.toFixed(1)} KB, app.css ${css.toFixed(1)} KB, content.js ${ext.toFixed(1)} KB (gzip)`);
 // The charter allows 140 KB; the mastery matrix (D03-01) sets 15 KB to catch growth.
+writeReport('bundle', { gzipKB: { 'app.js': +js.toFixed(2), 'app.css': +css.toFixed(2), 'content.js': +ext.toFixed(2) }, budgetKB: { 'app.js': 15, 'app.css': 8, 'content.js': 5 } });
 if (js > 15 || css > 8 || ext > 5) throw new Error('bundle budget exceeded');

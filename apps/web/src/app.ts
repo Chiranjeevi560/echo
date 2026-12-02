@@ -451,8 +451,13 @@ async function render(): Promise<void> {
 async function route(): Promise<void> {
   const t = location.hash.slice(1);
   tab = TABS[t] ? t : 'tonight';
+  // Show the tap at once (INP): the next frame marks the new tab and dims the old page, instead of painting nothing
+  // until the new tab's data arrives. A frame without visible change does not count as a response.
+  for (const a of document.querySelectorAll('nav a')) if (a.id === `n-${tab}`) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  const old = $('#main');
+  old?.setAttribute('aria-busy', 'true');
   track({ type: 'TAP', surface: tab });
-  await render();
+  try { await render(); } finally { old?.removeAttribute('aria-busy'); }
 }
 async function boot(): Promise<void> {
   try { me = await api<Me>('GET', '/v1/me'); } catch (e) {

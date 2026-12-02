@@ -20,21 +20,15 @@ jobs:
           sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
           sudo apt-get install -y --no-install-recommends postgresql-17 postgresql-17-pgvector
       - run: npm ci --ignore-scripts
-      - name: Mastery matrix scores match its rows
-        run: node scripts/matrix-score.ts --check
-      - name: Typecheck (API, web, extension, mobile)
-        run: npm run typecheck
-      - name: Lint (API, web, extension)
-        run: npm run lint
-      - name: Lint (mobile)
-        run: npm run -w @echo/mobile lint
-      - name: Unit, database and API tests (Postgres 17)
-        run: npm run test
-      - name: Mobile unit, component and production-bundle tests
-        run: npm run -w @echo/mobile test
-      - run: npm run build
-      - run: npm audit --audit-level=high
-      - run: npm sbom --sbom-format cyclonedx > /dev/null
+      # Matrix, OpenAPI, typecheck, lint, Vitest (Postgres 17), Jest, build and npm audit; each step's result is
+      # recorded in reports/ for the scorecard job below.
+      - name: Check (scripts/check.ts)
+        run: npm run check
+      - name: CycloneDX SBOM, kept with the reports artifact (D11-12)
+        run: npm sbom --sbom-format cyclonedx > reports/sbom.cdx.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: reports-check, path: reports/, if-no-files-found: warn, retention-days: 30 }
   slow:
     runs-on: ubuntu-24.04
     timeout-minutes: 50
@@ -46,7 +40,7 @@ jobs:
           - { name: mutation 2 of 4, run: MUTATE_SHARD=2/4 npm run mutate }
           - { name: mutation 3 of 4, run: MUTATE_SHARD=3/4 npm run mutate }
           - { name: mutation 4 of 4, run: MUTATE_SHARD=4/4 npm run mutate }
-          - { name: browser, run: npx playwright install --with-deps chromium firefox && npm run e2e }
+          - { name: browser, run: npx playwright install --with-deps chromium firefox webkit && npm run e2e }
     name: ${{ matrix.name }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -59,3 +53,26 @@ jobs:
           sudo apt-get install -y --no-install-recommends postgresql-17 postgresql-17-pgvector
       - run: npm ci --ignore-scripts
       - run: ${{ matrix.run }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: "reports-${{ strategy.job-index }}", path: reports/, if-no-files-found: warn, retention-days: 30 }
+  # The quality scorecard for this commit, from the results every job above measured (scripts/wave-score.ts).
+  scorecard:
+    needs: [check, slow]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: { contents: read, actions: read }
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with: { node-version: 24 }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { pattern: reports-*, path: reports, merge-multiple: true }
+      - name: Scorecard
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: node scripts/wave-score.ts --gate --ci "$GITHUB_RUN_ID" && cat reports/scorecard.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: scorecard, path: reports/scorecard.md }
