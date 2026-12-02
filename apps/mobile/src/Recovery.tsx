@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Linking } from 'react-native';
+import { Linking, View } from 'react-native';
 import { api, API_URL, saveToken } from './api';
 import { Btn, Field, Sheet, T, Toggle } from './ui';
 
@@ -14,10 +14,13 @@ export function RecoverySignIn({ onDone, run }: { onDone: () => Promise<void>; r
         <Field label="Handle" value={handle} onChangeText={setHandle} autoCapitalize="none" maxLength={20} />
         <Field label="Recovery code" value={code} onChangeText={setCode} autoCapitalize="characters" placeholder="XXXX-XXXX-XXXX-XXXX" maxLength={24} />
         <T kind="small" muted>Each code works once.</T>
-        <Btn testID="recover-go" label="Sign in" disabled={!handle || code.length < 16} onPress={() => void run(async () => {
-          const r = await api<{ token: string }>('POST', '/v1/auth/recovery/use', { handle: handle.trim(), code, client: 'mobile' });
-          await saveToken(r.token); setOpen(false); await onDone();
-        })} />
+        <View style={{ flexDirection: 'row', gap: 12 }}>
+          <View style={{ flex: 1 }}><Btn quiet label="Cancel" onPress={() => setOpen(false)} /></View>
+          <View style={{ flex: 1 }}><Btn testID="recover-go" label="Sign in" disabled={!handle || code.length < 16} onPress={() => void run(async () => {
+            const r = await api<{ token: string }>('POST', '/v1/auth/recovery/use', { handle: handle.trim(), code, client: 'mobile' });
+            await saveToken(r.token); setOpen(false); await onDone();
+          })} /></View>
+        </View>
       </Sheet>
     </>
   );

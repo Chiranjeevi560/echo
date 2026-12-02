@@ -2,6 +2,7 @@ import { CARD, hex } from '@echo/shared/tokens';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { StyleSheet } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { RecoverySignIn } from '../src/Recovery';
 import { ReportSheet, type Ctx } from '../src/screens';
 import { DOMAIN } from '../src/theme';
 import { Btn, Card, ToastHost } from '../src/ui';
@@ -54,5 +55,22 @@ describe('ReportSheet', () => {
   it('renders nothing without a target', async () => {
     await wrap(<ReportSheet target={null} ctx={ctx} onClose={() => undefined} />);
     expect(screen.queryByText(/Report/)).toBeNull();
+  });
+});
+
+describe('Sheets can always be left', () => {
+  const run = async (fn: () => Promise<unknown>) => { await fn(); };
+  it('the recovery sheet closes with Cancel', async () => {
+    await wrap(<RecoverySignIn onDone={async () => undefined} run={run} />);
+    await fireEvent.press(screen.getByTestId('recover'));
+    expect(screen.getByTestId('recover-go')).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByTestId('recover-go')).toBeNull();
+  });
+  it('the recovery sheet closes by tapping the dimmed area', async () => {
+    await wrap(<RecoverySignIn onDone={async () => undefined} run={run} />);
+    await fireEvent.press(screen.getByTestId('recover'));
+    await fireEvent.press(screen.getByTestId('sheet-scrim', { includeHiddenElements: true }));
+    expect(screen.queryByTestId('recover-go')).toBeNull();
   });
 });

@@ -297,3 +297,28 @@ it. Reproduced locally by moving the build aside. Fix: the server serves web pag
 logs a warning otherwise (an API-only deployment is valid). The test now prints the server's output when it
 fails. Seen to pass with and without the build folder. My first look for the run also failed: I filtered by
 commit too early and concluded no run existed, when it was already there.
+
+## 12. First run on a real iPhone (Expo Go), 2026-12-02
+
+**Asked:** run the phone app. This Mac had no Xcode, so the product owner chose Expo Go on their own iPhone for
+active development, with Xcode or a cloud build (EAS) only for native features (Share Extension, passkeys, push).
+Xcode was then installed and later judged unnecessary for now; `xcode-select` points at the command-line tools again.
+Expo Go now requires the phone and the Mac to be signed in to the same Expo account; the owner signed in.
+
+**Found on the phone, missed by every test:**
+
+- **Sign-up and recovery always failed** ("Something went wrong"): the server refuses writes without a token unless
+  `Origin` is ours. Native apps send no `Origin`, so every first request from the phone got 403. The browser tests
+  drive the Expo web build, which always sends one. Fix: a write with no `Origin` is refused only if it carries a
+  cookie (forgery needs our cookie in a browser, and browsers send `Origin` on such writes). New API test covers a
+  native sign-up, a cookie without `Origin` (refused) and a foreign `Origin` (refused). Two mutations replace the old one.
+- **The recovery-code sheet could not be closed**: no Cancel, and the dimmed area did nothing. Added Cancel, and
+  every closable sheet now closes on a tap outside. The two must-finish sheets (codes shown once, new terms) still
+  cannot. Two new component tests.
+- The sign-in screen stopped at a hard edge above the home indicator; it now scrolls under it.
+
+**Checked:** 160 backend and 21 mobile tests pass locally; a sign-up without `Origin` against the running dev server
+returned 200; 27 of 27 browser tests pass (Chromium). The full mutation run was not repeated locally; CI runs it. Not yet re-tried on the phone by the owner.
+
+**Mistake:** one of my edits briefly put a comment where JSX cannot have one; Metro showed a parse error on the phone
+until the next edit. Typecheck caught it before any commit.

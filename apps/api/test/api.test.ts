@@ -210,6 +210,15 @@ describe('sessions', () => {
     const a = await user();
     for (const origin of ['https://evil.test', 'null', '']) expect((await call('PUT', '/v1/privacy', a.ck, { ads: true }, { origin })).body.error).toBe('BAD_ORIGIN');
   });
+  it('a native app, which sends no Origin, can sign up and recover; a cookie without Origin is still refused', async () => {
+    const native = (url: string, payload: object, headers: Record<string, string> = {}) => app.inject({ method: 'POST', url, payload, headers });
+    const r = await native('/v1/dev/session', { handle: `o_${++n}`, country: 'IN', adult: true, terms: 1, client: 'mobile' });
+    expect(r.statusCode).toBe(200);
+    expect((await native('/v1/auth/recovery/use', { handle: `o_${n}`, code: 'AAAA-AAAA-AAAA-AAAA', client: 'mobile' })).json().error).not.toBe('BAD_ORIGIN');
+    const a = await user();
+    expect((await app.inject({ method: 'PUT', url: '/v1/privacy', payload: { ads: true }, headers: { cookie: `${S}=${a.ck[S]}` } })).json().error).toBe('BAD_ORIGIN');
+    expect((await native('/v1/dev/session', { handle: `o_${++n}`, country: 'IN', adult: true, terms: 1 }, { origin: 'https://evil.test' })).json().error).toBe('BAD_ORIGIN');
+  });
   it('step-up guards export, deletion and extension tokens', async () => {
     const a = await user();
     await owner.query("UPDATE app.sessions SET auth_at = now() - interval '301 seconds' WHERE user_id=$1", [a.id]);

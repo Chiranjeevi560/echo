@@ -47,7 +47,10 @@ export function buildServer(opts: Options) {
       rep.header('retry-after', String(secs));
       throw new HttpError(429, 'SLOW_DOWN');
     }
-    if (write && !bearer && req.headers.origin !== origin && req.url !== '/share') throw new HttpError(403, 'BAD_ORIGIN');
+    // Cross-site forgery needs a browser carrying our cookie, and browsers always send Origin on such writes. A native
+    // app sends neither, so a write with no Origin is refused only when it carries a cookie.
+    const from = req.headers.origin;
+    if (write && !bearer && req.url !== '/share' && (from ? from !== origin : Boolean(req.headers.cookie))) throw new HttpError(403, 'BAD_ORIGIN');
     if (cfg.public) return;
     if (!req.session) throw new HttpError(401, 'SIGN_IN');
     if (req.session.kind === 'EXTENSION' && !cfg.extension) throw new HttpError(403, 'FORBIDDEN');

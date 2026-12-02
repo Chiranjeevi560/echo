@@ -56,6 +56,8 @@ export function Sheet({ title, visible, onClose, children, canClose = true }: { 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={() => { if (canClose) onClose(); }} statusBarTranslucent>
       <View style={[s.scrim, { backgroundColor: t.scrim }]}>
+        {/* Tapping the dimmed area closes a sheet that may close; screen readers use the sheet's own Cancel or Close. */}
+        <Pressable testID="sheet-scrim" accessible={false} importantForAccessibility="no" style={StyleSheet.absoluteFill} onPress={canClose ? onClose : undefined} />
         <View accessibilityViewIsModal role="dialog" aria-modal aria-label={title} style={[s.sheet, { backgroundColor: t.bg, paddingBottom: 20 + inset.bottom }]}>
           <ScrollView contentContainerStyle={{ gap: 16 }} keyboardShouldPersistTaps="handled">
             <T kind="h2">{title}</T>
