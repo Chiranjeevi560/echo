@@ -53,7 +53,7 @@ recognizer) are untested. Passkeys, the share sheet and notifications need a dev
 | Telemetry pipeline | Built, tested; saves, pauses, mutes and profile visits are accepted but no screen sends them yet |
 | Web app, share target, consent, inbox, feed, threads, preferences | Built, tested; PNG icons still needed for some installers |
 | Extension | Built, logic tested; server address is localhost until there is a domain |
-| CI | Runs on every push to the private repository; sprint 1 run 46925093653 failed (missing web build at test time), fix pending CI |
+| CI | Runs on every push to the private repository; run 46927197331 on `e407d11` green (sprint 1 and its CI fix) |
 
 ## Charter invariants
 
@@ -77,15 +77,15 @@ One reviewer, the author. This is not the independent multi-agent audit.
 | E-9 | High | No block or report tool. App stores require both for social apps | Fixed: block, mute and report on phone and web; no moderator console yet |
 | E-10 | Low | Audit chain has no external anchor | Open |
 | E-11 | Low | Withdrawing and re-granting consent resets the draft cap | Accepted |
-| E-12 | Medium | Losing the only passkey means losing the account | Fixed locally: recovery codes (sprint 1) |
+| E-12 | Medium | Losing the only passkey means losing the account | Fixed: recovery codes (sprint 1, CI green) |
 | E-13 | Low | Every request does a rate-limit write, static files included | Open |
-| E-14 | Medium | Event retention has a 13-month function but no scheduler | Fixed locally: SKIP LOCKED job worker (sprint 1) |
+| E-14 | Medium | Event retention has a 13-month function but no scheduler | Fixed: SKIP LOCKED job worker (sprint 1, CI green) |
 | E-15 | Medium | Age is self-declared | Open; legal review |
 
 ## Domain mastery matrix
 
 `docs/DOMAIN_MASTERY_MATRIX.md` is now the authoritative list: 15 domains, 227 controls, scored by a script
-from the rows. **Platform score 28 of 100** (47 verified, 45 partial, 119 not started, 16 blocked externally). Sprint 1's eleven controls pass locally and are promoted to verified once CI passes.
+from the rows. **Platform score 31 of 100** (57 verified, 35 partial, 119 not started, 16 blocked externally). Ten sprint-1 controls were verified by CI run 46927197331; security headers (D08-10) wait for a real security contact.
 It is lower than the 37 below because it covers more ground, not because anything regressed. The table below is
 kept for history and will be retired once the matrix has been through a sprint.
 
