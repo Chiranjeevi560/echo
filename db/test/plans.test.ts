@@ -31,7 +31,7 @@ type Node = { 'Node Type': string; 'Relation Name'?: string; 'Actual Rows': numb
 const read = (n: Node) => (n['Actual Rows'] + (n['Rows Removed by Filter'] ?? 0)) * n['Actual Loops'];
 const scans = (n: Node): string[] => [...(n['Node Type'] === 'Seq Scan' && read(n) > 1000 ? [`${n['Relation Name']}:${read(n)}`] : []), ...(n.Plans ?? []).flatMap(scans)];
 const plan = async (sql: string, params: unknown[] = []) => asUser(api, me, async (c) =>
-  (await c.query(`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${sql}`, params)).rows[0]['QUERY PLAN'][0] as { Plan: Node; 'Execution Time': number }, new Date());
+  (await c.query(`EXPLAIN (ANALYZE, BUFFERS, SETTINGS, FORMAT JSON) ${sql}`, params)).rows[0]['QUERY PLAN'][0] as { Plan: Node; 'Execution Time': number }, new Date());
 
 describe('query plans at scale', () => {
   const hot: [string, string, unknown[]][] = [
@@ -47,8 +47,10 @@ describe('query plans at scale', () => {
   ];
   it.each(hot)('%s: no sequential scan of a large table, under 50 ms', async (_name, sql, params) => {
     const p = await plan(sql, params);
-    expect(scans(p.Plan)).toEqual([]);
-    expect(p['Execution Time']).toBeLessThan(50);
+    const why = JSON.stringify(p).slice(0, 4000); // the plan itself, so a CI failure shows its cause
+    expect(scans(p.Plan), why).toEqual([]);
+    expect(p['Execution Time'], why).toBeLessThan(50);
+    expect(JSON.stringify(p), 'JIT must be off for the API role').not.toContain('"JIT"');
   });
   it('the gate itself catches a sequential scan', async () => {
     const p = await plan("SELECT count(*) FROM app.cultural_entities WHERE canonical_url LIKE '%9%'");

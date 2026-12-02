@@ -76,7 +76,7 @@ const M: [string, string, string][] = [
   [V, 'FOR UPDATE SKIP LOCKED LIMIT least(greatest(p_limit, 1), 500)', 'LIMIT least(greatest(p_limit, 1), 500)'],
   [V, "IF NOT app.is_moderator() THEN RAISE EXCEPTION 'moderators only' USING ERRCODE = '42501'; END IF;\n  UPDATE app.feature_flags", 'UPDATE app.feature_flags'],
   [V, "PERFORM app.audit_append('FLAGS', CASE WHEN p_enabled THEN 'ENABLE' ELSE 'DISABLE' END, jsonb_build_object('flag', p_name));", ''],
-  [V, "ALTER ROLE echo_api SET statement_timeout = '15s';", ''],
+  [V, "ALTER ROLE echo_api SET statement_timeout = '15s';", ''], [V, 'ALTER ROLE echo_api SET jit = off;', ''],
   [V, "EXECUTE format('ALTER TABLE app.%I ENABLE ROW LEVEL SECURITY; ALTER TABLE app.%I FORCE ROW LEVEL SECURITY', t, t);\n  END IF;", 'END IF;'],
   [V, 'INSERT INTO app.event_ids (user_id, event_id, received_at) SELECT user_id, event_id, received_at FROM app.user_behavior_events_v1;', ''],
   [R, "SELECT set_config('statement_timeout', $1, true)", "SELECT set_config('statement_timeout', $1, false)"], [R, "readOnly ? 'BEGIN READ ONLY' : 'BEGIN'", "'BEGIN'"],

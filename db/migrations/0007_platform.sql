@@ -302,6 +302,8 @@ GRANT SELECT ON app.user_behavior_events TO echo_authenticated;
 -- 10. Query timeouts (D04-12): the API's login role; per-person transactions set a tighter one in the adapter.
 ALTER ROLE echo_api SET statement_timeout = '15s';
 ALTER ROLE echo_api SET idle_in_transaction_session_timeout = '30s';
+-- JIT compilation pays off for long analytic queries and costs up to seconds on short ones; the API runs only short ones.
+ALTER ROLE echo_api SET jit = off;
 
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA app FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION app.my_sessions(integer), app.unlink_device(uuid), app.flags(), app.set_flag(text, boolean), app.register_push_token(text, text) TO echo_authenticated;

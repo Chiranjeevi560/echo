@@ -441,3 +441,10 @@ timestamps, a mute test where row-level security already hid the message, a recu
 pgvector covers only Postgres 18 and 19, so I installed and then removed it; pgvector runs in CI.
 
 **Open:** CI for this wave; then the controls move to verified. Push-token takeover hardening. Wave 2B next.
+
+**CI update for entry 16 (run 46956054618, failed):** the browser job passed; the check job failed one plan test
+(the feed query took 2,981 ms in CI against 36 ms here), and the mutation job stopped because the baseline must pass.
+Likely cause: CI's Postgres packages include LLVM JIT, which compiles high-cost queries at run time; Homebrew's
+build here does not. Fix: `ALTER ROLE echo_api SET jit = off` (short transactional queries never gain from JIT), a
+test that the role has it, a mutation for it, and the plan test now prints the plan on failure so CI shows the
+cause. Migration 0007 was edited in place: it has never run outside tests.

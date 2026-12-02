@@ -464,7 +464,8 @@ describe('wave 2A: storage', () => {
     const t = Date.now();
     await expect(asUser(api, a, (c) => c.query('SELECT pg_sleep(5)'))).rejects.toMatchObject({ code: '57014' });
     expect(Date.now() - t).toBeLessThan(4500);
-    expect((await owner.query("SELECT setconfig FROM pg_db_role_setting s JOIN pg_roles r ON r.oid = s.setrole WHERE r.rolname='echo_api'")).rows[0].setconfig).toContain('statement_timeout=15s');
+    const roleSettings = (await owner.query("SELECT setconfig FROM pg_db_role_setting s JOIN pg_roles r ON r.oid = s.setrole WHERE r.rolname='echo_api'")).rows[0].setconfig;
+    expect(roleSettings).toContain('statement_timeout=15s'); expect(roleSettings).toContain('jit=off');
   }, 10_000);
   it('nothing leaks from one transaction to the next on a shared connection (pooler-safe)', async () => {
     const one = db.pool('echo_api', 1);
