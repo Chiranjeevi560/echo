@@ -348,3 +348,21 @@ and shared tests, 23 mobile tests, 28 of 28 browser tests (Chromium), typecheck 
 **Went wrong:** my new browser test expected focus on the handle, but the browser's own check of the unticked 18+
 box ran first; the test now ticks the boxes. The accessibility check caught `autocomplete="username-new"`, which is
 Android-only and invalid on the web; autofill is now off for a new handle.
+
+## 14. Research: automatic capture on each platform, 2026-12-02
+
+**Asked:** the owner wants real automatic capture (Netflix, Prime Video, YouTube, songs, time on Reels), not the Expo
+Go prototype; Health is set aside. Research what each platform allows before building.
+
+**Done:** `docs/adr/0006-automatic-capture-sources.md` (status: proposed), with sources. Findings: iPhone cannot see
+inside other apps, and Screen Time numbers cannot leave the phone; Apple Music history and a one-tap Share button
+are the iPhone routes. Android can read what is playing and minutes per app with permissions Google Play reviews;
+screen reading is ruled out. Spotify allows 5 people in development mode, and wider access needs a business with
+250,000 monthly users (reported). YouTube's API has no watch history; the Data Portability API does but launched for
+the EEA only. Netflix and Prime have no API; their own history downloads can be imported. Proposed build order:
+real builds and accounts, Android capture, iPhone Share and Apple Music, history imports, extension additions.
+
+**Checked:** web search only; no code. Claims from secondary sources are marked unverified in the ADR.
+
+**Open:** owner's decisions on the build order, on accounts and costs (hosting, domain, Apple $99/yr, Google Play
+$25), and on an Android test phone. CI run 46932709730 on `445057f` still running at the time of writing.
