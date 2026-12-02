@@ -461,3 +461,30 @@ to `VERIFIED_100` with this run. Score 41 of 100 (was 31 before the wave), from 
 by cascade, retention and the request clock; security: IDOR, replay, race and permission tests on each new route
 and table; mutations: 166 of 166 in CI; performance: plan gate at tens of thousands of rows and the ingest benchmark;
 clean code: lint rules, OpenAPI and ADRs current. Open below Medium: push-token re-registration (Low).
+
+## 17. Wave 2B, part 1 (web hardening) and handover, 2026-12-03
+
+**Asked:** continue into Wave 2B; then the owner paused to plan. Decisions: launch-first order (2B, then the
+launch-critical half of Wave 5, then Wave 6, launch, then Waves 3 and 4); one fresh session per wave plus a separate
+reviewer session; a computed per-wave quality scorecard (next session's first task); the repo will be made public
+for now (unlimited Actions minutes).
+
+**Done (web, all passing locally, CI pending on this commit):**
+- PNG app icons (192, 512, maskable 512) drawn in code at build time (`apps/web/icons.ts`) and listed in the manifest (D03-06).
+- Service worker caches the app shell; the app opens offline (D03-07).
+- Every HTML response gets a fresh nonce; scripts without it never run, tested by injecting one into the served page (D03-08).
+- Keyboard-only test through consent, delete, publish, thread reply and block (D03-13).
+- Core Web Vitals on Fast 3G with a 4x slower CPU: LCP under 1.8 s, INP under 100 ms, CLS under 0.05 (D03-02).
+
+**Bugs found and fixed:** posting a draft inside its delete-undo window posted a deleted draft ("That draft is gone"):
+posting now cancels the pending delete. Stale tab renders built whole pages nobody would see; each tab now stops
+when a newer render has started.
+
+**Known limit:** tapping a tab before the previous page has appeared can still measure up to 176 ms INP on the
+throttled profile (presentation delay); measured with taps after each page appears, the worst was 40 ms.
+
+**Checked:** 256 backend tests (1 skipped: pgvector, required in CI), 23 mobile, 35 browser.
+
+**Not done in 2B yet:** WebKit over a TLS test host (D03-04, D11-08); every phone item (app.config.ts, eas.json,
+prebuild check, encrypted SQLite outbox, share-extension plugins, FlashList, biometrics, push registration,
+performance hooks, font scaling, Maestro flows).

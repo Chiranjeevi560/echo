@@ -1,12 +1,14 @@
-import { cpSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { build } from 'esbuild';
+import { icon } from './icons.ts';
 
 const at = (p: string) => new URL(p, import.meta.url).pathname;
 rmSync(at('dist'), { recursive: true, force: true });
 mkdirSync(at('dist'));
 await build({ entryPoints: [at('src/app.ts'), at('src/sw.ts')], outdir: at('dist'), bundle: true, minify: true, format: 'esm', target: 'es2022' });
 for (const f of ['index.html', 'terms.html', 'guidelines.html', 'delete-account.html', 'app.css', 'manifest.webmanifest', 'icon.svg']) cpSync(at(`src/${f}`), at(`dist/${f}`));
+for (const [name, size, mask] of [['icon-192.png', 192, false], ['icon-512.png', 512, false], ['icon-maskable-512.png', 512, true]] as const) writeFileSync(at(`dist/${name}`), icon(size, mask));
 rmSync(at('../extension/dist'), { recursive: true, force: true });
 await build({ entryPoints: ['content', 'worker', 'options'].map((f) => at(`../extension/src/${f}.ts`)), outdir: at('../extension/dist'), bundle: true, minify: true, format: 'iife', target: 'es2022' });
 for (const f of ['manifest.json', 'options.html']) cpSync(at(`../extension/src/${f}`), at(`../extension/dist/${f}`));

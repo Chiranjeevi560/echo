@@ -364,3 +364,120 @@ test('saves, mutes and profile visits are sent with a session id, and changes ca
   expect((await owner.query("SELECT array_agg(route ORDER BY route) r FROM app.idempotency_keys WHERE user_id=$1 AND route IN ('POST /v1/capture','POST /v1/mutes')", [id])).rows[0].r).toEqual(['POST /v1/capture', 'POST /v1/mutes']);
   await clean(p);
 });
+
+/** Moves focus with Tab only until the focused element's name matches, as a keyboard user would. */
+async function tabTo(p: Page, name: string | RegExp, max = 120): Promise<void> {
+  for (let i = 0; i < max; i++) {
+    await p.keyboard.press('Tab');
+    const label = await p.evaluate(() => { const e = document.activeElement as HTMLInputElement | null; return (e?.getAttribute('aria-label') ?? e?.labels?.[0]?.textContent ?? e?.textContent ?? '').trim(); });
+    if (typeof name === 'string' ? label === name : name.test(label)) return;
+  }
+  throw new Error(`Tab never reached ${String(name)}`);
+}
+
+test('installable: the manifest lists real PNG icons of the stated sizes, one maskable @all', async ({ browser }) => {
+  const p = await open(browser);
+  await p.goto(ORIGIN);
+  const m = await p.evaluate(async () => (await fetch('/manifest.webmanifest')).json()) as { icons: { src: string; sizes: string; type: string; purpose: string }[] };
+  const pngs = m.icons.filter((i) => i.type === 'image/png');
+  expect(pngs.map((i) => [i.sizes, i.purpose])).toEqual([['192x192', 'any'], ['512x512', 'any'], ['512x512', 'maskable']]);
+  for (const i of pngs) {
+    const head = await p.evaluate(async (src) => [...new Uint8Array(await (await fetch(src)).arrayBuffer()).slice(0, 24)], i.src);
+    expect(head.slice(0, 8)).toEqual([137, 80, 78, 71, 13, 10, 26, 10]);
+    const size = (o: number) => (head[o]! << 24) | (head[o + 1]! << 16) | (head[o + 2]! << 8) | head[o + 3]!;
+    expect(`${size(16)}x${size(20)}`).toBe(i.sizes);
+  }
+  await clean(p);
+});
+
+test('every page response carries a fresh script nonce, and a script injected without it never runs @all', async ({ browser }) => {
+  // Service workers off: request routing cannot see requests a service worker makes, and this test rewrites the page.
+  const p = await open(browser, { serviceWorkers: 'block' });
+  const res = await p.goto(ORIGIN);
+  const csp = res!.headers()['content-security-policy']!, nonce = /'nonce-([A-Za-z0-9+/=]+)'/.exec(csp)?.[1];
+  expect(nonce).toBeTruthy();
+  expect(csp).toContain("'strict-dynamic'"); expect(csp).toContain("object-src 'none'"); expect(csp).not.toContain('unsafe-inline');
+  expect(await p.locator('script').evaluateAll((s, n) => s.every((x) => (x as HTMLScriptElement).nonce === n), nonce)).toBe(true);
+  const again = (await p.request.get(ORIGIN)).headers()['content-security-policy']!;
+  expect(again).not.toBe(csp);
+  // A stored attack arrives inside the page itself: serve the real page with a script tag that has no nonce.
+  const violations: string[] = [];
+  await p.exposeFunction('reportViolation', (d: string) => { violations.push(d); });
+  await p.addInitScript(() => document.addEventListener('securitypolicyviolation', (e) => void (window as unknown as { reportViolation(d: string): void }).reportViolation(e.violatedDirective)));
+  await p.route(`${ORIGIN}/`, async (route) => {
+    const r = await route.fetch();
+    await route.fulfill({ response: r, body: (await r.text()).replace('</body>', '<script>window.injected = 1</script></body>') });
+  });
+  await p.reload();
+  await expect(p.getByRole('heading')).not.toHaveCount(0); // our nonce'd app still runs
+  expect(await p.evaluate(() => (window as unknown as { injected?: number }).injected)).toBeUndefined();
+  expect(violations.some((v) => v.startsWith('script-src'))).toBe(true);
+});
+
+test('the app shell opens with the network off once it has been loaded', async ({ browser }) => {
+  const p = await open(browser);
+  await p.goto(ORIGIN);
+  await p.evaluate(async () => { await navigator.serviceWorker.ready; });
+  await p.reload(); // now controlled by the service worker
+  await expect.poll(() => p.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
+  await p.context().setOffline(true);
+  await p.reload();
+  await expect(p.locator('h1.logo')).toHaveText('echo');
+  await expect(p.getByText('Cannot reach Echo. Check your connection.')).toBeVisible();
+  await p.context().setOffline(false);
+});
+
+test('Core Web Vitals on a throttled phone profile (Fast 3G, 4x slower CPU)', async ({ browser, browserName }) => {
+  test.skip(browserName !== 'chromium', 'throttling uses the Chrome DevTools protocol');
+  const { page: p } = await dev(browser);
+  const cdp = await p.context().newCDPSession(p);
+  await cdp.send('Network.enable');
+  await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 150, downloadThroughput: 1_600_000 / 8, uploadThroughput: 750_000 / 8 });
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  await p.addInitScript(() => {
+    const w = window as unknown as { lcp: number; cls: number; inp: number };
+    w.lcp = 0; w.cls = 0; w.inp = 0;
+    new PerformanceObserver((l) => { for (const e of l.getEntries()) w.lcp = e.startTime; }).observe({ type: 'largest-contentful-paint', buffered: true });
+    new PerformanceObserver((l) => { for (const e of l.getEntries() as (PerformanceEntry & { value: number; hadRecentInput: boolean })[]) if (!e.hadRecentInput) w.cls += e.value; }).observe({ type: 'layout-shift', buffered: true });
+    // INP counts interactions only (entries with an interactionId: clicks, taps, key presses), as web-vitals does; hovers are not interactions.
+    new PerformanceObserver((l) => { for (const e of l.getEntries() as (PerformanceEntry & { interactionId: number })[]) if (e.interactionId) w.inp = Math.max(w.inp, e.duration); }).observe({ type: 'event', buffered: true, durationThreshold: 16 } as PerformanceObserverInit);
+  });
+  await p.reload();
+  await expect(p.getByRole('navigation')).toBeVisible();
+  // Each tap comes after the previous page has appeared, as a person would tap.
+  await p.getByRole('link', { name: 'You' }).click(); await expect(p.getByRole('heading', { name: 'Privacy choices' })).toBeVisible();
+  await p.getByRole('link', { name: 'Log' }).click(); await expect(p.getByRole('heading', { name: 'Your log' })).toBeVisible();
+  await p.waitForTimeout(500);
+  const v = await p.evaluate(() => { const w = window as unknown as { lcp: number; cls: number; inp: number }; return { lcp: w.lcp, cls: w.cls, inp: w.inp }; });
+  expect(v.lcp).toBeGreaterThan(0);
+  expect(v.lcp).toBeLessThan(1800); expect(v.cls).toBeLessThan(0.05); expect(v.inp).toBeLessThan(100);
+});
+
+test('keyboard only: consent, publish a draft, delete one, reply in a collision thread, block someone', async ({ browser }) => {
+  const a = await dev(browser, {}, null), b = await dev(browser);
+  const p = a.page;
+  await tabTo(p, 'Accept all'); await p.keyboard.press('Enter');
+  await expect(p.getByRole('navigation')).toBeVisible();
+  for (const pg of [a.page, b.page]) { await obsess(pg); for (let i = 0; i < 14; i++) await call(pg, 'POST', '/v1/capture', { url: 'https://open.spotify.com/track/second', title: 'Second' }); }
+  expect(await p.evaluate(async () => (await (await fetch('/v1/drafts')).json()).drafts.map((d: { title: string }) => d.title))).toEqual(['Husn', 'Second']);
+  await call(a.page, 'POST', '/v1/circle', { handle: b.handle }); await call(b.page, 'POST', '/v1/circle', { handle: a.handle });
+  await p.reload();
+  await expect(p.locator('.top-card')).toBeVisible();
+  await tabTo(p, 'Delete'); await p.keyboard.press('Enter');
+  await expect(p.getByText('Deleted “Husn”')).toBeVisible();
+  await expect(p.locator('.top-card')).toContainText('Second'); // the deck moved on before focus continues
+  await tabTo(p, 'Post this one'); await p.keyboard.press('Enter');
+  await tabTo(p, 'Post to friends'); await p.keyboard.press('Enter');
+  await expect(p.getByRole('heading', { name: 'Friends' })).toBeVisible();
+  await call(b.page, 'POST', `/v1/drafts/${(await b.page.evaluate(async () => (await (await fetch('/v1/drafts')).json()).drafts.find((d: { title: string }) => d.title === 'Husn').id))}/publish`, { theme: 'rings' });
+  await p.reload();
+  await tabTo(p, 'Thread about Husn'); await p.keyboard.press('Enter');
+  await tabTo(p, 'Message'); await p.keyboard.type('by keyboard');
+  await tabTo(p, 'Send'); await p.keyboard.press('Enter');
+  await expect(p.getByRole('log').getByText('by keyboard')).toBeVisible();
+  await p.keyboard.press('Escape');
+  await tabTo(p, 'You'); await p.keyboard.press('Enter');
+  await tabTo(p, `Block ${b.handle}`); await p.keyboard.press('Enter');
+  await expect(p.getByText(`Blocked @${b.handle}`)).toBeVisible();
+  await clean(p);
+});

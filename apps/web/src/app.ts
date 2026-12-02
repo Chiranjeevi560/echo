@@ -193,11 +193,12 @@ async function commitDelete(): Promise<void> {
   track({ type: 'DRAFT_DELETE', surface: 'tonight' });
   await api('DELETE', `/v1/drafts/${id}`);
 }
-async function tonight(): Promise<Kid[]> {
+async function tonight(isStale: () => boolean = () => false): Promise<Kid[]> {
   const p = me!.privacy;
   if (p.ghost) return [h('h1', {}, 'Ghost Mode is on'), h('p', { class: 'muted' }, 'Echo is not recording anything, and drafts are paused.'), btn('Turn off Ghost Mode', ghost)];
   if (!p.taste) return [h('h1', {}, 'No drafts yet'), h('p', { class: 'muted' }, 'Drafts need Personalization, which is off.'), btn('Open privacy choices', () => go('you'))];
   const r = await api<{ open: boolean; posted: boolean; drafts: Draft[] }>('GET', '/v1/drafts');
+  if (isStale()) return [];
   if (r.posted) return [h('h1', {}, 'Posted for today'), h('p', { class: 'muted' }, 'One card a day. Unposted drafts are deleted after midnight.'), btn('See friends', () => go('friends'))];
   if (!r.open) return [h('h1', {}, 'Drafts open at 9 PM'), h('p', { class: 'muted' }, 'Only you will see them.'), btn('Share something to Echo', () => go('log'))];
   const ds = r.drafts.filter((d) => d.id !== pendingDelete?.id);
@@ -229,7 +230,8 @@ function compose(d: Draft, onCancel: () => void): void {
     draw();
     return [view, seg, field('take', 'Your one-line take (optional)', { maxlength: 180, oninput: draw }), h('p', { class: 'muted small' }, 'This is your one card for today. People you added will see it.'),
       h('div', { class: 'two' }, btn('Back', close, 'btn quiet'), btn('Post to friends', async () => {
-        await commitDelete();
+        // Posting a draft deleted a moment ago (inside its undo window) cancels that delete: posting is the newer choice.
+        if (pendingDelete?.id === d.id) { clearTimeout(pendingDelete.timer); pendingDelete = null; } else await commitDelete();
         await api('POST', `/v1/drafts/${d.id}/publish`, { theme, take: val('take') });
         track({ type: 'PUBLISH', surface: 'tonight' }); posted = true; close(); go('friends'); toast('Posted to friends');
       }, 'btn', { id: 'publish' }))];
@@ -307,8 +309,9 @@ function observe(el: HTMLElement, entity: number, card: number): void {
   seen.observe(el);
 }
 const hidden = new Set<number>();
-async function friends(): Promise<Kid[]> {
+async function friends(isStale: () => boolean = () => false): Promise<Kid[]> {
   const { items } = await api<{ items: Item[] }>('GET', '/v1/feed');
+  if (isStale()) return [];
   const out = items.filter((i) => !hidden.has(i.entityId)).map((i) => {
     const c = i.cards[0]!, names = i.cards.map((x) => x.who), stack = i.kind === 'COLLISION_STACK';
     const total = i.cards.reduce((s, x) => s + (x.explanation.count ?? 1), 0);
@@ -355,8 +358,9 @@ async function pendingShare(): Promise<{ url: string; title: string } | null> {
   await c.delete('/pending-share');
   return await r.json() as { url: string; title: string };
 }
-async function log(): Promise<Kid[]> {
+async function log(isStale: () => boolean = () => false): Promise<Kid[]> {
   const s = await pendingShare(), { items } = await api<{ items: { id: number; title: string; proof: string; sensitive: boolean }[] }>('GET', '/v1/log');
+  if (isStale()) return [];
   return [h('h1', {}, 'Your log'), h('p', { class: 'muted' }, 'Friends never see this.'),
     h('form', { class: 'panel', onsubmit: (e: Event) => { e.preventDefault(); void act(async () => {
       // Checked here first, so a banking page, a medical record or a password never leaves the browser (E-8).
@@ -383,8 +387,9 @@ async function moderation(): Promise<HTMLElement> {
         btn('Dismiss', decide(r, 'DISMISS'), 'btn quiet sm', { 'aria-label': `Dismiss report ${r.id}` })))))
       : h('p', { class: 'muted' }, 'Nothing to review.'));
 }
-async function you(): Promise<Kid[]> {
+async function you(isStale: () => boolean = () => false): Promise<Kid[]> {
   const [{ people }, safety, mod] = await Promise.all([api<{ people: { id: number; handle: string; seesMe: boolean; iSee: boolean }[] }>('GET', '/v1/circle'), api<SafetyLists>('GET', '/v1/safety'), me!.moderator ? moderation() : null]);
+  if (isStale()) return [];
   return [h('h1', {}, `@${me!.handle}`), mod,
     h('section', { class: 'panel', 'aria-label': 'Circle' }, h('h2', {}, 'Who sees your cards'), h('form', { class: 'row', onsubmit: (e: Event) => { e.preventDefault(); void act(async () => {
       const q = val('add').replace(/^@/, ''); track({ type: 'SEARCH', surface: 'circle', query: q }); await api('POST', '/v1/circle', { handle: q }); await render(); toast(`Added @${q}`);
@@ -427,12 +432,14 @@ async function you(): Promise<Kid[]> {
 }
 
 /* Shell */
-const TABS: Record<string, [string, () => Promise<Kid[]>]> = { tonight: ['Tonight', tonight], friends: ['Friends', friends], log: ['Log', log], you: ['You', you] };
+const TABS: Record<string, [string, (isStale: () => boolean) => Promise<Kid[]>]> = { tonight: ['Tonight', tonight], friends: ['Friends', friends], log: ['Log', log], you: ['You', you] };
 function go(t: string): void { if (location.hash === `#${t}`) void act(render); else location.hash = `#${t}`; }
 let turn = 0;
 async function render(): Promise<void> {
   if (!me) return;
-  const mine = ++turn, kids = await TABS[tab]![1]();
+  // isStale tells a tab, once its data arrives, that a newer render has started, so it skips building a page
+  // nobody will see; that wasted work would otherwise land in the frame after the person's next tap.
+  const mine = ++turn, kids = await TABS[tab]![1](() => mine !== turn);
   if (mine !== turn || !me) return;
   seen?.takeRecords();
   const main = h('main', { id: 'main', tabindex: '-1' }, ...kids);

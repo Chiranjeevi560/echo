@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import Fastify, { type FastifyReply } from 'fastify';
@@ -26,6 +26,9 @@ const DB_ERRORS: Record<string, [number, ErrorCode]> = {
 };
 const MIME: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.png': 'image/png' };
 const PAGE_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+/** For HTML: scripts only with this response's nonce ('self' is ignored where 'strict-dynamic' is understood, and
+ *  stays as the fallback for older browsers). */
+const pageCsp = (nonce: string) => PAGE_CSP.replace("script-src 'self'", `script-src 'nonce-${nonce}' 'strict-dynamic' 'self'`) + "; object-src 'none'";
 
 /* Logs carry the method, the path without its query, the status and the request id. Never addresses, headers,
    query strings or database error details, which can hold handles or one-time codes (ADR 0005). */
@@ -128,8 +131,15 @@ export function buildServer(opts: Options) {
       const data = readFileSync(join(webRoot, f));
       // index.html is the app; other pages (terms, guidelines, account deletion) are served without their extension.
       const path = f === 'index.html' ? '/' : f.endsWith('.html') ? `/${f.slice(0, -5)}` : `/${f}`;
-      app.get(path, { config: { public: true, static: true } }, async (_req, rep) =>
-        rep.headers({ 'content-type': type, 'content-security-policy': PAGE_CSP, 'cache-control': 'no-cache' }).send(data));
+      // HTML gets a fresh nonce per response (D03-08): only script tags written by us carry it, so a script injected
+      // into the page (stored XSS) has no nonce and does not run. 'strict-dynamic' lets our module load its own imports.
+      const html = type.startsWith('text/html') ? data.toString('utf8') : null;
+      app.get(path, { config: { public: true, static: true } }, async (_req, rep) => {
+        if (html === null) return rep.headers({ 'content-type': type, 'content-security-policy': PAGE_CSP, 'cache-control': 'no-cache' }).send(data);
+        const nonce = randomBytes(18).toString('base64');
+        return rep.headers({ 'content-type': type, 'content-security-policy': pageCsp(nonce), 'cache-control': 'no-cache' })
+          .send(html.replaceAll('<script ', `<script nonce="${nonce}" `));
+      });
     }
   }
   return app;
