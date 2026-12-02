@@ -97,7 +97,9 @@ const passes = () => spawnSync('npx', ['vitest', 'run'], { stdio: 'ignore' }).st
 if (!passes()) throw new Error('the unmodified code must pass first');
 // MUTATE_FILTER=<regex> re-checks only matching mutations (file and text), e.g. after retargeting some.
 const only = process.env.MUTATE_FILTER ? new RegExp(process.env.MUTATE_FILTER) : null;
-const run = only ? M.filter(([f, from]) => only.test(`${f} ${from}`)) : M;
+// MUTATE_SHARD=i/n runs every n-th mutation starting at i (1-based), so CI can split the run across machines.
+const shard = /^(\d+)\/(\d+)$/.exec(process.env.MUTATE_SHARD ?? '');
+const run = (only ? M.filter(([f, from]) => only.test(`${f} ${from}`)) : M).filter((_, i) => !shard || i % Number(shard[2]) === Number(shard[1]) - 1);
 let survived = 0;
 // O ("ROUTES") means whichever HTTP module holds the text; the routes were split into modules in Wave 2A.
 const MODULES = ['identity/http', 'identity/auth', 'privacy/http', 'ingestion/http', 'feed/http', 'safety/http', 'taste-graph/http', 'release/http'].map((m) => `apps/api/src/modules/${m}.ts`)
@@ -111,5 +113,5 @@ for (const [where, from, to] of run) {
     if (passes()) { survived++; console.log('SURVIVED', f, '::', from.slice(0, 90)); }
   } finally { writeFileSync(f, src); }
 }
-console.log(`${run.length - survived}/${run.length} mutations caught${only ? ' (filtered)' : ''}`);
+console.log(`${run.length - survived}/${run.length} mutations caught${only ? ' (filtered)' : ''}${shard ? ` (shard ${shard[1]} of ${shard[2]})` : ''}`);
 if (survived) process.exitCode = 1;

@@ -42,7 +42,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: mutation, run: npm run mutate }
+          - { name: mutation 1 of 4, run: MUTATE_SHARD=1/4 npm run mutate }
+          - { name: mutation 2 of 4, run: MUTATE_SHARD=2/4 npm run mutate }
+          - { name: mutation 3 of 4, run: MUTATE_SHARD=3/4 npm run mutate }
+          - { name: mutation 4 of 4, run: MUTATE_SHARD=4/4 npm run mutate }
           - { name: browser, run: npx playwright install --with-deps chromium firefox && npm run e2e }
     name: ${{ matrix.name }}
     steps:
