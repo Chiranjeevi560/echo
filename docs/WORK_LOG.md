@@ -115,3 +115,20 @@ lock tests now force the conflicting order; each fails 5 of 5 times without its 
 - Untested: the extension in a real browser, Safari, real phones, a real OAuth provider.
 - No cost matrix, independent audit, deployment, scheduler for retention, or legal review.
 - Waves 2 to 5 not started. Readiness 36 of 100 (`PROJECT_REPORT.md`).
+
+## 2026-12-02, session 1, continued
+
+### 7. Native apps: planning
+
+**Asked:** Echo as an Android and iOS app.
+
+**Checked:** this Mac has no Xcode (only command-line tools, so no iOS simulator or iOS build) and no
+Android SDK. Java 25 is installed. 28 GB free; Xcode needs roughly 15 to 40 GB with simulators.
+
+**Done:** no code yet. Recommended wrapping the tested web app with Capacitor and adding native pieces
+(share sheet, passkeys, 9 PM notification), instead of rewriting in React Native. Waiting for the user
+to choose an approach.
+
+**Blockers outside the code:** a hosted HTTPS backend with a real domain (phones cannot reach
+localhost, and passkeys need the domain), an Apple Developer account (99 USD a year) and a Google Play
+account (25 USD once) to publish, which conflicts with the $0 constraint.
