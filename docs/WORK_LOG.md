@@ -132,3 +132,39 @@ to choose an approach.
 **Blockers outside the code:** a hosted HTTPS backend with a real domain (phones cannot reach
 localhost, and passkeys need the domain), an Apple Developer account (99 USD a year) and a Google Play
 account (25 USD once) to publish, which conflicts with the $0 constraint.
+
+### 8. Native apps with Expo
+
+**Asked:** one stack that becomes both iOS and Android apps; chose Expo.
+
+**Done:**
+
+- `apps/mobile`: Expo SDK 58 (React Native 0.88), TypeScript. Screens: sign-in, consent sheet, Tonight
+  (swipe deck on the UI thread with Gesture Handler 3 and Reanimated 4, haptics), Friends (collision cards,
+  threads), Log, You (circle, privacy switches, data copy, sign-out, delete).
+- Sign-in token kept in the iOS keychain or Android keystore (`expo-secure-store`).
+- Backend: `MOBILE` session type using a bearer token (migration 0003), development sign-in that returns a
+  token, and `ECHO_DEV_LAN=1` so a phone on the same Wi-Fi can reach the development server.
+- Removed a `.claude/settings.json` the Expo template added (it enabled a plugin nobody chose).
+- Browser tests moved to `e2e/`. `apps/mobile/README.md` explains how to run it on a phone with Expo Go.
+
+**Checked:** typecheck, lint, Expo Doctor 20 of 20; the app bundles for iOS, Android and web; 113 unit,
+database and API tests; 6 new flow tests on the Expo web build against the real API and Postgres, repeated
+4 times (24 of 24), including axe accessibility checks; web tests 24 of 24 on repeat.
+
+**Problems found and fixed:**
+
+- Accessibility: the sheet had no dialog role, the theme choices did not announce which was selected, and the
+  Ghost button's spoken name did not match its text.
+- A command I wrote hung for five minutes on a stray `cat >` waiting for input; stopped it.
+- A test helper never closed its browser windows, so teardown sometimes timed out (2 of 4 runs). Fixed in both
+  browser suites.
+- "Post this one" wrapped at 320 px; now "Post".
+- React Native Web's own Modal wrapper fails one accessibility rule. It exists only in the web build, so the scan
+  leaves that wrapper out; the dialog inside it is checked.
+
+**Not verified:** nothing has run on a real phone, simulator or emulator (none on this Mac). The keychain,
+haptics and native gesture recognizer are untested. Expo Go must support SDK 58.
+
+**Open:** passkeys, share sheet and the 9 PM notification need a development build (EAS) and a real domain.
+Store publishing needs Apple and Google accounts.

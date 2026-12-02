@@ -1,22 +1,26 @@
 import { fileURLToPath } from 'node:url';
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Browser, type Page } from '@playwright/test';
+import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import type pg from 'pg';
-import { startPg } from '../../../db/test/pg.ts';
-import { buildServer } from '../../api/src/server.ts';
+import { startPg } from '../db/test/pg.ts';
+import { buildServer } from '../apps/api/src/server.ts';
 
 const BIG: [number, number] = [100_000, 60], ORIGIN = 'http://localhost:4173';
 let db: ReturnType<typeof startPg>, pool: pg.Pool, owner: pg.Pool, app: ReturnType<typeof buildServer>, n = 0;
 test.beforeAll(async () => {
   db = startPg(); await db.migrate(); pool = db.pool('echo_api'); owner = db.pool('owner');
-  app = buildServer({ pool, origin: ORIGIN, devAuth: true, now: () => new Date('2026-12-02T15:30:00Z'), webRoot: fileURLToPath(new URL('../dist', import.meta.url)), limits: { auth: BIG, read: BIG, write: BIG, capture: BIG, events: BIG, account: BIG } });
+  app = buildServer({ pool, origin: ORIGIN, devAuth: true, now: () => new Date('2026-12-02T15:30:00Z'), webRoot: fileURLToPath(new URL('../apps/web/dist', import.meta.url)), limits: { auth: BIG, read: BIG, write: BIG, capture: BIG, events: BIG, account: BIG } });
   await app.listen({ port: 4173, host: 'localhost' });
 });
 test.afterAll(async () => { await app?.close(); await pool?.end(); await owner?.end(); db?.stop(); });
 
 const problems = new WeakMap<Page, string[]>();
+// Every window a test opens is closed after it, so no open connection can hold up the server's shutdown.
+const contexts: BrowserContext[] = [];
+const track = async (c: Promise<BrowserContext>): Promise<BrowserContext> => { const x = await c; contexts.push(x); return x; };
+test.afterEach(async () => { await Promise.all(contexts.splice(0).map((c) => c.close())); });
 async function open(browser: Browser, opts: object = {}): Promise<Page> {
-  const page = await (await browser.newContext(opts)).newPage(), bad: string[] = [];
+  const page = await (await track(browser.newContext(opts))).newPage(), bad: string[] = [];
   problems.set(page, bad);
   page.on('pageerror', (e) => bad.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error' && !/status of (401|403|409|422)/.test(m.text())) bad.push(m.text()); });

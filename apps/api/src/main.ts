@@ -17,4 +17,6 @@ const oauth: OAuthConfig | undefined = process.env.OAUTH_ISSUER ? {
 } : undefined;
 const app = buildServer({ pool: new pg.Pool({ connectionString: env('DATABASE_URL') }), origin, devAuth, trustProxy: process.env.ECHO_TRUST_PROXY === '1',
   webRoot: fileURLToPath(new URL('../../web/dist', import.meta.url)), ...(oauth ? { oauth } : {}) });
-await app.listen({ port: Number(process.env.PORT ?? 3000), host: devAuth ? 'localhost' : '0.0.0.0' });
+// ECHO_DEV_LAN=1 lets a phone on the same Wi-Fi reach the development server. Anyone on that network can then sign up to it.
+const lan = devAuth && process.env.ECHO_DEV_LAN === '1';
+await app.listen({ port: Number(process.env.PORT ?? 3000), host: devAuth && !lan ? 'localhost' : '0.0.0.0' });

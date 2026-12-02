@@ -229,6 +229,15 @@ describe('sessions', () => {
     expect((await call('GET', '/v1/me', { [S]: token })).status).toBe(401);
     expect((await call('GET', '/v1/me', {}, undefined, { authorization: `Bearer ${a.ck[S]}` })).status).toBe(401);
   });
+  it('a phone session uses a bearer token and can do everything a web session can', async () => {
+    const r = await call('POST', '/v1/dev/session', {}, { handle: `m_${++n}`, country: 'IN', adult: true, client: 'mobile' });
+    expect(r.cookies[S]).toBeUndefined();
+    const h = { authorization: `Bearer ${r.body.token}`, origin: '' };
+    expect((await call('PUT', '/v1/privacy', {}, { taste: true }, h)).status).toBe(200);
+    for (const u of ['/v1/me', '/v1/drafts', '/v1/feed', '/v1/log', '/v1/export']) expect((await call('GET', u, {}, undefined, h)).status).toBe(200);
+    expect((await call('GET', '/v1/me', { [S]: r.body.token })).status).toBe(401);
+    expect((await owner.query('SELECT kind FROM app.sessions WHERE user_id=$1', [r.body.userId])).rows).toEqual([{ kind: 'MOBILE' }]);
+  });
   it('a new session replaces nothing it should not: every private route needs sign-in', async () => {
     for (const u of ['/v1/me', '/v1/log', '/v1/drafts', '/v1/feed', '/v1/circle', '/v1/export', '/v1/threads/1']) expect((await call('GET', u)).status).toBe(401);
     for (const u of ['/v1/capture', '/v1/events', '/v1/extension/token', '/v1/auth/stepup/passkey', '/v1/drafts/1/publish']) expect((await call('POST', u, {}, {})).status).toBe(401);

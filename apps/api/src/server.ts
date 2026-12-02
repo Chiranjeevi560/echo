@@ -23,8 +23,8 @@ export function buildServer(opts: Options) {
     const token = bearer ?? cookie(req, SESSION_COOKIE);
     if (token) {
       const r = (await pool.query('SELECT * FROM app.find_session($1)', [hash(token)])).rows[0];
-      // A cookie is only a web session and a bearer token is only an extension session.
-      if (r && (r.kind === 'EXTENSION') === Boolean(bearer)) req.session = { userId: Number(r.user_id), sessionId: Number(r.session_id), kind: r.kind, fresh: r.fresh, tokenHash: hash(token) };
+      // A cookie is only a web session; a bearer token is only an extension or phone session.
+      if (r && (r.kind !== 'WEB') === Boolean(bearer)) req.session = { userId: Number(r.user_id), sessionId: Number(r.session_id), kind: r.kind, fresh: r.fresh, tokenHash: hash(token) };
     }
     const write = req.method !== 'GET' && req.method !== 'HEAD';
     const cls: RateClass = cfg.rate ?? (write ? 'write' : 'read');

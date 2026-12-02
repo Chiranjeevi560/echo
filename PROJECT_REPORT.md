@@ -21,6 +21,13 @@ An earlier 74 of 74 was false: the runner picked up a browser test that always f
 The runner now refuses to start unless the unmodified code passes.
 The first CI run found one surviving mutation: a lock test depended on timing. Three lock tests now force the conflicting order, and each was seen to fail 5 of 5 times with its lock removed. Screenshots also exposed a card showing 3 for 7 shares, now fixed and tested.
 
+## Phone apps (Expo)
+
+`apps/mobile` is one Expo codebase for iOS and Android. It bundles for both and passes 6 flow tests (24 of 24
+over four repeats) on its web build against the real API, including accessibility checks. It has not run on a
+real phone, simulator or emulator; native-only parts (keychain, haptics, the native gesture recognizer) are
+untested. Passkeys, the share sheet and notifications need a development build and a real domain.
+
 ## Not verified
 
 - The extension has not been loaded in a browser. Installed Chrome no longer accepts command-line extensions. Its logic is tested; its selectors on Spotify and Netflix are guesses.
@@ -69,7 +76,7 @@ One reviewer, the author. This is not the independent multi-agent audit.
 
 ## Readiness scores
 
-Judgement, not measurement. Unbuilt work scores 0.
+Judgement, not measurement. Unbuilt work scores 0. Phone apps are a new, sixteenth row.
 
 | Subsystem | Score |
 |---|---|
@@ -87,6 +94,7 @@ Judgement, not measurement. Unbuilt work scores 0.
 | Monetization | 5 |
 | Culture Radar and analytics | 5 |
 | Web client and accessibility | 65 |
+| Phone apps | 35 |
 | CI, supply chain and rollout | 40 |
 
 Mean: **36 of 100** (22 before this wave's work).

@@ -1,2 +1,2 @@
 import { defineConfig } from 'vitest/config';
-export default defineConfig({ test: { include: ['**/*.test.ts'], exclude: ['**/node_modules/**', '**/dist/**'], hookTimeout: 60_000 } });
+export default defineConfig({ test: { include: ['**/*.test.ts'], exclude: ['**/node_modules/**', '**/dist/**', 'apps/mobile/**'], hookTimeout: 60_000 } });

@@ -15,7 +15,7 @@ export interface Options {
   pool: pg.Pool; origin: string; now?: () => Date; devAuth?: boolean; oauth?: OAuthConfig;
   limits?: Partial<Record<RateClass, [number, number]>>; trustProxy?: boolean; webRoot?: string;
 }
-export interface Session { userId: number; sessionId: number; kind: 'WEB' | 'EXTENSION'; fresh: boolean; tokenHash: Buffer }
+export interface Session { userId: number; sessionId: number; kind: 'WEB' | 'EXTENSION' | 'MOBILE'; fresh: boolean; tokenHash: Buffer }
 export class HttpError extends Error {
   status: number;
   constructor(status: number, code: string) { super(code); this.status = status; }
@@ -47,6 +47,7 @@ export const body = (required: string[], properties: object) => ({ type: 'object
 export const SIGNUP = {
   handle: { type: 'string', pattern: '^[a-z0-9_]{3,20}$' }, country: { type: 'string', pattern: '^[A-Z]{2}$' }, adult: { const: true },
 };
+export const MOBILE_SIGNUP = { ...SIGNUP, client: { const: 'mobile' } };
 export async function startSession(db: pg.Pool | pg.PoolClient, rep: FastifyReply, userId: number): Promise<void> {
   const token = secret();
   await db.query("SELECT app.create_session($1,$2,'WEB')", [userId, hash(token)]);

@@ -11,12 +11,12 @@
     "apps/*"
   ],
   "scripts": {
-    "typecheck": "tsc -p tsconfig.base.json --noEmit",
+    "typecheck": "tsc -p tsconfig.base.json --noEmit && tsc -p apps/mobile --noEmit",
     "lint": "eslint .",
     "test": "vitest run",
     "check": "npm run typecheck && npm run lint && npm run test",
     "build": "node apps/web/build.ts",
-    "e2e": "npm run build && playwright test",
+    "e2e": "npm run build && npm run -w @echo/mobile export:web && playwright test",
     "dev": "npm run build && node db/dev.ts",
     "mutate": "node db/test/mutate.ts"
   },

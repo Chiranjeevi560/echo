@@ -1,0 +1,234 @@
+import * as Haptics from 'expo-haptics';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Pressable, Share, StyleSheet, Text, View } from 'react-native';
+import { api, track } from './api';
+import { SwipeCard, type SwipeHandle } from './SwipeCard';
+import { COLLIDE, useTheme } from './theme';
+import { Btn, Card, Field, Panel, Rings, Screen, Sheet, T, Toggle, useToast, type CardData, type Explain } from './ui';
+
+export interface Privacy { ghost: boolean; taste: boolean; ads: boolean; partner: boolean; sensitive: boolean }
+export interface Me { userId: number; handle: string; privacy: Privacy; needsChoice: boolean; gpc: boolean; fresh: boolean }
+export interface Ctx { me: Me; setPrivacy: (p: Partial<Privacy>) => Promise<void>; go: (tab: string) => void; signOut: () => Promise<void>; run: (fn: () => Promise<unknown>) => Promise<void> }
+interface Draft extends CardData { id: number }
+interface FeedCard extends CardData { cardId: number; who: string; mine: boolean; theme: string; explanation: Explain }
+interface Item { kind: string; entityId: number; cards: FeedCard[] }
+
+/* Loads on mount and when asked; errors become a toast. */
+function useLoad<T>(load: () => Promise<T>, ctx: Ctx): [T | null, () => Promise<void>] {
+  const [data, setData] = useState<T | null>(null);
+  const reload = useCallback(() => ctx.run(async () => setData(await load())), [load, ctx]);
+  useEffect(() => { void reload(); }, [reload]);
+  return [data, reload];
+}
+const getDrafts = () => api<{ open: boolean; posted: boolean; drafts: Draft[] }>('GET', '/v1/drafts');
+
+export function Tonight({ ctx }: { ctx: Ctx }) {
+  const p = ctx.me.privacy, toast = useToast(), card = useRef<SwipeHandle>(null);
+  const [r, reload] = useLoad(getDrafts, ctx);
+  const [hidden, setHidden] = useState<number | null>(null), [compose, setCompose] = useState<Draft | null>(null);
+  const pending = useRef<{ id: number; timer: ReturnType<typeof setTimeout> } | null>(null);
+  const commit = useCallback(async () => {
+    const d = pending.current; if (!d) return;
+    clearTimeout(d.timer); pending.current = null;
+    track({ type: 'DRAFT_DELETE', surface: 'tonight' });
+    await api('DELETE', `/v1/drafts/${d.id}`);
+  }, []);
+  useEffect(() => () => { void commit(); }, [commit]);
+  const drafts = (r?.drafts ?? []).filter((d) => d.id !== hidden), top = drafts[0];
+  useEffect(() => { if (top) track({ type: 'DRAFT_OPEN', surface: 'tonight' }); }, [top]);
+  if (p.ghost) return <Screen><T kind="h1">Ghost Mode is on</T><T muted>Echo is not recording anything, and drafts are paused.</T><Btn label="Turn off Ghost Mode" onPress={() => void ctx.run(() => ctx.setPrivacy({ ghost: false }))} /></Screen>;
+  if (!p.taste) return <Screen><T kind="h1">No drafts yet</T><T muted>Drafts need Personalization, which is off.</T><Btn label="Open privacy choices" onPress={() => ctx.go('you')} /></Screen>;
+  if (!r) return <Screen><T muted>Loading…</T></Screen>;
+  if (r.posted) return <Screen><T kind="h1">Posted for today</T><T muted>One card a day. Unposted drafts are deleted after midnight.</T><Btn label="See friends" onPress={() => ctx.go('friends')} /></Screen>;
+  if (!r.open) return <Screen><T kind="h1">Drafts open at 9 PM</T><T muted>Only you will see them.</T><Btn label="Share something to Echo" onPress={() => ctx.go('log')} /></Screen>;
+  if (!top) return <Screen><T kind="h1">Nothing unusual today</T><T muted>Echo makes a draft only when something stands out from your normal.</T></Screen>;
+  const del = () => void ctx.run(async () => {
+    await commit();
+    pending.current = { id: top.id, timer: setTimeout(() => void ctx.run(commit), 5000) };
+    setHidden(top.id);
+    toast(`Deleted “${top.title}”`, () => { if (pending.current) { clearTimeout(pending.current.timer); pending.current = null; } setHidden(null); });
+  });
+  return (
+    <Screen>
+      <View><T kind="h1">{drafts.length === 1 ? 'Only you can see this' : 'Only you can see these'}</T><T muted>{`${drafts.length} ${drafts.length === 1 ? 'draft' : 'drafts'}. Post one today, or none.`}</T></View>
+      <View style={{ height: 350 }}>
+        {drafts.slice(1, 3).reverse().map((d) => <View key={d.id} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden style={[StyleSheet.absoluteFill, { bottom: 24, transform: [{ translateY: 12 }, { scale: 0.96 }] }]}><Card c={d} /></View>)}
+        <SwipeCard key={top.id} ref={card} onRight={() => setCompose(top)} onLeft={del}><Card c={top} style={{ flex: 1 }} /></SwipeCard>
+      </View>
+      <View style={st.two}>
+        <View style={{ flex: 1 }}><Btn testID="b-del" label="Delete" quiet onPress={() => card.current?.fling(-1)} /></View>
+        <View style={{ flex: 1 }}><Btn testID="b-post" label="Post" onPress={() => setCompose(top)} /></View>
+      </View>
+      <T kind="small" muted>{`Your usual is about ${Math.max(1, Math.round(top.explanation.usual))}. Today it was ${top.explanation.count}.`}</T>
+      {compose && <Compose d={compose} ctx={ctx} onClose={(posted) => { setCompose(null); if (posted) { void reload(); ctx.go('friends'); } else card.current?.home(); }} />}
+    </Screen>
+  );
+}
+function Compose({ d, ctx, onClose }: { d: Draft; ctx: Ctx; onClose: (posted: boolean) => void }) {
+  const [theme, setTheme] = useState('rings'), [take, setTake] = useState(''), toast = useToast(), t = useTheme();
+  return (
+    <Sheet title="Post this card" visible onClose={() => onClose(false)}>
+      <Card c={{ ...d, take }} theme={theme} style={{ minHeight: 270 }} />
+      <View accessibilityRole="radiogroup" accessibilityLabel="Card theme" style={st.three}>
+        {['rings', 'stub', 'type'].map((k) => (
+          <Pressable key={k} accessibilityRole="radio" aria-checked={theme === k} accessibilityState={{ checked: theme === k }} onPress={() => setTheme(k)}
+            style={[st.choice, { borderColor: t.line, backgroundColor: theme === k ? t.action : t.surface }]}>
+            <Text style={{ color: theme === k ? t.on : t.fg, fontWeight: '600' }}>{k[0]!.toUpperCase() + k.slice(1)}</Text>
+          </Pressable>
+        ))}
+      </View>
+      <Field label="Your one-line take (optional)" value={take} onChangeText={setTake} maxLength={180} />
+      <T kind="small" muted>This is your one card for today. People you added will see it.</T>
+      <View style={st.two}>
+        <View style={{ flex: 1 }}><Btn label="Back" quiet onPress={() => onClose(false)} /></View>
+        <View style={{ flex: 1 }}><Btn testID="publish" label="Post to friends" onPress={() => void ctx.run(async () => {
+          await api('POST', `/v1/drafts/${d.id}/publish`, { theme, take });
+          void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
+          track({ type: 'PUBLISH', surface: 'tonight' }); onClose(true); toast('Posted to friends');
+        })} /></View>
+      </View>
+    </Sheet>
+  );
+}
+
+const getFeed = () => api<{ items: Item[] }>('GET', '/v1/feed');
+export function Friends({ ctx }: { ctx: Ctx }) {
+  const [r, reload] = useLoad(getFeed, ctx), toast = useToast();
+  const [hidden, setHidden] = useState<number[]>([]), [thread, setThread] = useState<{ id: number; title: string } | null>(null);
+  const seen = useRef(new Set<number>());
+  const items = (r?.items ?? []).filter((i) => !hidden.includes(i.entityId));
+  useEffect(() => { for (const i of items) if (!seen.current.has(i.entityId)) { seen.current.add(i.entityId); track({ type: 'IMPRESSION', surface: 'feed', entity_id: i.entityId, card_id: i.cards[0]!.cardId }); } }, [items]);
+  const started = useRef(Date.now());
+  useEffect(() => () => track({ type: 'DWELL', surface: 'feed', dwell_ms: Date.now() - started.current }), []);
+  return (
+    <Screen onScroll={(pct) => track({ type: 'SCROLL', surface: 'feed', scroll_pct: pct })}>
+      <T kind="h1">Friends</T>
+      {!r ? <T muted>Loading…</T> : items.map((i) => {
+        const c = i.cards[0]!, names = i.cards.map((x) => x.who), stack = i.kind === 'COLLISION_STACK';
+        const who = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]!;
+        return (
+          <View key={i.entityId} style={{ gap: 10 }}>
+            <T><Text style={{ fontWeight: '700' }}>{who}</Text>{stack ? ' collided' : ''}</T>
+            {stack ? <Collision i={i} /> : <Card c={c} theme={c.theme} style={{ minHeight: 270 }} />}
+            <View style={st.row}>
+              <Btn small quiet label="Thread" a11y={`Thread about ${c.title}`} onPress={() => { track({ type: 'TAP', surface: 'thread', entity_id: i.entityId }); setThread({ id: i.entityId, title: c.title }); }} />
+              <Btn small quiet label="Hide" a11y={`Hide ${c.title}`} onPress={() => { setHidden([...hidden, i.entityId]); track({ type: 'HIDE', surface: 'feed', entity_id: i.entityId }); toast('Hidden'); }} />
+              {i.cards.filter((x) => x.mine).map((x) => <Btn key={x.cardId} small quiet label="Delete my card" onPress={() => void ctx.run(async () => { await api('DELETE', `/v1/cards/${x.cardId}`); await reload(); toast('Deleted'); })} />)}
+            </View>
+          </View>
+        );
+      })}
+      {r && (items.length ? <T kind="small" muted>That is everyone. One card per friend per day.</T> : <T muted>No cards in the last 3 days. Add people in You, and ask them to add you.</T>)}
+      {thread && <Thread {...thread} ctx={ctx} onClose={() => setThread(null)} />}
+    </Screen>
+  );
+}
+function Collision({ i }: { i: Item }) {
+  const c = i.cards[0]!, total = i.cards.reduce((n, x) => n + (x.explanation.count ?? 1), 0);
+  return (
+    <View accessible accessibilityLabel={`Collision: ${i.cards.length} people, ${c.title}. ${total} between you.`} style={st.collide}>
+      {i.cards.slice(0, 4).map((x, n) => <View key={x.cardId} style={StyleSheet.absoluteFill}><Rings n={Math.min(7, x.explanation.count ?? 1)} max={7} color={COLLIDE[n]} cx={0.25 + n * 0.22} cy={n % 2 ? 0.2 : 0.4} /></View>)}
+      <Text style={[st.cMeta]}>Collision · Last 3 days</Text>
+      <View style={st.cFoot}>
+        <Text style={st.cStat}>{i.cards.length}</Text><Text style={st.cUnit}>people, one thing</Text>
+        <Text style={st.cTitle}>{c.title}</Text><Text style={{ color: '#fff' }}>{`${total} between you.`}</Text>
+        {i.cards.filter((x) => x.take).map((x) => <Text key={x.cardId} style={{ color: '#fff', fontWeight: '600' }}>{`${x.who}: “${x.take}”`}</Text>)}
+      </View>
+    </View>
+  );
+}
+function Thread({ id, title, ctx, onClose }: { id: number; title: string; ctx: Ctx; onClose: () => void }) {
+  const [msgs, setMsgs] = useState<{ id: number; who: string; body: string }[] | null>(null), [text, setText] = useState(''), t = useTheme();
+  const load = useCallback(() => ctx.run(async () => setMsgs((await api<{ messages: { id: number; who: string; body: string }[] }>('GET', `/v1/threads/${id}`)).messages)), [ctx, id]);
+  useEffect(() => { void load(); }, [load]);
+  const send = () => void ctx.run(async () => { const b = text.trim(); if (!b) return; await api('POST', `/v1/threads/${id}`, { body: b }); setText(''); await load(); });
+  return (
+    <Sheet title={title} visible onClose={onClose}>
+      <View accessibilityLabel="Messages" style={{ gap: 10 }}>
+        {msgs === null ? <T muted>Loading…</T> : msgs.length ? msgs.map((m) => <View key={m.id} style={{ gap: 2 }}><T kind="small" style={{ fontWeight: '700' }}>{m.who}</T><Text style={[st.bubble, { backgroundColor: t.surface, color: t.fg }]}>{m.body}</Text></View>) : <T muted>No messages yet.</T>}
+      </View>
+      <Field label="Message" value={text} onChangeText={setText} maxLength={300} onSubmitEditing={send} returnKeyType="send" />
+      <View style={st.two}><View style={{ flex: 1 }}><Btn label="Close" quiet onPress={onClose} /></View><View style={{ flex: 1 }}><Btn label="Send" onPress={send} /></View></View>
+    </Sheet>
+  );
+}
+
+const getLog = () => api<{ items: { id: number; title: string; proof: string; sensitive: boolean }[] }>('GET', '/v1/log');
+export function Log({ ctx }: { ctx: Ctx }) {
+  const [r, reload] = useLoad(getLog, ctx), [url, setUrl] = useState(''), [title, setTitle] = useState(''), toast = useToast(), t = useTheme();
+  return (
+    <Screen>
+      <View><T kind="h1">Your log</T><T muted>Friends never see this.</T></View>
+      <Panel>
+        <T kind="h2">Share to Echo</T>
+        <Field label="Link" value={url} onChangeText={setUrl} autoCapitalize="none" keyboardType="url" maxLength={2000} />
+        <Field label="Title" value={title} onChangeText={setTitle} maxLength={200} />
+        <Btn testID="save" label="Save" onPress={() => void ctx.run(async () => { await api('POST', '/v1/capture', { url: url.trim(), title: title.trim() }); setUrl(''); setTitle(''); await reload(); toast('Saved to your log'); })} />
+      </Panel>
+      {r && (r.items.length ? <Panel style={{ paddingVertical: 6, gap: 0 }}>{r.items.map((i, n) => (
+        <View key={i.id} style={[st.row, { paddingVertical: 12, borderTopWidth: n ? StyleSheet.hairlineWidth : 0, borderColor: t.line }]}>
+          <View style={{ flex: 1 }}><T>{i.title}</T><T kind="small" muted>{i.sensitive ? 'Sensitive' : i.proof === 'VERIFIED' ? 'Captured automatically' : 'Logged by hand'}</T></View>
+          <Btn small quiet label="Delete" a11y={`Delete ${i.title}`} onPress={() => void ctx.run(async () => { await api('DELETE', `/v1/captures/${i.id}`); await reload(); })} />
+        </View>))}</Panel> : <T muted>Nothing saved yet.</T>)}
+    </Screen>
+  );
+}
+
+export const PURPOSES: [keyof Privacy, string, string][] = [
+  ['taste', 'Personalization', 'Records what you view, tap, search, replay and save in Echo, on all your signed-in devices, to make drafts and rank your feed.'],
+  ['ads', 'Personalized ads', 'Uses that activity to choose ads in Echo. Extension and sensitive items are never used.'],
+  ['partner', 'Partner sharing', 'Lets ad partners match and measure across other apps and sites.'],
+  ['sensitive', 'Sensitive items', 'Stores things about health, beliefs, sexuality or politics. Never used for ads or drafts.']];
+const getCircle = () => api<{ people: { id: number; handle: string; seesMe: boolean; iSee: boolean }[] }>('GET', '/v1/circle');
+export function You({ ctx }: { ctx: Ctx }) {
+  const [r, reload] = useLoad(getCircle, ctx), [add, setAdd] = useState(''), [confirm, setConfirm] = useState(false), toast = useToast(), t = useTheme();
+  return (
+    <Screen>
+      <T kind="h1">{`@${ctx.me.handle}`}</T>
+      <Panel>
+        <T kind="h2">Who sees your cards</T>
+        <View style={st.row}>
+          <View style={{ flex: 1 }}><Field label="Handle to add" value={add} onChangeText={setAdd} autoCapitalize="none" placeholder="handle" /></View>
+          <View style={{ alignSelf: 'flex-end' }}><Btn label="Add" onPress={() => void ctx.run(async () => { const q = add.trim().replace(/^@/, ''); track({ type: 'SEARCH', surface: 'circle', query: q }); await api('POST', '/v1/circle', { handle: q }); setAdd(''); await reload(); toast(`Added @${q}`); })} /></View>
+        </View>
+        {r?.people.map((p) => (
+          <View key={p.id} style={[st.row, { borderTopWidth: StyleSheet.hairlineWidth, borderColor: t.line, paddingTop: 10 }]}>
+            <View style={{ flex: 1 }}><T>{`@${p.handle}`}</T><T kind="small" muted>{p.seesMe && p.iSee ? 'You see each other' : p.seesMe ? 'Sees your cards' : 'Shares with you'}</T></View>
+            <Btn small quiet label="Remove" a11y={`Remove ${p.handle}`} onPress={() => void ctx.run(async () => { await api('DELETE', `/v1/circle/${p.id}`); await reload(); })} />
+          </View>
+        ))}
+      </Panel>
+      <Panel style={{ gap: 0 }}>
+        <T kind="h2" style={{ marginBottom: 8 }}>Privacy choices</T>
+        {PURPOSES.map(([k, l, d]) => <Toggle key={k} testID={`sw-${k}`} label={l} text={d} value={ctx.me.privacy[k]} disabled={k === 'partner' && ctx.me.gpc} onChange={(v) => void ctx.run(() => ctx.setPrivacy({ [k]: v }))} />)}
+        <T kind="small" muted style={{ marginTop: 8 }}>Turning off Personalization deletes your log, drafts and activity.</T>
+      </Panel>
+      <Panel>
+        <T kind="h2">Account</T>
+        <Btn quiet label="Share a copy of my data" onPress={() => void ctx.run(async () => { const data = await api('GET', '/v1/export'); await Share.share({ title: 'echo-data.json', message: JSON.stringify(data, null, 2) }); })} />
+        <Btn quiet label="Sign out" onPress={() => void ctx.run(ctx.signOut)} />
+        <Btn quiet label="Delete account" onPress={() => setConfirm(true)} />
+      </Panel>
+      <Sheet title="Delete your account?" visible={confirm} onClose={() => setConfirm(false)}>
+        <T>This deletes your cards, log, activity and messages. It cannot be undone.</T>
+        <View style={st.two}><View style={{ flex: 1 }}><Btn label="Keep account" quiet onPress={() => setConfirm(false)} /></View>
+          <View style={{ flex: 1 }}><Btn danger label="Delete forever" onPress={() => void ctx.run(async () => { await api('DELETE', '/v1/me'); setConfirm(false); await ctx.signOut(); toast('Account deleted'); })} /></View></View>
+      </Sheet>
+    </Screen>
+  );
+}
+
+
+const st = StyleSheet.create({
+  two: { flexDirection: 'row', gap: 10 },
+  three: { flexDirection: 'row', gap: 8 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' },
+  choice: { flex: 1, minHeight: 48, borderRadius: 14, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
+  bubble: { borderRadius: 16, borderTopLeftRadius: 4, paddingHorizontal: 13, paddingVertical: 9, alignSelf: 'flex-start', overflow: 'hidden' },
+  collide: { borderRadius: 22, minHeight: 330, backgroundColor: '#14171c', overflow: 'hidden', justifyContent: 'space-between' },
+  cMeta: { color: '#fff', fontSize: 13, fontWeight: '600', padding: 20 },
+  cFoot: { backgroundColor: '#14171c', padding: 20, gap: 2 },
+  cStat: { color: '#fff', fontSize: 64, lineHeight: 62, fontWeight: '800', letterSpacing: -2 },
+  cUnit: { color: '#fff', fontSize: 22, fontWeight: '700' },
+  cTitle: { color: '#fff', fontSize: 20, fontWeight: '700', marginTop: 6 },
+});

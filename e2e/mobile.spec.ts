@@ -1,0 +1,164 @@
+// Drives the Expo app's web build against the real API and a throwaway Postgres.
+// Native-only parts (keychain, haptics, the native gesture recognizer) are not covered here.
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { extname, join, normalize } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import Fastify, { type FastifyInstance } from 'fastify';
+import type pg from 'pg';
+import { startPg } from '../db/test/pg.ts';
+import { buildServer } from '../apps/api/src/server.ts';
+
+const ROOT = fileURLToPath(new URL('../apps/mobile/dist-web', import.meta.url)), PORT = 4174, ORIGIN = `http://localhost:${PORT}`, BIG: [number, number] = [100_000, 60];
+const MIME: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.ico': 'image/x-icon', '.png': 'image/png', '.ttf': 'font/ttf', '.json': 'application/json' };
+let db: ReturnType<typeof startPg>, pool: pg.Pool, owner: pg.Pool, api: ReturnType<typeof buildServer>, web: FastifyInstance, n = 0;
+test.beforeAll(async () => {
+  db = startPg(); await db.migrate(); pool = db.pool('echo_api'); owner = db.pool('owner');
+  api = buildServer({ pool, origin: ORIGIN, devAuth: true, now: () => new Date('2026-12-02T15:30:00Z'), limits: { auth: BIG, read: BIG, write: BIG, capture: BIG, events: BIG, account: BIG } });
+  web = Fastify();
+  web.addContentTypeParser('application/json', { parseAs: 'string' }, (_r, b, d) => d(null, b));
+  // Same origin as the page, so the test needs no CORS. API calls go straight into the real server.
+  web.all('/v1/*', async (req, rep) => {
+    const r = await api.inject({ method: req.method as 'GET', url: req.url, headers: req.headers as Record<string, string>, ...(req.body ? { payload: req.body as string } : {}) });
+    return rep.code(r.statusCode).headers({ 'content-type': String(r.headers['content-type'] ?? 'application/json') }).send(r.rawPayload);
+  });
+  web.get('/*', async (req, rep) => {
+    const p = normalize(join(ROOT, decodeURIComponent(req.url.split('?')[0]!)));
+    const f = p.startsWith(ROOT) && existsSync(p) && statSync(p).isFile() ? p : join(ROOT, 'index.html');
+    return rep.type(MIME[extname(f)] ?? 'application/octet-stream').send(readFileSync(f));
+  });
+  await web.listen({ port: PORT, host: 'localhost' });
+});
+test.afterAll(async () => { await web?.close(); await api?.close(); await pool?.end(); await owner?.end(); db?.stop(); });
+
+// Every window a test opens is closed after it, so no open connection can hold up the server's shutdown.
+const contexts: BrowserContext[] = [];
+const track = async (c: Promise<BrowserContext>): Promise<BrowserContext> => { const x = await c; contexts.push(x); return x; };
+test.afterEach(async () => { await Promise.all(contexts.splice(0).map((c) => c.close())); });
+async function open(browser: Browser, opts: object = {}): Promise<Page> {
+  const p = await (await track(browser.newContext({ viewport: { width: 390, height: 844 }, ...opts }))).newPage();
+  const bad: string[] = [];
+  p.on('pageerror', (e) => bad.push(e.message));
+  (p as Page & { bad: string[] }).bad = bad;
+  await p.goto(ORIGIN);
+  return p;
+}
+const clean = (p: Page) => expect((p as Page & { bad: string[] }).bad).toEqual([]);
+async function signUp(p: Page, choice: 'c-essential' | 'c-all' = 'c-all'): Promise<string> {
+  const handle = `m_${++n}`;
+  await p.getByLabel('Handle').fill(handle);
+  await p.getByTestId('adult').click();
+  await p.getByTestId('create').click();
+  await p.getByTestId(choice).click();
+  await expect(p.getByTestId('c-all')).toHaveCount(0);
+  return handle;
+}
+const call = (p: Page, method: string, path: string, body?: object) => p.evaluate(async ([m, u, b]) => (await fetch(u as string, { method: m as string,
+  headers: { authorization: `Bearer ${localStorage.getItem('echo-token')}`, ...(b ? { 'content-type': 'application/json' } : {}) }, ...(b ? { body: JSON.stringify(b) } : {}) })).status, [method, path, body ?? null] as const);
+async function obsess(p: Page): Promise<void> {
+  for (let i = 0; i < 6; i++) await call(p, 'POST', '/v1/capture', { url: `https://open.spotify.com/track/w${i}`, title: `W ${i}` });
+  for (let i = 0; i < 7; i++) await call(p, 'POST', '/v1/capture', { url: 'https://open.spotify.com/track/husn', title: 'Husn' });
+  await p.reload();
+}
+async function drag(p: Page, dx: number): Promise<void> {
+  const b = (await p.getByTestId('top-card').boundingBox())!;
+  await p.mouse.move(b.x + b.width / 2, b.y + 150); await p.mouse.down();
+  await p.mouse.move(b.x + b.width / 2 + dx, b.y + 150, { steps: 12 }); await p.mouse.up();
+}
+async function axe(p: Page, where: string): Promise<void> {
+  // React Native Web's Modal wraps our dialog in a role-less div carrying aria-modal. That wrapper exists only
+  // in the web build, and our own dialog inside it has role=dialog, so it is left out of the scan.
+  const r = await new AxeBuilder({ page: p }).exclude('div[aria-modal]:not([role])').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
+  expect(r.violations.map((v) => `${where}: ${v.id} ${v.nodes.slice(0, 3).map((x) => `${x.target.join(' ')} ${x.html.slice(0, 200)}`).join(' | ')}`)).toEqual([]);
+}
+
+test('sign up, consent choices are equal and unselected', async ({ browser }) => {
+  const p = await open(browser);
+  await axe(p, 'sign in');
+  await expect(p.getByTestId('create')).toBeDisabled();
+  await p.getByLabel('Handle').fill(`m_${++n}`); await p.getByTestId('adult').click(); await p.getByTestId('create').click();
+  const boxes = await Promise.all(['c-essential', 'c-choose', 'c-all'].map((id) => p.getByTestId(id).boundingBox()));
+  for (const b of boxes) { expect(Math.round(b!.height)).toBe(Math.round(boxes[0]!.height)); expect(Math.round(b!.width)).toBe(Math.round(boxes[0]!.width)); expect(b!.height).toBeGreaterThanOrEqual(44); }
+  await axe(p, 'consent');
+  await p.getByTestId('c-choose').click();
+  expect(await p.getByRole('switch', { checked: true }).count()).toBe(0);
+  await p.getByTestId('c-essential').click();
+  await expect(p.getByText('Drafts need Personalization, which is off.')).toBeVisible();
+  await clean(p);
+});
+test('drag to post, collide, and talk', async ({ browser }) => {
+  const a = await open(browser), b = await open(browser);
+  const ha = await signUp(a), hb = await signUp(b);
+  for (const [p, other] of [[a, hb], [b, ha]] as const) { await obsess(p); await call(p, 'POST', '/v1/circle', { handle: other }); }
+  for (const p of [a, b]) {
+    await expect(p.getByTestId('top-card')).toBeVisible();
+    await expect(p.getByTestId('top-card')).toContainText('7');
+    await drag(p, 20); await expect(p.getByTestId('publish')).toHaveCount(0);
+    await drag(p, 260); await expect(p.getByTestId('publish')).toBeVisible();
+    await p.getByRole('radio', { name: 'Stub' }).click();
+    await p.getByLabel('Your one-line take (optional)').fill('<b>loud</b>');
+    await axe(p, 'compose');
+    await p.getByTestId('publish').click();
+    await expect(p.getByRole('heading', { name: 'Friends' })).toBeVisible();
+  }
+  await b.reload(); await b.getByTestId('n-friends').click();
+  await expect(b.getByText('collided')).toBeVisible();
+  await expect(b.getByText(`${ha}: “<b>loud</b>”`)).toBeVisible();
+  await axe(b, 'friends');
+  await b.getByRole('button', { name: 'Thread about Husn' }).click();
+  await b.getByLabel('Message', { exact: true }).fill('same'); await b.getByRole('button', { name: 'Send' }).click();
+  await expect(b.getByText('same', { exact: true })).toBeVisible();
+  await a.reload(); await a.getByTestId('n-friends').click(); await a.getByRole('button', { name: 'Thread about Husn' }).click();
+  await expect(a.getByText('same', { exact: true })).toBeVisible();
+  await clean(a); await clean(b);
+});
+test('drag to delete, undo, then delete for good', async ({ browser }) => {
+  const p = await open(browser), h = await signUp(p); await obsess(p);
+  await expect(p.getByTestId('top-card')).toBeVisible();
+  await drag(p, -260);
+  await p.getByRole('button', { name: 'Undo' }).click();
+  await expect(p.getByTestId('top-card')).toBeVisible();
+  await p.getByTestId('b-del').click();
+  await expect(p.getByText('Nothing unusual today')).toBeVisible();
+  await expect.poll(async () => (await owner.query('SELECT 1 FROM app.draft_inbox JOIN app.users USING (user_id) WHERE handle=$1', [h])).rowCount, { timeout: 9000 }).toBe(0);
+  await clean(p);
+});
+test('log blocks bank pages, Ghost Mode stops saving, privacy switches work', async ({ browser }) => {
+  const p = await open(browser), h = await signUp(p);
+  await p.getByTestId('n-log').click();
+  await p.getByLabel('Link').fill('https://open.spotify.com/track/e1?si=x'); await p.getByLabel('Title').fill('Espresso'); await p.getByTestId('save').click();
+  await expect(p.getByText('Saved to your log')).toBeVisible(); await expect(p.getByText('Espresso')).toBeVisible();
+  await p.getByLabel('Link').fill('https://mybank.com/a'); await p.getByLabel('Title').fill('Statement'); await p.getByTestId('save').click();
+  await expect(p.getByText('Blocked: this looks like a banking or payment page. Nothing was stored.')).toBeVisible();
+  await p.getByTestId('ghost').click(); await expect(p.getByTestId('ghost')).toHaveText('Ghost on');
+  await p.getByLabel('Link').fill('https://youtu.be/abcdef1'); await p.getByLabel('Title').fill('V'); await p.getByTestId('save').click();
+  await expect(p.getByText('Ghost Mode is on, so nothing was saved.')).toBeVisible();
+  await p.getByTestId('n-you').click();
+  await p.getByRole('switch', { name: 'Personalized ads' }).click();
+  await expect.poll(async () => (await owner.query('SELECT ads_consent a FROM app.users WHERE handle=$1', [h])).rows[0].a).toBe(false);
+  await axe(p, 'you');
+  await clean(p);
+});
+test('telemetry is sent with consent and stops in Ghost Mode', async ({ browser }) => {
+  const p = await open(browser), h = await signUp(p); await obsess(p);
+  await p.getByTestId('b-post').click(); await p.getByTestId('publish').click();
+  await p.getByTestId('n-you').click();
+  const types = async () => (await owner.query('SELECT type FROM app.user_behavior_events JOIN app.users USING (user_id) WHERE handle=$1', [h])).rows.map((r) => r.type);
+  await expect.poll(types, { timeout: 15_000 }).toEqual(expect.arrayContaining(['SESSION_START', 'DRAFT_OPEN', 'PUBLISH', 'IMPRESSION', 'DWELL', 'TAP']));
+  await p.getByTestId('ghost').click(); await expect(p.getByTestId('ghost')).toHaveText('Ghost on');
+  const before = (await types()).length;
+  for (const t of ['n-friends', 'n-log', 'n-tonight']) await p.getByTestId(t).click();
+  await p.waitForTimeout(11_000);
+  expect((await types()).length).toBe(before);
+});
+test('dark mode and small screens are readable', async ({ browser }) => {
+  const p = await open(browser, { colorScheme: 'dark', viewport: { width: 320, height: 640 } }); await signUp(p); await obsess(p);
+  for (const t of ['n-tonight', 'n-friends', 'n-log', 'n-you']) {
+    await p.getByTestId(t).click(); await p.waitForTimeout(200);
+    await axe(p, `${t} dark`);
+    expect(await p.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  }
+  await p.screenshot({ path: 'test-results/mobile/you-dark.png' });
+  await p.getByTestId('n-tonight').click(); await p.screenshot({ path: 'test-results/mobile/tonight-dark.png' });
+});

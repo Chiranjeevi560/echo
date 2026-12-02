@@ -6,5 +6,5 @@
     "allowImportingTsExtensions": true, "noEmit": true, "skipLibCheck": true, "types": ["node", "chrome"], "lib": ["ES2024", "DOM", "DOM.Iterable"]
   },
   "include": ["packages/**/*.ts", "apps/**/*.ts", "db/**/*.ts"],
-  "exclude": ["**/node_modules"]
+  "exclude": ["**/node_modules", "apps/mobile"]
 }

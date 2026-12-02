@@ -3,7 +3,7 @@ import { generateAuthenticationOptions, generateRegistrationOptions, verifyAuthe
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { zoneForCountry } from '../../../packages/shared/src/privacy/circadianZone.ts';
-import { body, cookie, FLOW_COOKIE, hash, HttpError, secret, session, SESSION_COOKIE, setCookie, SIGNUP, startSession, tx, type Options } from './context.ts';
+import { body, cookie, FLOW_COOKIE, hash, HttpError, MOBILE_SIGNUP, secret, session, SESSION_COOKIE, setCookie, SIGNUP, startSession, tx, type Options } from './context.ts';
 
 interface Signup { handle: string; country: string; adult: true }
 export function authRoutes(app: FastifyInstance, { pool, origin, devAuth, oauth }: Options): void {
@@ -132,8 +132,13 @@ export function authRoutes(app: FastifyInstance, { pool, origin, devAuth, oauth 
     });
   }
   // Local development only: main.ts refuses to enable this off localhost.
-  if (devAuth) app.post<{ Body: Signup }>('/v1/dev/session', { config: pub, schema: { body: body(['handle', 'country', 'adult'], SIGNUP) } }, async (req, rep) => {
+  if (devAuth) app.post<{ Body: Signup & { client?: 'mobile' } }>('/v1/dev/session', { config: pub, schema: { body: body(['handle', 'country', 'adult'], MOBILE_SIGNUP) } }, async (req, rep) => {
     const u = await createUser(pool as never, req.body);
+    if (req.body.client === 'mobile') {
+      const token = secret();
+      await pool.query("SELECT app.create_session($1,$2,'MOBILE')", [u, hash(token)]);
+      return { userId: u, token };
+    }
     await startSession(pool, rep, u);
     return { userId: u };
   });
