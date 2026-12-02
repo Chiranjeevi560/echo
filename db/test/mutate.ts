@@ -2,9 +2,9 @@
 import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 const A = 'packages/shared/src/math/anomalyCusumEwma.ts', C = 'packages/shared/src/math/collisionStacker.ts', G = 'packages/shared/src/privacy/sensitiveCategoryGuard.ts',
-  Q = 'db/migrations/0001_core.sql', T = 'db/migrations/0002_identity_telemetry.sql', S = 'apps/api/src/server.ts', H = 'apps/api/src/auth.ts', O = 'apps/api/src/routes.ts', R = 'apps/api/src/rlsContext.ts', P = 'apps/extension/src/plays.ts',
-  F = 'db/migrations/0004_safety.sql', D = 'apps/api/src/devAuth.ts', K = 'apps/mobile/src/capture.ts',
-  N = 'db/migrations/0005_sprint1.sql', W = 'apps/api/src/worker.ts', MAIN = 'apps/api/src/main.ts', X = 'db/migrations/0006_clock_and_pages.sql';
+  Q = 'db/migrations/0001_core.sql', T = 'db/migrations/0002_identity_telemetry.sql', S = 'apps/api/src/infrastructure/http/server.ts', H = 'apps/api/src/modules/identity/auth.ts', O = 'ROUTES', R = 'apps/api/src/infrastructure/adapters/postgres/database.ts', P = 'apps/extension/src/plays.ts',
+  F = 'db/migrations/0004_safety.sql', D = 'apps/api/src/domain/devAuth.ts', K = 'apps/mobile/src/capture.ts',
+  N = 'db/migrations/0005_sprint1.sql', W = 'apps/api/src/infrastructure/adapters/postgres/worker.ts', MAIN = 'apps/api/src/main.ts', X = 'db/migrations/0006_clock_and_pages.sql';
 const M: [string, string, string][] = [
   [A, 'Math.max(0.25, 0.25 * mean)', '1e-4'], [A, 'cusumPos: fired ? 0 : pos', 'cusumPos: pos'], [A, 's.sampleCount >= p.warmup', 'true'], [A, 'const clipped = warm ?', 'const clipped = !warm ?'],
   [C, 'age < 0 ||', ''], [C, '`${c.userId}:${c.localDay}`', '`${c.userId}`'], [C, 'if (!held || better(c, held)) daily', 'daily'],
@@ -76,7 +76,11 @@ if (!passes()) throw new Error('the unmodified code must pass first');
 const only = process.env.MUTATE_FILTER ? new RegExp(process.env.MUTATE_FILTER) : null;
 const run = only ? M.filter(([f, from]) => only.test(`${f} ${from}`)) : M;
 let survived = 0;
-for (const [f, from, to] of run) {
+// O ("ROUTES") means whichever HTTP module holds the text; the routes were split into modules in Wave 2A.
+const MODULES = ['identity/http', 'identity/auth', 'privacy/http', 'ingestion/http', 'feed/http', 'safety/http', 'taste-graph/http', 'ops/http'].map((m) => `apps/api/src/modules/${m}.ts`)
+  .filter((m) => { try { readFileSync(m); return true; } catch { return false; } });
+for (const [where, from, to] of run) {
+  const f = where === O ? (MODULES.find((m) => readFileSync(m, 'utf8').includes(from)) ?? MODULES[0]!) : where;
   const src = readFileSync(f, 'utf8');
   if (!src.includes(from)) { console.log('STALE   ', f, from); survived++; continue; }
   try {

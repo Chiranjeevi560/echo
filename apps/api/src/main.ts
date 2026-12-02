@@ -1,10 +1,10 @@
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
-import type { OAuthConfig } from './context.ts';
-import { devAuthDecision } from './devAuth.ts';
-import { buildServer } from './server.ts';
-import { startWorker } from './worker.ts';
+import type { OAuthConfig } from './infrastructure/http/context.ts';
+import { devAuthDecision } from './domain/devAuth.ts';
+import { buildServer } from './infrastructure/http/server.ts';
+import { startWorker } from './infrastructure/adapters/postgres/worker.ts';
 
 const env = (k: string): string => {
   const v = process.env[k];

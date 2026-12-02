@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type pg from 'pg';
 import { createHash, randomUUID } from 'node:crypto';
-import { runOneJob } from '../../apps/api/src/worker.ts';
+import { runOneJob } from '../../apps/api/src/infrastructure/adapters/postgres/worker.ts';
 import { startPg, untilBlocked } from './pg.ts';
-import { asUser } from '../../apps/api/src/rlsContext.ts';
+import { asUser } from '../../apps/api/src/infrastructure/adapters/postgres/database.ts';
 
 let db: ReturnType<typeof startPg>, owner: pg.Pool, api: pg.Pool;
 let a: number, b: number, n = 0;

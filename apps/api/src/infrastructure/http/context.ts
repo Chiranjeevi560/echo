@@ -1,7 +1,9 @@
+import type { ErrorCode } from '../../../../../packages/shared/src/contracts/errors.ts';
 import { createHash, randomBytes } from 'node:crypto';
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import type pg from 'pg';
-import { TERMS_VERSION } from '../../../packages/shared/src/contracts/api.ts';
+import { TERMS_VERSION } from '../../../../../packages/shared/src/contracts/api.ts';
+import type { DatabasePort, OAuthProviderPort, PasskeyPort, Sql } from '../../application/ports.ts';
+import type { PgPool } from '../adapters/postgres/database.ts';
 
 export interface OAuthConfig {
   issuer: string; clientId: string; clientSecret?: string;
@@ -15,15 +17,18 @@ export const LIMITS: Record<RateClass, [number, number]> = {
   message: [30, 60], report: [20, 3600], social: [30, 60], privacy: [20, 60], publish: [10, 60],
 };
 export interface Options {
-  pool: pg.Pool; origin: string; now?: () => Date; devAuth?: boolean; oauth?: OAuthConfig;
+  pool: PgPool; /** Optional read replica (READ_DATABASE_URL). */ replica?: PgPool | null; origin: string; now?: () => Date; devAuth?: boolean; oauth?: OAuthConfig;
   limits?: Partial<Record<RateClass, [number, number]>>; trustProxy?: boolean; webRoot?: string;
   /** Where JSON logs go; off when absent. */ log?: { write(line: string): void };
   /** A mailto: or https: address for /.well-known/security.txt. */ securityContact?: string;
 }
+/** What every HTTP module receives: the options plus the ports built from them in server.ts. */
+export interface Deps extends Options { db: DatabasePort; passkeys: PasskeyPort; oidc: OAuthProviderPort | null }
 export interface Session { userId: number; sessionId: number; kind: 'WEB' | 'EXTENSION' | 'MOBILE'; fresh: boolean; tokenHash: Buffer }
+/** An error with an HTTP status and a code from the shared list; sent as { error, message } (D01-08). */
 export class HttpError extends Error {
-  status: number;
-  constructor(status: number, code: string) { super(code); this.status = status; }
+  status: number; extra: Record<string, unknown>;
+  constructor(status: number, code: ErrorCode, extra: Record<string, unknown> = {}) { super(code); this.status = status; this.extra = extra; }
 }
 declare module 'fastify' {
   interface FastifyRequest { session: Session | null }
@@ -68,23 +73,8 @@ export const SIGNUP = {
 };
 export const SIGNUP_REQUIRED = ['handle', 'country', 'adult', 'terms'];
 export const MOBILE_SIGNUP = { ...SIGNUP, client: { const: 'mobile' } };
-export async function startSession(db: pg.Pool | pg.PoolClient, rep: FastifyReply, userId: number): Promise<void> {
+export async function startSession(db: Sql, rep: FastifyReply, userId: number): Promise<void> {
   const token = secret();
   await db.query("SELECT app.create_session($1,$2,'WEB')", [userId, hash(token)]);
   setCookie(rep, SESSION_COOKIE, token, 30 * 86_400);
-}
-export async function tx<T>(pool: pg.Pool, fn: (c: pg.PoolClient) => Promise<T>): Promise<T> {
-  const c = await pool.connect();
-  let broken: Error | undefined;
-  try {
-    await c.query('BEGIN');
-    const out = await fn(c);
-    await c.query('COMMIT');
-    return out;
-  } catch (e) {
-    await c.query('ROLLBACK').catch((r: Error) => { broken = r; });
-    throw e;
-  } finally {
-    c.release(broken);
-  }
 }

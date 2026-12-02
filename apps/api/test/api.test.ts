@@ -9,7 +9,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import pg from 'pg';
 import { startPg, untilBlocked } from '../../../db/test/pg.ts';
-import { buildServer, LOG_SERIALIZERS } from '../src/server.ts';
+import { buildServer, LOG_SERIALIZERS } from '../src/infrastructure/http/server.ts';
 
 const ORIGIN = 'https://echo.test';
 const NINE = new Date('2026-12-02T15:30:00Z'), EARLY = new Date('2026-12-02T10:00:00Z');
@@ -481,7 +481,7 @@ describe('sprint 1: complete export', () => {
     await call('POST', '/v1/circle', a.ck, { handle: b.handle }); await call('POST', '/v1/circle', b.ck, { handle: a.handle });
     await publish(a); await call('POST', '/v1/events', a.ck, { events: [ev()] }); await call('POST', '/v1/auth/recovery', a.ck, {});
     await call('POST', '/v1/reports', a.ck, { kind: 'USER', id: b.id, reason: 'SPAM' }); await call('POST', '/v1/mutes', a.ck, { userId: b.id });
-    const tables = (await owner.query(`SELECT c.relname t FROM pg_class c JOIN pg_namespace s ON s.oid = c.relnamespace WHERE s.nspname = 'app' AND c.relkind = 'r' AND (
+    const tables = (await owner.query(`SELECT c.relname t FROM pg_class c JOIN pg_namespace s ON s.oid = c.relnamespace WHERE s.nspname = 'app' AND c.relkind IN ('r', 'p') AND NOT c.relispartition AND (
       EXISTS (SELECT 1 FROM pg_constraint k WHERE k.conrelid = c.oid AND k.contype = 'f' AND k.confrelid = 'app.users'::regclass)
       OR EXISTS (SELECT 1 FROM pg_attribute x WHERE x.attrelid = c.oid AND x.attname = 'user_id' AND NOT x.attisdropped))`)).rows.map((r) => r.t as string);
     expect(tables.length).toBeGreaterThan(15);
@@ -634,7 +634,7 @@ describe('wave 1.5: audit fixes', () => {
     await s.close();
   });
   it('every UPDATE and DELETE in the routes names its owner, on top of row-level security', () => {
-    const src = readFileSync(new URL('../src/routes.ts', import.meta.url), 'utf8');
+    const src = ['identity/http', 'identity/auth', 'privacy/http', 'ingestion/http', 'feed/http', 'safety/http', 'taste-graph/http'].map((m) => readFileSync(new URL(`../src/modules/${m}.ts`, import.meta.url), 'utf8')).join('\n');
     const writes = [...src.matchAll(/'((?:UPDATE|DELETE FROM) app\.[^']+)'/g)].map((m) => m[1]!);
     expect(writes.length).toBeGreaterThanOrEqual(7);
     for (const w of writes) expect([w, /app\.uid\(\)/.test(w)]).toEqual([w, true]);

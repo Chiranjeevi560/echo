@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
-import { devAuthDecision } from '../src/devAuth.ts';
+import { devAuthDecision } from '../src/domain/devAuth.ts';
 
 describe('development sign-in can never reach production', () => {
   const L = 'http://localhost:3000';

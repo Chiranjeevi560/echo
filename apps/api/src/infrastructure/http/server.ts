@@ -1,12 +1,22 @@
 import { randomUUID } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
-import Fastify from 'fastify';
-import { authRoutes } from './auth.ts';
-import { cookie, hash, HttpError, LIMITS, SESSION_COOKIE, type Options, type RateClass } from './context.ts';
-import { coreRoutes, isGpc } from './routes.ts';
+import Fastify, { type FastifyReply } from 'fastify';
+import { ERRORS, type ErrorCode } from '../../../../../packages/shared/src/contracts/errors.ts';
+import { authRoutes } from '../../modules/identity/auth.ts';
+import { identityRoutes } from '../../modules/identity/http.ts';
+import { feedRoutes } from '../../modules/feed/http.ts';
+import { ingestionRoutes } from '../../modules/ingestion/http.ts';
+import { privacyRoutes } from '../../modules/privacy/http.ts';
+import { safetyRoutes } from '../../modules/safety/http.ts';
+import { circleRoutes } from '../../modules/taste-graph/http.ts';
+import { oidcProvider } from '../adapters/oauth/oidc.ts';
+import { pgDatabase } from '../adapters/postgres/database.ts';
+import { webAuthnPasskeys } from '../adapters/webauthn/passkeys.ts';
+import { cookie, hash, HttpError, LIMITS, SESSION_COOKIE, type Deps, type Options, type RateClass } from './context.ts';
+import { isGpc } from './kit.ts';
 
-const DB_ERRORS: Record<string, [number, string]> = {
+const DB_ERRORS: Record<string, [number, ErrorCode]> = {
   EC001: [404, 'DRAFT_NOT_FOUND'], EC002: [409, 'GHOST_MODE'], EC004: [404, 'NO_SUCH_PERSON'], EC005: [409, 'CIRCLE_FULL'], EC006: [404, 'NOT_FOUND'],
   '28000': [401, 'SIGN_IN'], '42501': [403, 'FORBIDDEN'], '23503': [404, 'NOT_FOUND'], '23505': [409, 'CONFLICT'],
 };
@@ -24,6 +34,7 @@ const REQUEST_ID = /^[A-Za-z0-9._-]{8,64}$/;
 
 export function buildServer(opts: Options) {
   const { pool, origin, limits = {}, trustProxy = false, webRoot, log, securityContact } = opts;
+  const db = pgDatabase(pool, opts.replica ?? null);
   const app = Fastify({ bodyLimit: 16_384, logger: log ? { level: 'info', stream: log, serializers: LOG_SERIALIZERS } : false,
     genReqId: (req) => { const h = req.headers['x-request-id']; return typeof h === 'string' && REQUEST_ID.test(h) ? h : randomUUID(); }, trustProxy: trustProxy ? (_addr: string, hop: number) => hop < 1 : false, ajv: { customOptions: { removeAdditional: false, coerceTypes: 'array' } } });
   app.decorateRequest('session', null);
@@ -36,7 +47,7 @@ export function buildServer(opts: Options) {
     const bearer = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(req.headers.authorization ?? '')?.[1];
     const token = bearer ?? cookie(req, SESSION_COOKIE);
     if (token) {
-      const r = (await pool.query('SELECT * FROM app.find_session($1)', [hash(token)])).rows[0];
+      const r = (await db.query('SELECT * FROM app.find_session($1)', [hash(token)])).rows[0];
       // A cookie is only a web session; a bearer token is only an extension or phone session.
       if (r && (r.kind !== 'WEB') === Boolean(bearer)) req.session = { userId: Number(r.user_id), sessionId: Number(r.session_id), kind: r.kind, fresh: r.fresh, tokenHash: hash(token) };
     }
@@ -44,7 +55,7 @@ export function buildServer(opts: Options) {
     const cls: RateClass = cfg.rate ?? (write ? 'write' : 'read');
     const [max, secs] = limits[cls] ?? LIMITS[cls];
     const who = req.session ? `u${req.session.userId}` : `i${hash(req.ip).toString('hex').slice(0, 24)}`;
-    if (!(await pool.query('SELECT app.rate_hit($1,$2,$3) ok', [`${cls}:${who}`, max, secs])).rows[0].ok) {
+    if (!(await db.query('SELECT app.rate_hit($1,$2,$3) ok', [`${cls}:${who}`, max, secs])).rows[0]!.ok) {
       rep.header('retry-after', String(secs));
       throw new HttpError(429, 'SLOW_DOWN');
     }
@@ -68,22 +79,27 @@ export function buildServer(opts: Options) {
     if (!rep.hasHeader('content-security-policy')) rep.header('content-security-policy', "default-src 'none'; frame-ancestors 'none'");
     if (isGpc(req)) rep.header('x-gpc-honored', '1');
   });
+  // One shape for every failure: { error: code from the shared list, message: the words people see } (D01-08).
+  const fail = (rep: FastifyReply, status: number, code: ErrorCode, extra: Record<string, unknown> = {}) => rep.code(status).send({ error: code, message: ERRORS[code], ...extra });
   app.setErrorHandler((e: Error & { code?: string; status?: number; statusCode?: number }, req, rep) => {
-    if (e instanceof HttpError) return rep.code(e.status).send({ error: e.message });
+    if (e instanceof HttpError) return fail(rep, e.status, e.message as ErrorCode, e.extra);
     const m = DB_ERRORS[e.code ?? ''];
-    if (m) return rep.code(m[0]).send({ error: m[1] });
-    if (e.statusCode && e.statusCode < 500) return rep.code(e.statusCode).send({ error: 'BAD_REQUEST' });
+    if (m) return fail(rep, m[0], m[1]);
+    if (e.code === '57014') return fail(rep, 503, 'UNAVAILABLE'); // statement_timeout: the database cancelled a slow query
+    if (e.statusCode && e.statusCode < 500) return fail(rep, e.statusCode === 413 ? 413 : 400, 'BAD_REQUEST');
     req.log.error({ err: e }, 'request failed');
-    return rep.code(500).send({ error: 'INTERNAL' });
+    return fail(rep, 500, 'INTERNAL');
   });
-  app.setNotFoundHandler({ preHandler: [] }, (_req, rep) => rep.code(404).send({ error: 'NOT_FOUND' }));
+  app.setNotFoundHandler({ preHandler: [] }, (_req, rep) => fail(rep, 404, 'NOT_FOUND'));
 
-  authRoutes(app, opts);
-  coreRoutes(app, opts);
+  // Composition: ports built once from the options, then every module's controllers (ADR 0006).
+  const deps: Deps = { ...opts, db, passkeys: webAuthnPasskeys(origin), oidc: opts.oauth ? oidcProvider(opts.oauth) : null };
+  authRoutes(app, deps);
+  for (const register of [identityRoutes, privacyRoutes, ingestionRoutes, feedRoutes, safetyRoutes, circleRoutes]) register(app, deps);
   app.get('/.well-known/gpc.json', { config: { public: true } }, async () => ({ gpc: true, lastUpdate: '2026-12-02' }));
   app.get('/healthz', { config: { public: true, probe: true } }, async () => ({ ok: true }));
   app.get('/readyz', { config: { public: true, probe: true } }, async (_req, rep) => {
-    const ok = await Promise.race([pool.query('SELECT 1').then(() => true, () => false), new Promise<boolean>((r) => setTimeout(() => r(false), 2000).unref())]);
+    const ok = await Promise.race([db.query('SELECT 1').then(() => true, () => false), new Promise<boolean>((r) => setTimeout(() => r(false), 2000).unref())]);
     return rep.code(ok ? 200 : 503).send({ ok });
   });
   if (securityContact) {

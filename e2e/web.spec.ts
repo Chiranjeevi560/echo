@@ -3,7 +3,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import type pg from 'pg';
 import { startPg } from '../db/test/pg.ts';
-import { buildServer } from '../apps/api/src/server.ts';
+import { buildServer } from '../apps/api/src/infrastructure/http/server.ts';
 
 const BIG: [number, number] = [100_000, 60], ORIGIN = 'http://localhost:4173';
 let db: ReturnType<typeof startPg>, pool: pg.Pool, owner: pg.Pool, app: ReturnType<typeof buildServer>, n = 0;

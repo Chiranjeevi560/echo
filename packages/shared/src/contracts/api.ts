@@ -59,19 +59,11 @@ export const PURPOSES: readonly (readonly [keyof Privacy, string, string])[] = [
   ['sensitive', 'Sensitive items', 'Stores things about health, beliefs, sexuality or politics. Never used for ads or drafts.'],
 ];
 
-/** Error codes the API returns, with the words people see. */
-export const ERROR_TEXT: Readonly<Record<string, string>> = {
-  OFFLINE: 'Cannot reach Echo. Check your connection.', SIGN_IN: 'Your session ended. Sign in again.', SLOW_DOWN: 'Too many tries. Wait a minute, then try again.',
-  HANDLE_TAKEN: 'That handle is taken. Pick another.', CONFLICT: 'You already posted a card today.', OPENS_AT_9PM: 'Drafts open at 9 PM.', GHOST_MODE: 'Ghost Mode is on, so nothing was saved.',
-  CONSENT_NEEDED: 'Turn on Personalization in You to save things.', SENSITIVE_CONSENT_NEEDED: 'This looks sensitive. Turn on Sensitive items in You to save it.',
-  NO_SUCH_PERSON: 'No one has that handle.', CIRCLE_FULL: 'Your circle is full at 25 people.', DRAFT_NOT_FOUND: 'That draft is gone.', PASSKEY_REJECTED: 'That passkey did not work.',
-  WRONG_PASSKEY: 'That passkey belongs to another account.', FLOW_EXPIRED: 'That took too long. Start again.', FORBIDDEN: 'You cannot do that.', NOT_FOUND: 'That is gone.',
-  STEP_UP: 'For your safety, confirm it is you, then try again.', RECOVERY_REJECTED: 'That handle and code do not match an unused recovery code.',
-  TERMS: 'Accept the community guidelines and terms to continue.',
-  PHONE_STEP_UP: 'To confirm it is you, sign out and sign in again, then try within five minutes.', BAD_REQUEST: 'Check what you entered and try again.',
-};
+/** Error codes the API returns, with the words people see: one list in `errors.ts` (D01-08). */
+export { ERRORS as ERROR_TEXT, type ErrorCode } from './errors.ts';
+import { ERRORS as ERROR_TEXT } from './errors.ts';
 export const BLOCKED_TEXT: Readonly<Record<string, string>> = { FINANCE: 'a banking or payment page', MEDICAL_RECORD: 'a medical record', CREDENTIAL: 'a password, code or card number', PRIVATE_HOST: 'a private address' };
 export function errorText(code: string, reason?: string): string {
   if (code === 'BLOCKED') { const b = BLOCKED_TEXT[reason ?? '']; return b ? `Blocked: this looks like ${b}. Nothing was stored.` : 'Enter a full https link and a title.'; }
-  return ERROR_TEXT[code] ?? 'Something went wrong. Try again.';
+  return (ERROR_TEXT as Readonly<Record<string, string>>)[code] ?? ERROR_TEXT.INTERNAL;
 }
