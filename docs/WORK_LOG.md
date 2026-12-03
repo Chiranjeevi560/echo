@@ -845,3 +845,26 @@ runs as a step of `npm run check`. The wave-score test that assumed 9 check step
 result in the commit message.
 
 **Open:** none of the 19 new controls is built. Wave 2C owns D03-15, D03-16 and parts of D02-21.
+
+## 2026-12-04: Final independent review of Wave 2B (reviewer chat)
+
+**Asked:** review everything after `1784d3a` (ADR 0011 fixes, the 30-day waiting captures, the brief v2 and its
+crosswalk) from four angles, check the Wave 2A and 2B crosswalk rows, rerun the proofs, rebuild the scorecard from
+CI run 47199487626, and judge the six exit gates. Do not change code.
+
+**Done:** wrote `docs/reviews/wave-2b-final.md`: 1 High, 3 Medium, 6 Low. High: captures made offline are dropped
+without a word once a day old, because the offline try counts as an attempt for the 23-hour rule; this also defeats
+ADR 0011's expiry case. Medium: the 30-day clock is cleared only for items one replay reaches; the postal-PIN
+exemption lets real PINs through (D05-04 regression); the five Wave 2B phone rows of the crosswalk are PARTIAL while
+the brief says "Done, verified".
+
+**Checked, and how:** `npm run check` on `80de8e3` passed (Vitest 481 passed, 1 skipped; Jest 109); `npm run e2e`
+35 of 35 (Chromium); `MUTATE_DRY=1` 287 defined, 0 stale; filtered mutation re-run on the changed phone, SSRF and
+guard code caught 84 of 84; `matrix-score --check` ok; the scorecard rebuilt in a scratch worktree from the
+run's 12 artifacts gives 100 / 100, the same as CI's own card. Phone findings reproduced with the real store and
+outbox code under Node SQLite; scripts are in the review's appendix.
+
+**Went wrong:** the first scorecard rebuild crashed (`EISDIR`) on an untracked `node_modules` symlink in the scratch
+worktree (review finding 10); removed the symlink and it ran.
+
+**Open:** Wave 2B does not pass gates 1, 3 and 6 at 95. Nothing fixed or committed. Nothing run on a phone.
