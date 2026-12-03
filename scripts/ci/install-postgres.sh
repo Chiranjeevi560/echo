@@ -2,7 +2,8 @@
 # Installs Postgres 17 and pgvector on the CI runner (Ubuntu 24.04). A warm cache (~/pg-debs, restored by
 # actions/cache) installs the saved .deb files directly; a cold one sets up the PGDG repository, downloads the
 # packages into ~/pg-debs for the next run, then installs them. If a cached install fails, it falls back to the
-# cold path, so a bad cache costs time, never a red build.
+# cold path, so a bad cache costs time, never a red build. The cache key names the week (ci.yml), so it is rebuilt
+# from PGDG at least weekly; the installed versions are printed at the end.
 set -euo pipefail
 DEBS="$HOME/pg-debs"
 PKGS=(postgresql-17 postgresql-17-pgvector)
@@ -22,3 +23,4 @@ else
 fi
 test -x /usr/lib/postgresql/17/bin/postgres
 /usr/lib/postgresql/17/bin/postgres --version
+dpkg-query -W -f='${Package} ${Version}\n' "${PKGS[@]}"
