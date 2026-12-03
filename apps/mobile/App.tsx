@@ -5,10 +5,11 @@ import { AppState, Linking, Pressable, StyleSheet, Text, View } from 'react-nati
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
-import { api, ApiError, explain, flush, loadToken, newSession, saveToken, setTelemetry, track } from './src/api';
+import { api, ApiError, explain, flush, loadToken, newSession, setTelemetry, track } from './src/api';
 import { Friends, Log, PURPOSES, saveCapture, Tonight, You, type Ctx, type Me, type Privacy } from './src/screens';
-import { registerPushToken, unregisterPushToken } from './src/notifications';
-import { replay, wipeOffline } from './src/offline';
+import { registerPushToken } from './src/notifications';
+import { replay, setOwner } from './src/offline';
+import { endSession, finishPendingWipe } from './src/session';
 import { mark, useMarkFirstFrame } from './src/perf';
 import { drainSharedFiles, shareFromLink } from './src/shareInbox';
 import { parseShare, type SharedPayload } from './src/capture';
@@ -22,19 +23,27 @@ type Tab = (typeof TABS)[number][0];
 function Shell() {
   const t = useTheme(), toast = useToast();
   const [me, setMe] = useState<Me | null>(null), [ready, setReady] = useState(false), [tab, setTab] = useState<Tab>('tonight');
-  // Signing out forgets this phone's push token and wipes the offline store, so the next person sees nothing.
-  const signOut = useCallback(async () => { await unregisterPushToken(); await api('POST', '/v1/auth/logout', {}).catch(() => undefined); await wipeOffline().catch(() => undefined); await saveToken(null); setTelemetry(false); setMe(null); }, []);
+  /* Every way a session ends (Sign out, a 401 from an expired or revoked session, account deletion) does the same
+     full wipe in endSession (src/session.ts). The screen goes back to sign-in even if a step of the wipe failed;
+     the wipe is then finished at the next start. */
+  const end = useCallback(async (how: 'SIGN_OUT' | 'EXPIRED') => { setMe(null); await endSession(how); }, []);
+  const signOut = useCallback(() => end('SIGN_OUT'), [end]);
   const run = useCallback(async (fn: () => Promise<unknown>) => {
     try { await fn(); } catch (e) {
-      if (e instanceof ApiError && e.status === 401) { await saveToken(null); setMe(null); }
+      if (e instanceof ApiError && e.status === 401) await end('EXPIRED').catch(() => undefined);
       toast(explain(e));
     }
-  }, [toast]);
+  }, [toast, end]);
   const boot = useCallback(async () => {
-    try { if (await loadToken()) { const m = await api<Me>('GET', '/v1/me'); setMe(m); setTelemetry(m.privacy.taste && !m.privacy.ghost); track({ type: 'SESSION_START', surface: 'app' }); mark('signed-in'); } }
-    catch (e) { if (e instanceof ApiError && e.status === 401) await saveToken(null); else toast(explain(e)); }
+    try {
+      await finishPendingWipe();
+      if (await loadToken()) {
+        const m = await api<Me>('GET', '/v1/me'); setOwner(m.userId); setMe(m);
+        setTelemetry(m.privacy.taste && !m.privacy.ghost); track({ type: 'SESSION_START', surface: 'app' }); mark('signed-in');
+      }
+    } catch (e) { if (e instanceof ApiError && e.status === 401) await end('EXPIRED').catch(() => undefined); else toast(explain(e)); }
     setReady(true);
-  }, [toast]);
+  }, [toast, end]);
   // Runs once: boot only changes if toast does, and toast is stable.
   useEffect(() => { void Promise.resolve().then(boot); }, [boot]);
   useMarkFirstFrame('first-frame', ready);

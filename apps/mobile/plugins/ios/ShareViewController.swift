@@ -14,27 +14,39 @@ final class ShareViewController: UIViewController {
     let title = items.first?.attributedContentText?.string
     let providers = items.flatMap { $0.attachments ?? [] }
     let group = DispatchGroup()
-    var url: String?
-    var text: String?
+    // loadItem calls back on background queues, possibly at the same time, so results go into a locked box and are
+    // read once every callback has finished (review finding 17).
+    let found = Found()
     for p in providers {
       if p.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
         group.enter()
         p.loadItem(forTypeIdentifier: UTType.url.identifier, options: nil) { item, _ in
-          if let u = item as? URL, u.scheme == "https" { url = url ?? u.absoluteString }
+          if let u = item as? URL, u.scheme == "https" { found.setURL(u.absoluteString) }
           group.leave()
         }
       } else if p.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) {
         group.enter()
         p.loadItem(forTypeIdentifier: UTType.plainText.identifier, options: nil) { item, _ in
-          if let s = item as? String { text = text ?? String(s.prefix(Self.maxText)) }
+          if let s = item as? String { found.setText(String(s.prefix(Self.maxText))) }
           group.leave()
         }
       }
     }
     group.notify(queue: .main) { [weak self] in
+      let (url, text) = found.read()
       Self.save(url: url, text: text, title: title)
       self?.extensionContext?.completeRequest(returningItems: [], completionHandler: nil)
     }
+  }
+
+  /// The first https link and the first text, written from any queue under a lock.
+  final class Found: @unchecked Sendable {
+    private let lock = NSLock()
+    private var url: String?
+    private var text: String?
+    func setURL(_ v: String) { lock.lock(); defer { lock.unlock() }; if url == nil { url = v } }
+    func setText(_ v: String) { lock.lock(); defer { lock.unlock() }; if text == nil { text = v } }
+    func read() -> (String?, String?) { lock.lock(); defer { lock.unlock() }; return (url, text) }
   }
 
   /// One file per share, written atomically, so two quick shares never overwrite each other.

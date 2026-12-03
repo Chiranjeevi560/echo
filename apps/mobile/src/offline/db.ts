@@ -1,16 +1,45 @@
 /* The offline store's port (D02-08). The app opens it with encrypted SQLite (sqlite.native.ts); tests open it with
-   Node's own SQLite, so the outbox and snapshot code is exercised against a real SQL engine, not a mock. */
-export interface LocalDb {
+   Node's own SQLite, so the outbox and snapshot code is exercised against a real SQL engine, not a mock. Both go
+   through serialize() below, so the transaction rules the tests prove are the ones the phone runs. */
+
+/** One connection's statements. */
+export interface Query {
   exec(sql: string): Promise<void>;
   run(sql: string, params?: (string | number | null)[]): Promise<{ changes: number }>;
   all<T>(sql: string, params?: (string | number | null)[]): Promise<T[]>;
-  /** Runs fn inside one transaction; no other write interleaves with it. */
-  tx<T>(fn: () => Promise<T>): Promise<T>;
+}
+export interface LocalDb extends Query {
+  /** Runs fn inside one transaction on the same connection; no other statement interleaves with it. Statements
+      inside must use the `q` it is given (using the store itself there would wait for the transaction to end). */
+  tx<T>(fn: (q: Query) => Promise<T>): Promise<T>;
 }
 
+/** Makes one connection safe to share: every call takes its turn, and tx() runs BEGIN IMMEDIATE … COMMIT on that
+    same connection with its statements inside, rolling back if anything in it fails. (Review finding 9: expo-sqlite's
+    withExclusiveTransactionAsync opens a second connection, which never gets the SQLCipher key, and statements sent
+    to the first connection ran outside its transaction.) */
+export function serialize(raw: Query): LocalDb {
+  let chain: Promise<unknown> = Promise.resolve();
+  const turn = <T>(f: () => Promise<T>): Promise<T> => { const r = chain.then(f); chain = r.catch(() => undefined); return r; };
+  return {
+    exec: (sql) => turn(() => raw.exec(sql)),
+    run: (sql, p) => turn(() => raw.run(sql, p)),
+    all: <T>(sql: string, p?: (string | number | null)[]) => turn(() => raw.all<T>(sql, p)),
+    tx: (fn) => turn(async () => {
+      await raw.exec('BEGIN IMMEDIATE');
+      try { const v = await fn(raw); await raw.exec('COMMIT'); return v; }
+      catch (e) { await raw.exec('ROLLBACK').catch(() => undefined); throw e; }
+    }),
+  };
+}
+
+/* Every row names the person it belongs to (`owner`, their user id), so nothing queued or saved by one person can be
+   sent or shown as another's, even if a wipe never ran (review finding 1). */
+export const SCHEMA_VERSION = 2;
 export const SCHEMA = `
 CREATE TABLE IF NOT EXISTS outbox (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
+  owner TEXT NOT NULL CHECK (length(owner) BETWEEN 1 AND 40),
   idem_key TEXT NOT NULL UNIQUE,
   method TEXT NOT NULL CHECK (method IN ('POST', 'PUT', 'PATCH', 'DELETE')),
   path TEXT NOT NULL CHECK (path LIKE '/v1/%'),
@@ -21,18 +50,34 @@ CREATE TABLE IF NOT EXISTS outbox (
   next_at INTEGER NOT NULL DEFAULT 0,
   last_error TEXT
 );
-CREATE TABLE IF NOT EXISTS snapshots (name TEXT PRIMARY KEY, json TEXT NOT NULL, saved_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS snapshots (
+  owner TEXT NOT NULL, name TEXT NOT NULL, json TEXT NOT NULL, saved_at INTEGER NOT NULL, PRIMARY KEY (owner, name)
+);
 `;
 
-/** Last good copy of a screen's data, for reading in airplane mode. */
-export async function saveSnapshot(db: LocalDb, name: string, data: unknown, now = Date.now()): Promise<void> {
-  await db.run('INSERT INTO snapshots (name, json, saved_at) VALUES (?, ?, ?) ON CONFLICT (name) DO UPDATE SET json = excluded.json, saved_at = excluded.saved_at', [name, JSON.stringify(data), now]);
+/** Brings a store up to this schema. Version 1 rows had no owner, so nobody can be sure whose they are: they are
+    dropped, never guessed. */
+export async function migrate(db: LocalDb): Promise<void> {
+  await db.tx(async (q) => {
+    const v = Number(Object.values((await q.all<Record<string, unknown>>('PRAGMA user_version'))[0] ?? {})[0] ?? 0);
+    if (v >= SCHEMA_VERSION) return;
+    await q.exec('DROP TABLE IF EXISTS outbox; DROP TABLE IF EXISTS snapshots;');
+    await q.exec(SCHEMA);
+    await q.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
+  });
 }
-export async function readSnapshot<T>(db: LocalDb, name: string): Promise<{ data: T; savedAt: number } | null> {
-  const r = (await db.all<{ json: string; saved_at: number }>('SELECT json, saved_at FROM snapshots WHERE name = ?', [name]))[0];
+
+/** Last good copy of a screen's data, for reading in airplane mode. */
+export async function saveSnapshot(db: LocalDb, owner: string, name: string, data: unknown, now = Date.now()): Promise<void> {
+  await db.run('INSERT INTO snapshots (owner, name, json, saved_at) VALUES (?, ?, ?, ?) ON CONFLICT (owner, name) DO UPDATE SET json = excluded.json, saved_at = excluded.saved_at',
+    [owner, name, JSON.stringify(data), now]);
+}
+export async function readSnapshot<T>(db: LocalDb, owner: string, name: string): Promise<{ data: T; savedAt: number } | null> {
+  const r = (await db.all<{ json: string; saved_at: number }>('SELECT json, saved_at FROM snapshots WHERE owner = ? AND name = ?', [owner, name]))[0];
   return r ? { data: JSON.parse(r.json) as T, savedAt: r.saved_at } : null;
 }
-/** Signing out or deleting the account leaves nothing of the person on the phone. */
+/** Ending a session (sign-out, expiry, revocation) or deleting the account leaves nothing of anyone on the phone:
+    both tables go in one transaction, so a crash leaves both or neither. */
 export async function wipe(db: LocalDb): Promise<void> {
-  await db.tx(async () => { await db.run('DELETE FROM outbox'); await db.run('DELETE FROM snapshots'); });
+  await db.tx(async (q) => { await q.run('DELETE FROM outbox'); await q.run('DELETE FROM snapshots'); });
 }

@@ -9,15 +9,18 @@ jest.mock('../src/SwipeCard', () => ({ SwipeCard: () => null }));
 jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default);
 jest.mock('../src/notifications', () => ({ registerPushToken: jest.fn().mockResolvedValue('NO_PROJECT'), unregisterPushToken: jest.fn(), reminderIsOn: jest.fn().mockResolvedValue(false), setReminder: jest.fn() }));
 jest.mock('../src/shareInbox', () => ({ ...jest.requireActual('../src/shareInbox'), drainSharedFiles: jest.fn().mockResolvedValue(0) }));
-jest.mock('../src/offline', () => ({ offline: jest.fn().mockResolvedValue(null), onReplay: jest.fn(() => () => undefined), queue: jest.fn().mockResolvedValue('QUEUED'), replay: jest.fn().mockResolvedValue(null), wipeOffline: jest.fn(), loadWithSnapshot: jest.fn(async (_n: string, l: () => Promise<unknown>) => ({ data: await l(), savedAt: null })) }));
-const mockMe = { handle: 'chiru', privacy: { taste: true, ads: false, partner: false, sensitive: false, ghost: false }, gpc: false, needsChoice: false, needsTerms: false };
+jest.mock('../src/session', () => ({ endSession: jest.fn().mockResolvedValue(undefined), finishPendingWipe: jest.fn().mockResolvedValue(false) }));
+jest.mock('../src/offline', () => ({ setOwner: jest.fn(), owner: jest.fn(() => '1'), offline: jest.fn().mockResolvedValue(null), onReplay: jest.fn(() => () => undefined), queue: jest.fn().mockResolvedValue('QUEUED'), replay: jest.fn().mockResolvedValue(null), wipeOffline: jest.fn(), loadWithSnapshot: jest.fn(async (_n: string, l: () => Promise<unknown>) => ({ data: await l(), savedAt: null })) }));
+const mockMe = { userId: 7, handle: 'chiru', privacy: { taste: true, ads: false, partner: false, sensitive: false, ghost: false }, gpc: false, needsChoice: false, needsTerms: false };
 jest.mock('../src/api', () => ({
   api: jest.fn(async (_m: string, path: string) => (path === '/v1/me' ? mockMe : path === '/v1/drafts' ? { open: false, posted: false, drafts: [] } : {})),
-  ApiError: class extends Error {}, explain: (e: Error) => e.message, flush: jest.fn(), loadToken: jest.fn().mockResolvedValue(true), newSession: jest.fn(),
+  ApiError: class extends Error { status: number; constructor(status: number, code: string) { super(code); this.status = status; } }, explain: (e: Error) => e.message, flush: jest.fn(), loadToken: jest.fn().mockResolvedValue(true), newSession: jest.fn(),
   saveToken: jest.fn(), setTelemetry: jest.fn(), track: jest.fn(), withStepUp: (f: () => unknown) => f(), API_URL: '',
 }));
 /* eslint-disable @typescript-eslint/no-require-imports */
-const { queue } = require('../src/offline') as { queue: jest.Mock };
+const { queue, setOwner } = require('../src/offline') as { queue: jest.Mock; setOwner: jest.Mock };
+const { endSession, finishPendingWipe } = require('../src/session') as { endSession: jest.Mock; finishPendingWipe: jest.Mock };
+const { api, ApiError } = require('../src/api') as { api: jest.Mock; ApiError: new (s: number, c: string) => Error };
 /* eslint-enable @typescript-eslint/no-require-imports */
 const LINK = 'echo://share?text=Lofi%20set%20https%3A%2F%2Fyoutu.be%2Fabc&title=Lofi%20set';
 let urlHandler: ((e: { url: string }) => void) | null = null;
@@ -53,5 +56,25 @@ describe('shares arriving as links', () => {
     await fireEvent.press(await screen.findByTestId('save-share'));
     expect(await screen.findByText('Ghost Mode is on, so that share was not saved.')).toBeTruthy();
     expect(queue).not.toHaveBeenCalled();
+  });
+});
+
+/* Review finding 1: a 401 (expired or revoked session) ends the session the same way Sign out does. */
+describe('a session that ends with a 401', () => {
+  it('at start: the pending-wipe check runs first, and a 401 from /v1/me does the full wipe', async () => {
+    (Linking.getInitialURL as jest.Mock).mockResolvedValue(null);
+    api.mockImplementationOnce(async () => { throw new ApiError(401, 'SIGN_IN'); });
+    await render(<App />);
+    await waitFor(() => expect(endSession).toHaveBeenCalledWith('EXPIRED'));
+    expect(finishPendingWipe.mock.invocationCallOrder[0]).toBeLessThan(api.mock.invocationCallOrder[0]!);
+    expect(setOwner).not.toHaveBeenCalled();
+  });
+  it('mid-use: any action answered with 401 does the full wipe and returns to sign-in', async () => {
+    (Linking.getInitialURL as jest.Mock).mockResolvedValue(null);
+    await render(<App />);
+    await waitFor(() => expect(setOwner).toHaveBeenCalledWith(7));
+    api.mockImplementation(async (_m: string, path: string) => { if (path === '/v1/privacy') throw new ApiError(401, 'SIGN_IN'); return path === '/v1/me' ? mockMe : {}; });
+    await fireEvent.press(await screen.findByTestId('ghost'));
+    await waitFor(() => expect(endSession).toHaveBeenCalledWith('EXPIRED'));
   });
 });

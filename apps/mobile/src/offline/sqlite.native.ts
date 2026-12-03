@@ -4,7 +4,7 @@
 import { getRandomBytesAsync } from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
 import { openDatabaseAsync, type SQLiteDatabase } from 'expo-sqlite';
-import { SCHEMA, type LocalDb } from './db';
+import { migrate, serialize, type LocalDb } from './db';
 import { keyPragma, requireCipher } from './cipher';
 
 const KEY = 'echo-offline-key', OPTS = { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY };
@@ -24,16 +24,17 @@ export async function openOfflineDb(): Promise<LocalDb | null> {
     await db.execAsync(keyPragma(await key())); // must come before anything else touches the file
     await requireCipher((sql) => db!.getAllAsync<Record<string, unknown>>(sql));
     await db.execAsync('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
-    await db.execAsync(SCHEMA);
+    const d = db;
+    // One connection, shared through serialize(): transactions are BEGIN … COMMIT on this keyed connection.
+    const store = serialize({
+      exec: (sql) => d.execAsync(sql),
+      run: async (sql, params = []) => ({ changes: (await d.runAsync(sql, params)).changes }),
+      all: (sql, params = []) => d.getAllAsync(sql, params),
+    });
+    await migrate(store);
+    return store;
   } catch {
     await db?.closeAsync().catch(() => undefined);
     return null;
   }
-  const d = db;
-  return {
-    exec: (sql) => d.execAsync(sql),
-    run: async (sql, params = []) => ({ changes: (await d.runAsync(sql, params)).changes }),
-    all: (sql, params = []) => d.getAllAsync(sql, params),
-    tx: async (fn) => { let out: Awaited<ReturnType<typeof fn>> | undefined; await d.withExclusiveTransactionAsync(async () => { out = await fn(); }); return out as Awaited<ReturnType<typeof fn>>; },
-  };
 }

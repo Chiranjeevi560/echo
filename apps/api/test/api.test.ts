@@ -732,6 +732,12 @@ describe('wave 2A: API platform', () => {
     await call('DELETE', '/v1/push/tokens', a.ck, { token: t });
     expect((await owner.query('SELECT 1 FROM app.push_tokens WHERE token=$1', [t])).rowCount).toBe(0);
   });
+  it('review finding 1: a push token goes with the session that registered it (sign-out from anywhere)', async () => {
+    const a = await user(), t = 'ExponentPushToken[sessionbound1]';
+    expect((await call('POST', '/v1/push/tokens', a.ck, { token: t, platform: 'android' })).status).toBe(200);
+    expect((await call('POST', '/v1/auth/logout', a.ck, {})).status).toBe(200);
+    expect((await owner.query('SELECT 1 FROM app.push_tokens WHERE token=$1', [t])).rowCount).toBe(0);
+  });
   it('flags read off by default; only a freshly signed-in moderator changes one', async () => {
     const a = await user(), mod = await user();
     expect((await call('GET', '/v1/flags', a.ck)).body.flags).toEqual({ FF_ADS_SERVING: false, FF_ADS_AUDIENCES: false, FF_ADS_RETARGETING: false, FF_ADS_PARTNER_EXCHANGE: false, FF_TASTE_TWIN: false, FF_CULTURE_RADAR: false });

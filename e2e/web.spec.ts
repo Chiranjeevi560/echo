@@ -402,7 +402,7 @@ test('every page response carries a fresh script nonce, and a script injected wi
   const res = await p.goto(ORIGIN);
   const csp = res!.headers()['content-security-policy']!, nonce = /'nonce-([A-Za-z0-9+/=]+)'/.exec(csp)?.[1];
   expect(nonce).toBeTruthy();
-  expect(csp).toContain("'strict-dynamic'"); expect(csp).toContain("object-src 'none'"); expect(csp).not.toContain('unsafe-inline');
+  expect(csp).not.toContain("'strict-dynamic'"); expect(csp).toContain("object-src 'none'"); expect(csp).not.toContain('unsafe-inline');
   expect(await p.locator('script').evaluateAll((s, n) => s.every((x) => (x as HTMLScriptElement).nonce === n), nonce)).toBe(true);
   const again = (await p.request.get(ORIGIN)).headers()['content-security-policy']!;
   expect(again).not.toBe(csp);
@@ -410,14 +410,18 @@ test('every page response carries a fresh script nonce, and a script injected wi
   const violations: string[] = [];
   await p.exposeFunction('reportViolation', (d: string) => { violations.push(d); });
   await p.addInitScript(() => document.addEventListener('securitypolicyviolation', (e) => void (window as unknown as { reportViolation(d: string): void }).reportViolation(e.violatedDirective)));
+  // Three inline scripts: one with this response's nonce, one with a wrong nonce, one with none. Only the first may
+  // run. The old policy (script-src 'self') would block the first too, so this tells the nonce policy apart from it
+  // (review finding 15).
   await p.route(`${ORIGIN}/`, async (route) => {
-    const r = await route.fetch();
-    await route.fulfill({ response: r, body: (await r.text()).replace('</body>', '<script>window.injected = 1</script></body>') });
+    const r = await route.fetch(), n = /'nonce-([A-Za-z0-9+/=]+)'/.exec(r.headers()['content-security-policy']!)![1];
+    await route.fulfill({ response: r, body: (await r.text()).replace('</body>',
+      `<script nonce="${n}">window.withNonce = 1</script><script nonce="AAAAAAAAAAAAAAAAAAAAAAAA">window.wrongNonce = 1</script><script>window.injected = 1</script></body>`) });
   });
   await p.reload();
   await expect(p.getByRole('heading')).not.toHaveCount(0); // our nonce'd app still runs
-  expect(await p.evaluate(() => (window as unknown as { injected?: number }).injected)).toBeUndefined();
-  expect(violations.some((v) => v.startsWith('script-src'))).toBe(true);
+  expect(await p.evaluate(() => { const w = window as unknown as Record<string, number | undefined>; return [w.withNonce, w.wrongNonce, w.injected]; })).toEqual([1, undefined, undefined]);
+  expect(violations.filter((v) => v.startsWith('script-src')).length).toBeGreaterThanOrEqual(2);
 });
 
 test('the app shell opens with the network off once it has been loaded', async ({ browser }) => {
@@ -430,6 +434,11 @@ test('the app shell opens with the network off once it has been loaded', async (
   await p.reload();
   await expect(p.locator('h1.logo')).toHaveText('echo');
   await expect(p.getByText('Cannot reach Echo. Check your connection.')).toBeVisible();
+  // Each public page opens from its own saved copy; a page never saved gets an offline page, not the app (finding 16).
+  await p.goto(`${ORIGIN}/terms`);
+  await expect(p.getByRole('heading', { level: 1 })).toHaveText('Terms');
+  await p.goto(`${ORIGIN}/never-saved`);
+  await expect(p.getByRole('heading', { level: 1 })).toHaveText('You are offline');
   await p.context().setOffline(false);
 });
 

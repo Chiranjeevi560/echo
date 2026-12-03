@@ -1,7 +1,7 @@
 # Echo project report
 
 Date: 2026-12-03. Branch: `feat/echo-foundation-wave-1`. **Not ready to launch.**
-Wave 1, sprint 1 and Wave 1.5 pass locally and in CI. Wave 2A (hexagonal architecture, ports, storage, telemetry) is green in CI (run 46966458323, 166 of 166 mutations). Wave 2B (web hardening, WebKit, the phone's native layer) is green in CI (run 47113903676 on `8fc0bab`, 189 of 189 mutations). Next: the launch-critical half of Wave 5, then Wave 6.
+Wave 1, sprint 1 and Wave 1.5 pass locally and in CI. Wave 2A (hexagonal architecture, ports, storage, telemetry) is green in CI (run 46966458323, 166 of 166 mutations). Wave 2B (web hardening, WebKit, the phone's native layer) is green in CI (run 47113903676 on `8fc0bab`, 189 of 189 mutations). The independent Wave 2B review (2 High, 7 Medium, 8 Low) is fixed in ADR 0010; the scorecard now fails closed. Next: the launch-critical half of Wave 5, then Wave 6.
 
 The computed scorecard for Wave 2B is `docs/scorecards/wave-2b.md` (from that run's measured results; nothing typed in).
 
@@ -18,7 +18,7 @@ The computed scorecard for Wave 2B is `docs/scorecards/wave-2b.md` (from that ru
 | Hand-written mutations | Wave 2A: 146 of 165 in the full run; the 19 misses targeted code that migration 0007 or the module split had replaced. Retargeted at the live code, all were caught on a filtered re-run (26 of 26) |
 | GitHub Actions, run 46774812632 (before the phone app) | All three jobs passed: checks (112 tests), browser (14 passed in Chromium and Firefox, 1 screenshot-only test skipped), mutations (74 of 74) |
 | GitHub Actions, run 46875783023 (phone app) | Checks and mutations passed. Browser job failed: a race in the phone telemetry test |
-| GitHub Actions, run 47113903676 (Wave 2B) | All nine jobs passed: check, native config, browser (three engines), four mutation shards (189 of 189), scorecard |
+| GitHub Actions, run 47113903676 (Wave 2B) | All eight jobs passed: check, native config, browser (three engines), four mutation shards (189 of 189), scorecard (corrected from "nine", review finding 13) |
 | GitHub Actions, run 46966458323 (Wave 2A) | All jobs passed: 257 tests including pgvector, 30 browser tests, 166 of 166 mutations in four shards |
 | GitHub Actions, runs 46927197331, 46932709730, 46935626073 (sprint 1 to Wave 1.5) | All jobs passed |
 | GitHub Actions, run 46879044727 (test fix and matrix) | **All three jobs passed**: checks (138 and 19 tests, matrix scores match), browser (22 passed in Chromium and Firefox), mutations (86 of 86) |

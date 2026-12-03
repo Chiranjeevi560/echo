@@ -18,10 +18,11 @@ export function identityRoutes(app: FastifyInstance, deps: Deps): void {
     return { ok: true };
   }));
 
-  // Push tokens (D02-15): the phone registers one after the person allows notifications.
+  // Push tokens (D02-15): the phone registers one after the person allows notifications. The token is tied to the
+  // session that registered it, so when that session ends (sign-out, expiry, revocation) pushes to it stop too.
   const TOKEN = { type: 'string', pattern: '^ExponentPushToken\\[[A-Za-z0-9_-]{10,200}\\]$' };
   app.post<{ Body: { token: string; platform: 'ios' | 'android' } }>('/v1/push/tokens', { schema: { body: body(['token', 'platform'], { token: TOKEN, platform: { enum: ['ios', 'android'] } }) } },
-    async (req) => run(req, async (c) => { await c.query('SELECT app.register_push_token($1,$2)', [req.body.token, req.body.platform]); return { ok: true }; }));
+    async (req) => run(req, async (c) => { await c.query('SELECT app.register_push_token($1,$2,$3)', [req.body.token, req.body.platform, session(req).sessionId]); return { ok: true }; }));
   app.delete<{ Body: { token: string } }>('/v1/push/tokens', { schema: { body: body(['token'], { token: TOKEN }) } },
     async (req) => run(req, async (c) => { await c.query('DELETE FROM app.push_tokens WHERE token = $1 AND user_id = app.uid()', [req.body.token]); return { ok: true }; }));
 }

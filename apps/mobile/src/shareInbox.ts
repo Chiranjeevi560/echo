@@ -40,3 +40,17 @@ async function drain(save: (p: SharedPayload) => Promise<unknown>): Promise<numb
   }
   return n;
 }
+
+/** Ending a session deletes every iOS share still waiting, so none is saved into the next person's log (review
+    finding 1). Waits for a drain in progress first, so a file it is reading is not left half-handled. */
+export async function clearSharedFiles(): Promise<number> {
+  await draining?.catch(() => undefined);
+  if (Platform.OS !== 'ios') return 0;
+  const root = Paths.appleSharedContainers[APP_GROUP];
+  if (!root) return 0;
+  const dir = new Directory(root, 'shares');
+  if (!dir.exists) return 0;
+  let n = 0;
+  for (const f of dir.list()) if (f instanceof File) { f.delete(); n++; }
+  return n;
+}

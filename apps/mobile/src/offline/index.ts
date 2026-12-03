@@ -12,6 +12,12 @@ export function offline(): Promise<{ db: LocalDb; outbox: Outbox } | null> {
   return opening;
 }
 
+/* Whose store this is right now: the signed-in person's user id, set once /v1/me answers and cleared first thing when
+   a session ends. Nothing is queued, sent, saved or shown from the store while it is null. */
+let current: string | null = null;
+export const setOwner = (userId: number | null): void => { current = userId === null ? null : String(userId); };
+export const owner = (): string | null => current;
+
 const send = (method: Method, path: string, body: unknown, headers: Record<string, string>) => api(method, path, body, headers);
 let listeners: ((r: ReplayResult) => void)[] = [];
 /** Called after each replay, so screens can show what is still waiting and what the server refused. */
@@ -21,34 +27,36 @@ export const onReplay = (fn: (r: ReplayResult) => void): (() => void) => { liste
 export async function replay(): Promise<ReplayResult | null> {
   const o = await offline();
   if (!o) return null;
-  const r = await o.outbox.replay(send);
+  const r = await o.outbox.replay(send, owner);
   for (const l of listeners) l(r);
   return r;
 }
 
 /** Writes now and sends when it can (optimistic). Returns 'QUEUED' or 'SENT'. */
 export async function queue(method: Method, path: string, body: unknown, label?: string): Promise<'QUEUED' | 'SENT'> {
-  const o = await offline();
+  const o = await offline(), who = owner();
   if (!o) { await api(method, path, body); return 'SENT'; }
-  await o.outbox.enqueue(method, path, body, label);
+  if (who === null) throw new ApiError(401, 'SIGN_IN'); // a session is ending: queue nothing under it
+  await o.outbox.enqueue(who, method, path, body, label);
   void replay().catch(() => undefined);
   return 'QUEUED';
 }
 
 /** Loads fresh data and keeps a copy; offline, returns the last copy instead (drafts and the feed in airplane mode). */
 export async function loadWithSnapshot<T>(name: string, load: () => Promise<T>): Promise<{ data: T; savedAt: number | null }> {
-  const o = await offline();
+  const o = await offline(), who = owner();
   try {
     const data = await load();
-    if (o) await saveSnapshot(o.db, name, data).catch(() => undefined);
+    // Saved only if the same person is still signed in once the data arrives.
+    if (o && who !== null && owner() === who) await saveSnapshot(o.db, who, name, data).catch(() => undefined);
     return { data, savedAt: null };
   } catch (e) {
-    if (!(e instanceof ApiError && e.status === 0) || !o) throw e;
-    const s = await readSnapshot<T>(o.db, name);
+    if (!(e instanceof ApiError && e.status === 0) || !o || who === null) throw e;
+    const s = await readSnapshot<T>(o.db, who, name);
     if (!s) throw e;
     return { data: s.data, savedAt: s.savedAt };
   }
 }
 
-/** Signing out and account deletion leave nothing of the person in the store. */
+/** Ending a session and deleting the account leave nothing of the person in the store (one transaction). */
 export async function wipeOffline(): Promise<void> { const o = await offline(); if (o) await wipe(o.db); }

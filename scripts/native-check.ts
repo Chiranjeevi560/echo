@@ -15,7 +15,8 @@ const APP = 'apps/mobile';
 // The same lists app.config.ts uses (apps/mobile/plugins/native.json), read as data so this script stays out of the phone's build.
 const NATIVE = JSON.parse(readFileSync(join(APP, 'plugins/native.json'), 'utf8')) as { restricted: string[]; allowed: string[]; appGroup: string; shareTarget: string };
 const RESTRICTED_ANDROID_PERMISSIONS = NATIVE.restricted, ALLOWED_ANDROID_PERMISSIONS = NATIVE.allowed, APP_GROUP = NATIVE.appGroup, SHARE_TARGET = NATIVE.shareTarget;
-if (!process.argv.includes('--no-prebuild')) {
+const prebuilt = !process.argv.includes('--no-prebuild');
+if (prebuilt) {
   const r = spawnSync('npx', ['expo', 'prebuild', '--no-install', '--clean'], { cwd: APP, stdio: 'inherit', env: { ...process.env, CI: '1' } });
   if (r.status !== 0) throw new Error('expo prebuild failed');
 }
@@ -63,7 +64,9 @@ const swiftc = spawnSync('swiftc', ['--version'], { stdio: 'ignore' }).status ==
 if (swiftc) ok(spawnSync('swiftc', ['-parse', join(APP, `ios/${SHARE_TARGET}/ShareViewController.swift`)], { stdio: 'inherit' }).status === 0, 'Swift share extension parses');
 
 const version = (() => { try { return execFileSync('npx', ['expo', '--version'], { cwd: APP, encoding: 'utf8' }).trim(); } catch { return 'unknown'; } })();
-writeReport('native', { expoCli: version, checks, problems, requestedAndroidPermissions: requested, swiftParsed: swiftc });
+// prebuild: false means the folders may come from older config (they are git-ignored, so outside the fingerprint);
+// the scorecard does not count such a run (review finding 12).
+writeReport('native', { expoCli: version, prebuild: prebuilt, checks, problems, requestedAndroidPermissions: requested, swiftParsed: swiftc });
 for (const c of checks) console.log(`✓ ${c}`);
 for (const p of problems) console.error(`✗ ${p}`);
 if (problems.length) process.exit(1);

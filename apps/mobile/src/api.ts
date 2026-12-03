@@ -9,7 +9,7 @@ const fromMetro = Constants.expoConfig?.hostUri?.split(':')[0];
 export const API_URL = process.env.EXPO_PUBLIC_API_URL ?? (Platform.OS === 'web' ? '' : fromMetro ? `http://${fromMetro}:3000` : 'http://localhost:3000');
 
 /* The sign-in token lives in the keychain (iOS) or keystore (Android). The web build is for testing only. */
-const store = {
+export const store = {
   async get(k: string): Promise<string | null> {
     if (Platform.OS === 'web') { try { return localStorage.getItem(k); } catch { return null; } }
     return SecureStore.getItemAsync(k);

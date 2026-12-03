@@ -13,7 +13,7 @@ jest.mock('../src/biometric', () => ({ confirmIdentity: jest.fn() }));
 jest.mock('../src/notifications', () => ({ reminderIsOn: jest.fn().mockResolvedValue(false), setReminder: jest.fn().mockResolvedValue('ON') }));
 jest.mock('../src/offline', () => ({
   offline: jest.fn().mockResolvedValue({ outbox: { pending: jest.fn().mockResolvedValue([{ id: 1, path: '/v1/capture', label: 'Queued song', attempts: 1 }]) } }),
-  onReplay: jest.fn(() => () => undefined), queue: jest.fn().mockResolvedValue('QUEUED'),
+  onReplay: jest.fn(() => () => undefined), owner: jest.fn(() => '1'), queue: jest.fn().mockResolvedValue('QUEUED'),
   loadWithSnapshot: jest.fn(async (_n: string, load: () => Promise<unknown>) => ({ data: await load(), savedAt: null })),
 }));
 /* eslint-disable @typescript-eslint/no-require-imports */

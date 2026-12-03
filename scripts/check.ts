@@ -3,20 +3,10 @@
 import { spawnSync } from 'node:child_process';
 import { rmSync } from 'node:fs';
 import { REPORTS, writeReport } from './report.ts';
+import { CHECK_REPORTS, STEPS } from './check-steps.ts';
 
 const env = { ...process.env, ECHO_REPORT: '1' };
-const STEPS: [string, string][] = [
-  ['matrix', 'node scripts/matrix-score.ts --check > /dev/null'],
-  ['openapi', 'node scripts/openapi.ts --check'],
-  ['typecheck', 'npm run typecheck'],
-  ['lint', `npx eslint . -f json -o ${REPORTS}/eslint.json || (npx eslint . ; exit 1)`],
-  ['lint-mobile', `cd apps/mobile && npx eslint . -f json -o ../../${REPORTS}/eslint-mobile.json || (npx eslint . ; exit 1)`],
-  ['test', `npx vitest run --reporter=default --reporter=json --outputFile.json=${REPORTS}/vitest.json`],
-  ['test-mobile', `cd apps/mobile && npx jest --ci --json --outputFile=../../${REPORTS}/jest.json`],
-  ['build', 'npm run build'],
-  ['audit', `npm audit --audit-level=high --json > ${REPORTS}/audit.json || (npm audit --audit-level=high ; exit 1)`],
-];
-for (const f of ['check', 'vitest', 'jest', 'eslint', 'eslint-mobile', 'plans', 'continuity', 'bundle', 'audit']) rmSync(`${REPORTS}/${f}.json`, { force: true });
+for (const f of CHECK_REPORTS) rmSync(`${REPORTS}/${f}.json`, { force: true });
 
 const steps: { step: string; ok: boolean; ms: number }[] = [];
 let failed = false;
@@ -29,5 +19,5 @@ for (const [step, cmd] of STEPS) {
 }
 writeReport('check', { steps, complete: !failed });
 if (failed) { console.error(`\n✖ check failed at ${steps.at(-1)!.step}`); process.exit(1); }
-const score = spawnSync('node', ['scripts/wave-score.ts', '--gate'], { stdio: 'inherit', env });
+const score = spawnSync('node', ['scripts/wave-score.ts', '--gate', '--scope', 'check'], { stdio: 'inherit', env });
 process.exit(score.status ?? 1);

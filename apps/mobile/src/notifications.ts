@@ -46,6 +46,9 @@ export async function registerPushToken(): Promise<'REGISTERED' | 'NOT_A_DEVICE'
   registered = data;
   return 'REGISTERED';
 }
+/** When a session ended without the phone being able to say so (a 401), the server has already stopped: tokens are
+    tied to the session that registered them. Here the phone only forgets it registered one. */
+export function forgetPushToken(): void { registered = null; }
 /** On sign-out the server forgets this phone, so no push reaches the next person to use it. */
 export async function unregisterPushToken(): Promise<void> {
   if (!registered) return;

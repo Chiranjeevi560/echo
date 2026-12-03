@@ -15,11 +15,18 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with: { node-version: 24, cache: npm }
+      # Postgres 17 from PGDG: the .deb files are cached, so a warm run skips the repository setup and apt-get update.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: pg
+        with: { path: ~/pg-debs, key: "pg17-pgvector-${{ runner.os }}-ubuntu-24.04-v1" }
       - name: Install Postgres 17
-        run: |
-          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
-          sudo apt-get install -y --no-install-recommends postgresql-17 postgresql-17-pgvector
-      - run: npm ci --ignore-scripts
+        run: bash scripts/ci/install-postgres.sh
+      # npm packages: node_modules is cached by lockfile, so a warm run skips npm ci entirely (scripts never run).
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: npm
+        with: { path: "node_modules\napps/*/node_modules\npackages/*/node_modules", key: "node-modules-${{ runner.os }}-node24-${{ hashFiles('package-lock.json') }}" }
+      - if: steps.npm.outputs.cache-hit != 'true'
+        run: npm ci --ignore-scripts
       # Matrix, OpenAPI, typecheck, lint, Vitest (Postgres 17), Jest, build and npm audit; each step's result is
       # recorded in reports/ for the scorecard job below.
       - name: Check (scripts/check.ts)
@@ -36,10 +43,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: mutation 1 of 4, run: MUTATE_SHARD=1/4 npm run mutate }
-          - { name: mutation 2 of 4, run: MUTATE_SHARD=2/4 npm run mutate }
-          - { name: mutation 3 of 4, run: MUTATE_SHARD=3/4 npm run mutate }
-          - { name: mutation 4 of 4, run: MUTATE_SHARD=4/4 npm run mutate }
+          - { name: mutation 1 of 8, run: MUTATE_SHARD=1/8 npm run mutate }
+          - { name: mutation 2 of 8, run: MUTATE_SHARD=2/8 npm run mutate }
+          - { name: mutation 3 of 8, run: MUTATE_SHARD=3/8 npm run mutate }
+          - { name: mutation 4 of 8, run: MUTATE_SHARD=4/8 npm run mutate }
+          - { name: mutation 5 of 8, run: MUTATE_SHARD=5/8 npm run mutate }
+          - { name: mutation 6 of 8, run: MUTATE_SHARD=6/8 npm run mutate }
+          - { name: mutation 7 of 8, run: MUTATE_SHARD=7/8 npm run mutate }
+          - { name: mutation 8 of 8, run: MUTATE_SHARD=8/8 npm run mutate }
           - { name: browser, run: npx playwright install --with-deps chromium firefox webkit && npm run e2e }
           # expo prebuild for iOS and Android, then checks permissions, the share targets and SQLCipher (no compile)
           - { name: native config, run: node scripts/native-check.ts }
@@ -49,11 +60,22 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with: { node-version: 24, cache: npm }
+      # Postgres 17 from PGDG: the .deb files are cached, so a warm run skips the repository setup and apt-get update.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: pg
+        with: { path: ~/pg-debs, key: "pg17-pgvector-${{ runner.os }}-ubuntu-24.04-v1" }
       - name: Install Postgres 17
-        run: |
-          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
-          sudo apt-get install -y --no-install-recommends postgresql-17 postgresql-17-pgvector
-      - run: npm ci --ignore-scripts
+        run: bash scripts/ci/install-postgres.sh
+      # npm packages: node_modules is cached by lockfile, so a warm run skips npm ci entirely (scripts never run).
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: npm
+        with: { path: "node_modules\napps/*/node_modules\npackages/*/node_modules", key: "node-modules-${{ runner.os }}-node24-${{ hashFiles('package-lock.json') }}" }
+      - if: steps.npm.outputs.cache-hit != 'true'
+        run: npm ci --ignore-scripts
+      # Playwright's browsers, cached by the Playwright version in the lockfile (system libraries still come from apt).
+      - if: matrix.name == 'browser'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: ~/.cache/ms-playwright, key: "playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}" }
       - run: ${{ matrix.run }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

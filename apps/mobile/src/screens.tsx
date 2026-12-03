@@ -7,7 +7,7 @@ import { api, API_URL, track, withStepUp } from './api';
 import { confirmIdentity } from './biometric';
 import { capture } from './capture';
 import { reminderIsOn, setReminder } from './notifications';
-import { loadWithSnapshot, onReplay, offline, queue } from './offline';
+import { loadWithSnapshot, onReplay, offline, owner, queue } from './offline';
 import type { Item } from './offline/outbox';
 import { perfMarks, useMarkFirstFrame } from './perf';
 import { SwipeCard, type SwipeHandle } from './SwipeCard';
@@ -216,7 +216,7 @@ function useWaiting(): Item[] {
   const [items, setItems] = useState<Item[]>([]);
   useEffect(() => {
     let live = true;
-    const read = () => void offline().then((o) => o?.outbox.pending()).then((p) => { if (live && p) setItems(p); }).catch(() => undefined);
+    const read = () => void offline().then((o) => { const who = owner(); return o && who !== null ? o.outbox.pending(who) : []; }).then((p) => { if (live && p) setItems(p); }).catch(() => undefined);
     read();
     const off = onReplay(read);
     return () => { live = false; off(); };

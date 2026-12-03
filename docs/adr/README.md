@@ -11,5 +11,6 @@
 | [0007](0007-automatic-capture-sources.md) | What automatic capture each platform allows, and the build order | Proposed |
 | [0008](0008-wave-2a-platform.md) | Wave 2A: ports and adapters, partitions, idempotency, outbox, flags, live threads | Accepted |
 | [0009](0009-wave-2b-scorecard-webkit-phone.md) | Wave 2B: computed scorecard, catalog continuity gate, WebKit over TLS, phone offline store, outbox, share targets, step-up, notifications | Accepted |
+| [0010](0010-wave-2b-review-fixes.md) | Wave 2B review fixes: one way a session ends (wipe, store ownership, session-bound push tokens), real store transactions, a scorecard that fails closed, every table classified | Accepted |
 
 A test (`apps/api/test/architecture.test.ts`) fails when an ADR file is missing from this index.

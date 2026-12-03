@@ -5,10 +5,15 @@ import { asUser } from '../../apps/api/src/infrastructure/adapters/postgres/data
 import { reporting, writeReport } from '../../scripts/report.ts';
 import { startPg } from './pg.ts';
 
-/* Continuity gate (CLAUDE.md, gate 1), read from the live catalog rather than from a list kept by hand: every table
-   that holds a person's data must have row-level security forced, appear in app.export_me(), go away when the person
-   is deleted (a cascading or nulling foreign key to app.users), have a retention rule, and be named by a test.
-   A new table that misses any of these fails here, and the scorecard reports the coverage it measured. */
+/* Continuity gate (CLAUDE.md, gate 1), read from the live catalog: every table that holds a person's data must have
+   row-level security forced, appear in app.export_me(), go away when the person is deleted (a cascading or nulling
+   foreign key to app.users), have a retention rule, and be named by the isolation and erasure suite (rls.test.ts).
+   A table counts as a person's if it is app.users, points at it, or has a user_id or actor_id column.
+
+   Review finding 14: that rule misses tables that hold a person's id inside a value (rate_windows keys such as
+   "write:u42") or sign-in ceremony state (auth_flows). So every table in the schema must now be classified: found by
+   the rule above, or listed below as held briefly (with conditions checked here) or as holding no one's data. A new
+   table that is none of these fails the gate until someone decides which it is. */
 
 // Tables kept for the life of the account by design (removed by deletion, not by age). Each needs a reason.
 const ACCOUNT_LIFETIME: Record<string, string> = {
@@ -27,12 +32,26 @@ const KEPT_ON_DELETION: Record<string, string> = {
   audit_chain: 'tamper-evident chain of ids and flags, never content (0001); rewriting it would break the chain, and the bare id names no one once the account is gone',
 };
 
+// Hold a person's key or ceremony state for minutes. Checked: no role a person signs in as can read them, an
+// age-based job deletes them, and the isolation suite names them.
+const HELD_BRIEFLY: Record<string, string> = {
+  rate_windows: 'rate-limit counters keyed by route and person id ("write:u42"); aged out by PURGE_RATE within two windows',
+  auth_flows: 'sign-in ceremony state (challenges, nonces) for five minutes; aged out by PURGE_FLOWS',
+};
+// Hold nobody's data.
+const NOT_PERSONAL: Record<string, string> = {
+  cultural_entities: 'the shared catalogue of public works (songs, films, links); who saved one is in captures',
+  jobs: 'the schedule of maintenance jobs',
+};
+
 let db: ReturnType<typeof startPg>, owner: pg.Pool, api: pg.Pool;
 beforeAll(async () => { db = startPg(); await db.migrate(); owner = db.pool('owner'); api = db.pool('echo_api'); }, 60_000);
 afterAll(async () => { await owner?.end(); await api?.end(); db?.stop(); });
 
 type Row = { table: string; rls: boolean; exported: boolean; deletion: string; retention: string; tested: boolean };
-const TESTS = ['db/test', 'apps/api/test'].flatMap((d) => readdirSync(d).filter((f) => f.endsWith('.test.ts') && f !== 'continuity.test.ts').map((f) => readFileSync(`${d}/${f}`, 'utf8'))).join('\n');
+// "Named by a test" means the isolation and erasure suite, not any mention anywhere (review finding 14).
+const TESTS = readFileSync('db/test/rls.test.ts', 'utf8');
+void readdirSync;
 
 describe('every table holding a person\'s data is wired into the privacy controls', () => {
   let rows: Row[] = [];
@@ -65,7 +84,21 @@ describe('every table holding a person\'s data is wired into the privacy control
       retention: new RegExp(`DELETE FROM app\\.${t}\\b`).test(jobs) ? 'age-based job' : ACCOUNT_LIFETIME[t] ? `account lifetime: ${ACCOUNT_LIFETIME[t]}` : 'missing',
       tested: new RegExp(`app\\.${t}\\b|'${t}'`).test(TESTS),
     }));
-    if (reporting()) writeReport('continuity', { tables: rows });
+    const everyTable = (await owner.query(`SELECT c.relname t, has_table_privilege('echo_authenticated', c.oid, 'SELECT') readable FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'app' AND c.relkind IN ('r', 'p') AND NOT c.relispartition ORDER BY 1`)).rows as { t: string; readable: boolean }[];
+    unclassified = everyTable.map((x) => x.t).filter((t) => !rows.some((r) => r.table === t) && !HELD_BRIEFLY[t] && !NOT_PERSONAL[t]);
+    brief = Object.keys(HELD_BRIEFLY).map((t) => ({ table: t, readableByPeople: everyTable.find((x) => x.t === t)?.readable ?? true,
+      agedOut: new RegExp(`DELETE FROM app\\.${t}\\b`).test(jobs), tested: new RegExp(`app\\.${t}\\b`).test(TESTS), reason: HELD_BRIEFLY[t]! }));
+    if (reporting()) writeReport('continuity', { tables: rows, brief, unclassified, notPersonal: Object.keys(NOT_PERSONAL) });
+  });
+  let unclassified: string[] = [], brief: { table: string; readableByPeople: boolean; agedOut: boolean; tested: boolean }[] = [];
+  it('every table in the schema is classified: a person table, held briefly, or holding no one\'s data', () => { expect(unclassified).toEqual([]); });
+  it('tables held briefly are unreadable by people, aged out by a job, and named by the isolation suite', () => {
+    expect(brief.filter((b) => b.readableByPeople || !b.agedOut || !b.tested).map((b) => b.table)).toEqual([]);
+  });
+  it('the brief and not-personal lists name only real tables that the person-table rule does not already find', async () => {
+    const real = (await owner.query("SELECT relname FROM pg_class WHERE relnamespace = 'app'::regnamespace")).rows.map((r) => r.relname as string);
+    for (const t of [...Object.keys(HELD_BRIEFLY), ...Object.keys(NOT_PERSONAL)]) { expect(real).toContain(t); expect(rows.map((r) => r.table)).not.toContain(t); }
   });
 
   it('finds the tables it should (sanity)', () => {

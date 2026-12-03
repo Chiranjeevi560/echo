@@ -1,22 +1,27 @@
 /* Measured results for the wave scorecard (scripts/wave-score.ts). Every file in reports/ carries the fingerprint of
-   the source it was measured on, so the scorecard can refuse a result measured on different code. Documentation
-   (docs/, Markdown) is left out of the fingerprint: editing the work log does not make a test result stale. */
+   the source it was measured on, so the scorecard can refuse a result measured on different code.
+   Everything tracked is in the fingerprint except reports/ itself, docs and Markdown included (review finding 5):
+   the check validates docs/openapi.v1.json and docs/DOMAIN_MASTERY_MATRIX.md, so a result must go stale when they
+   change. Committing anything changes HEAD and so the fingerprint too: a card is made from runs on its own commit. */
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 
-export const REPORTS = 'reports';
-const git = (...a: string[]) => execFileSync('git', a, { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
-const SOURCE = ['--', '.', ':(exclude)docs', ':(exclude)*.md', ':(exclude)reports'];
+/** ECHO_REPORTS_DIR lets a test score a folder of reports it built, without touching the real one. */
+export const REPORTS = process.env.ECHO_REPORTS_DIR ?? 'reports';
+const SOURCE = ['--', '.', ':(exclude)reports'];
 
-let cached: string | undefined;
-/** HEAD plus every uncommitted change outside docs: two runs share a fingerprint only if they ran the same code. */
-export function fingerprint(): string {
-  if (cached) return cached;
+/** HEAD plus every uncommitted change in the repository at cwd: two runs share a fingerprint only if they ran the
+    same code and docs. */
+export function fingerprintOf(cwd: string): string {
+  const git = (...a: string[]) => execFileSync('git', a, { cwd, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
   const h = createHash('sha256').update(git('rev-parse', 'HEAD')).update(git('diff', 'HEAD', '--binary', ...SOURCE));
-  for (const f of git('ls-files', '--others', '--exclude-standard', ...SOURCE).split('\n').filter(Boolean).sort()) h.update(f).update(readFileSync(f));
-  return (cached = h.digest('hex').slice(0, 16));
+  for (const f of git('ls-files', '--others', '--exclude-standard', ...SOURCE).split('\n').filter(Boolean).sort()) h.update(f).update(readFileSync(`${cwd}/${f}`));
+  return h.digest('hex').slice(0, 16);
 }
+let cached: string | undefined;
+/** This repository's fingerprint, taken once per process (before any mutation is written). */
+export function fingerprint(): string { return (cached ??= fingerprintOf('.')); }
 
 /** Writes reports/<name>.json, stamped with the source fingerprint and the time it was measured. */
 export function writeReport(name: string, data: object): void {

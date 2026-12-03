@@ -1,7 +1,7 @@
 // Breaks one rule at a time and checks that the suite notices.
 import { spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
-import { fingerprint, writeReport } from '../../scripts/report.ts';
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { fingerprint, REPORTS, writeReport } from '../../scripts/report.ts';
 const A = 'packages/shared/src/math/anomalyCusumEwma.ts', C = 'packages/shared/src/math/collisionStacker.ts', G = 'packages/shared/src/privacy/sensitiveCategoryGuard.ts',
   Q = 'db/migrations/0001_core.sql', T = 'db/migrations/0002_identity_telemetry.sql', S = 'apps/api/src/infrastructure/http/server.ts', H = 'apps/api/src/modules/identity/auth.ts', O = 'ROUTES', R = 'apps/api/src/infrastructure/adapters/postgres/database.ts', P = 'apps/extension/src/plays.ts',
   F = 'db/migrations/0004_safety.sql', D = 'apps/api/src/domain/devAuth.ts', K = 'apps/mobile/src/capture.ts',
@@ -10,7 +10,9 @@ const A = 'packages/shared/src/math/anomalyCusumEwma.ts', C = 'packages/shared/s
   FL = 'apps/api/src/domain/flags.ts', ESL = 'eslint.config.js', PL = 'apps/api/src/infrastructure/adapters/memory/pglite.ts', VS = 'packages/shared/src/math/vectorSearch.ts',
   OIDC = 'apps/api/src/infrastructure/adapters/oauth/oidc.ts',
   OB = 'apps/mobile/src/offline/outbox.ts', CI_ = 'apps/mobile/src/offline/cipher.ts', SI = 'apps/mobile/src/shareInbox.ts', SC = 'apps/mobile/src/screens.tsx',
-  NO = 'apps/mobile/src/notifications.ts', AC = 'apps/mobile/app.config.ts', WS = 'apps/mobile/plugins/withShare.ts', UI = 'apps/mobile/src/ui.tsx', BIO = 'apps/mobile/src/biometric.ts', APPX = 'apps/mobile/App.tsx';
+  NO = 'apps/mobile/src/notifications.ts', AC = 'apps/mobile/app.config.ts', WS = 'apps/mobile/plugins/withShare.ts', UI = 'apps/mobile/src/ui.tsx', BIO = 'apps/mobile/src/biometric.ts', APPX = 'apps/mobile/App.tsx',
+  PS = 'db/migrations/0008_push_session.sql', LDB = 'apps/mobile/src/offline/db.ts', SE = 'apps/mobile/src/session.ts',
+  SR = 'scripts/score-rules.ts', WSC = 'scripts/wave-score.ts', RP = 'scripts/report.ts', GS = 'e2e/global-setup.ts';
 const M: [string, string, string][] = [
   [A, 'Math.max(0.25, 0.25 * mean)', '1e-4'], [A, 'cusumPos: fired ? 0 : pos', 'cusumPos: pos'], [A, 's.sampleCount >= p.warmup', 'true'], [A, 'const clipped = warm ?', 'const clipped = !warm ?'],
   [C, 'age < 0 ||', ''], [C, '`${c.userId}:${c.localDay}`', '`${c.userId}`'], [C, 'if (!held || better(c, held)) daily', 'daily'],
@@ -97,7 +99,7 @@ const M: [string, string, string][] = [
   [V, "  user_id bigint NOT NULL REFERENCES app.users ON DELETE CASCADE,\n  platform text", "  user_id bigint NOT NULL,\n  platform text"],
   [OB, 'status === 0 || status === 401', 'status === 401'], [OB, "{ 'idempotency-key': item.idem_key }", "{ 'idempotency-key': this.newKey() }"],
   [OB, '    if (item.next_at > now) break;\n', ''], [OB, "String((e as Error).message).slice(0, 200), item.id]);\n        break;", "String((e as Error).message).slice(0, 200), item.id]);"],
-  [OB, 'if (item.attempts > 0 && now - item.created_at > KEY_LIFETIME_MS)', 'if (now - item.created_at > KEY_LIFETIME_MS)'], [OB, 'this.flight ??= this.drain(send)', 'this.flight = this.drain(send)'],
+  [OB, 'if (item.attempts > 0 && now - item.created_at > KEY_LIFETIME_MS)', 'if (now - item.created_at > KEY_LIFETIME_MS)'], [OB, 'this.flight ??= this.drain(send, owner)', 'this.flight = this.drain(send, owner)'],
   [OB, "if (!/^[A-Za-z0-9_-]{16,64}$/.test(key)) throw new Error('bad idempotency key');", ''],
   [CI_, "if (typeof v !== 'string' || !v) throw", "if (typeof v !== 'string') throw"], [CI_, '/^[0-9a-f]{64}$/', '/^[0-9a-f\'"]{62,64}$/'],
   [SI, '    try { await save(p); f.delete(); n++; } catch { /* stays for the next drain */ }', '    try { await save(p); n++; } catch { /* stays for the next drain */ } finally { f.delete(); }'],
@@ -110,12 +112,48 @@ const M: [string, string, string][] = [
   [UI, '<Text testID={testID} accessibilityLiveRegion', '<Text numberOfLines={2} testID={testID} accessibilityLiveRegion'],
   [SI, 'draining ??= drain(save)', 'draining = drain(save)'], [APPX, 'if (p) { held.current.push(p); setHeldN((n) => n + 1); }', 'if (p) void run(() => takeShare(p));'],
   [BIO, "if ((await LocalAuthentication.getEnrolledLevelAsync()) === LocalAuthentication.SecurityLevel.NONE) return true;\n  const r", "const r"],
+  // Wave 2B review fixes: a session's end wipes everything, whatever ended it (finding 1); real transactions (finding 9).
+  [PS, 'JOIN app.sessions s ON s.session_id = t.session_id AND s.user_id = t.user_id AND s.expires_at > now()', 'JOIN app.sessions s ON s.session_id = t.session_id AND s.user_id = t.user_id'],
+  [PS, 'session_id bigint NOT NULL REFERENCES app.sessions (session_id) ON DELETE CASCADE', 'session_id bigint NOT NULL'],
+  [PS, 'WHERE session_id = p_session AND user_id = app.uid() AND expires_at > now()', 'WHERE session_id = p_session AND expires_at > now()'],
+  [PS, 'WHERE session_id = p_session AND user_id = app.uid() AND expires_at > now()', 'WHERE session_id = p_session AND user_id = app.uid()'],
+  [OB, "if (item.owner !== who) { await this.db.run('DELETE FROM outbox WHERE id = ?', [item.id]); out.foreign++; continue; }", ''],
+  [OB, '      if (who === null) break;\n', ''],
+  [LDB, "await q.run('DELETE FROM outbox'); await q.run('DELETE FROM snapshots');", "await q.run('DELETE FROM outbox');"],
+  [LDB, "await raw.exec('BEGIN IMMEDIATE');", ''], [LDB, "try { const v = await fn(raw); await raw.exec('COMMIT'); return v; }", 'try { const v = await fn(raw); return v; }'],
+  [LDB, "chain = r.catch(() => undefined); return r;", 'return r;'], [LDB, 'WHERE owner = ? AND name = ?', 'WHERE (owner = ? OR 1) AND name = ?'],
+  [LDB, 'if (v >= SCHEMA_VERSION) return;', 'if (v >= 0) return;'],
+  [SE, "  await store.set(WIPE_PENDING, '1');\n", ''], [SE, '  await wipeOffline();\n', ''], [SE, '  await clearSharedFiles();\n', ''],
+  [SE, '  setOwner(null); setTelemetry(false);', '  setTelemetry(false);'], [SE, "  } else forgetPushToken();", '  }'],
+  [SE, 'ending ??= finish(how)', 'ending = finish(how)'],
+  [APPX, "if (e instanceof ApiError && e.status === 401) await end('EXPIRED').catch(() => undefined);\n      toast", 'toast'],
+  [APPX, "    } catch (e) { if (e instanceof ApiError && e.status === 401) await end('EXPIRED').catch(() => undefined); else toast(explain(e)); }", '    } catch (e) { toast(explain(e)); }'],
+  [APPX, '      await finishPendingWipe();\n', ''],
+  // Wave 2B review: the scorecard fails closed (findings 2 to 8, 10 to 12).
+  [WSC, "add({ cat, name, value: `MISSING: ${why.get(needs) ?? `reports/${needs}`}; ${how}`, target, score: 0, gate: true, pass: false,", "add({ cat, name, value: `MISSING: ${why.get(needs) ?? `reports/${needs}`}; ${how}`, target, score: null,"],
+  [WSC, "if (pwRun.filtered !== false) return refuse(", 'if (false) return refuse('], [WSC, 'n && n.prebuild !== true ?', 'false ?'],
+  [WSC, 'if (pw && pwGaps.length) add(', 'if (false) add('], [WSC, 'a.re.test(t.name) && a.file.test(t.file) &&', 'a.re.test(t.name) &&'],
+  [WSC, 'score: pct(ok, STEPS.length)', 'score: pct(ran.filter((x) => x.ok).length, 9)'],
+  [WSC, "if (j.fingerprint !== FP) return refuse(", 'if (false) return refuse('],
+  [SR, "const crashed = f.status === 'failed' && !tests.some((t) => t.status === 'failed');", 'const crashed = false;'],
+  [SR, '&& group.every((m) => m.defined === d) && total === d)', ')'], [SR, 'const full = reports.find((m) => !m.shard && m.total === m.defined);', 'const full = reports.find((m) => !m.shard);'],
+  [SR, 'const sameCode = r.headSha === head ||', 'const sameCode = true ||'], [SR, 'pass: sameCode && green.length === jobs.length', 'pass: sameCode'],
+  [SR, 'export const ATTACK = /\\b(IDOR', 'export const ATTACK = /(IDOR'], [SR, '|| GENERATED.includes(p)) continue;', "|| ['ios', 'android'].includes(e.name)) continue;"],
+  [RP, "const SOURCE = ['--', '.', ':(exclude)reports'];", "const SOURCE = ['--', '.', ':(exclude)docs', ':(exclude)*.md', ':(exclude)reports'];"],
+  [GS, "if (FILTERS.test(a) || !a.startsWith('-')) return true;", 'if (FILTERS.test(a)) return true;'], [GS, '    if (VALUED.has(a)) k++;\n', ''],
 ];
 // Vitest leaves apps/mobile out (vitest.config.ts) and no Vitest test imports it, so a mutation inside the phone app
 // can only be caught by the phone's Jest suite; skipping Vitest for those saves minutes without losing a catch.
 const vitest = () => spawnSync('npx', ['vitest', 'run'], { stdio: 'ignore' }).status === 0;
 const jest = () => spawnSync('npx', ['jest', '--ci'], { cwd: 'apps/mobile', stdio: 'ignore' }).status === 0;
 const passes = (file = '') => (file.startsWith('apps/mobile/') || vitest()) && jest();
+// MUTATE_DRY=1 lists the defined count and any mutation whose text is no longer in its file, without running tests.
+if (process.env.MUTATE_DRY === '1') {
+  const MODS = ['identity/http', 'identity/auth', 'privacy/http', 'ingestion/http', 'feed/http', 'safety/http', 'taste-graph/http', 'release/http'].map((m) => `apps/api/src/modules/${m}.ts`);
+  const stale = M.filter(([f, from]) => !(f === O ? MODS : [f]).some((x) => { try { return readFileSync(x, 'utf8').includes(from); } catch { return false; } }));
+  console.log(`${M.length} mutations defined; ${stale.length} stale${stale.map(([f, from]) => `\n  ${f} :: ${from.slice(0, 90)}`).join('')}`);
+  process.exit(stale.length ? 1 : 0);
+}
 // A suite that is already failing would "catch" everything.
 if (!passes()) {
   // Show why, so a flaky or broken baseline is visible in CI instead of a bare failure.
@@ -143,6 +181,9 @@ for (const [where, from, to] of run) {
   } finally { writeFileSync(f, src); }
 }
 console.log(`${run.length - survived}/${run.length} mutations caught${only ? ' (filtered)' : ''}${shard ? ` (shard ${shard[1]} of ${shard[2]})` : ''}`);
+// Reports from another shard count can never complete a set with this one; remove them so they cannot mislead.
+const keep = shard ? new RegExp(`^mutation-\\d+-of-${shard[2]}\\.json$`) : /^mutation\.json$/;
+if (!only && existsSync(REPORTS)) for (const f of readdirSync(REPORTS)) if (/^mutation(-\d+-of-\d+)?\.json$/.test(f) && !keep.test(f)) rmSync(`${REPORTS}/${f}`);
 // The fingerprint was taken before the first mutation, so it names the unmodified code.
 writeReport(shard ? `mutation-${shard[1]}-of-${shard[2]}` : 'mutation', { total: run.length, caught: run.length - survived, survivors, filtered: Boolean(only), shard: shard ? [Number(shard[1]), Number(shard[2])] : null, defined: M.length });
 if (survived) process.exitCode = 1;

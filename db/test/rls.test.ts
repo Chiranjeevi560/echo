@@ -152,6 +152,17 @@ describe('consent, ghost mode and erasure', () => {
       expect((await owner.query(`SELECT 1 FROM app.${t} WHERE user_id=$1`, [b])).rowCount).toBe(1);
     }
   });
+  // Found by the stricter continuity gate (review finding 14): stored responses can hold a person's data.
+  it('idempotency keys and their stored responses are each person\'s own, and erased with them', async () => {
+    const c = await mk(), d = await mk();
+    for (const u of [c, d]) await asUser(api, u, (x) => x.query("INSERT INTO app.idempotency_keys (user_id, route, key, request_hash, status, response) VALUES (app.uid(), 'PUT /v1/privacy', $1, sha256('x'::bytea), 200, '{\"private\":true}')", [`key${u}`.padEnd(16, '0')]));
+    expect((await asUser(api, c, (x) => x.query('SELECT user_id FROM app.idempotency_keys'))).rows.map((r) => Number(r.user_id))).toEqual([c]);
+    await expect(asUser(api, c, (x) => x.query("INSERT INTO app.idempotency_keys (user_id, route, key, request_hash) VALUES ($1, 'r', 'kkkkkkkkkkkkkkkkkk', sha256('x'::bytea))", [d]))).rejects.toThrow(/row-level security/);
+    expect((await asUser(api, c, (x) => x.query('UPDATE app.idempotency_keys SET status = 500 WHERE user_id = $1', [d]))).rowCount).toBe(0);
+    await asUser(api, c, (x) => x.query('SELECT app.delete_me()'));
+    expect((await owner.query('SELECT 1 FROM app.idempotency_keys WHERE user_id=$1', [c])).rowCount).toBe(0);
+    expect((await owner.query('SELECT 1 FROM app.idempotency_keys WHERE user_id=$1', [d])).rowCount).toBe(1);
+  });
 });
 describe('audit chain', () => {
   it('survives concurrent writers and detects tampering', async () => {
@@ -497,7 +508,10 @@ describe('wave 2A: storage', () => {
 
 describe('wave 2A: outbox and push', () => {
   const token = (s: string) => `ExponentPushToken[${s.padEnd(12, 'x')}]`;
-  const reg = (u: number, t: string) => asUser(api, u, (c) => c.query("SELECT app.register_push_token($1,'ios')", [t]));
+  /** Registers a token the way the API does: under a live session of the person's own. */
+  const session = async (u: number, live = true) => Number((await owner.query("INSERT INTO app.sessions (token_hash, user_id, expires_at, kind) VALUES (sha256(gen_random_uuid()::text::bytea), $1, now() + $2::interval, 'MOBILE') RETURNING session_id",
+    [u, live ? '1 day' : '-1 minute'])).rows[0].session_id);
+  const reg = async (u: number, t: string, sid?: number) => { const s = sid ?? await session(u); await asUser(api, u, (c) => c.query("SELECT app.register_push_token($1,'ios',$2)", [t, s])); return s; };
   const pending = async () => (await owner.query('SELECT outbox_id, topic, user_id FROM app.outbox_events WHERE delivered_at IS NULL ORDER BY outbox_id')).rows;
   beforeEach(async () => { await owner.query('UPDATE app.outbox_events SET delivered_at = now() WHERE delivered_at IS NULL'); });
   it('is written in the same transaction: a rolled-back publish leaves no outbox row', async () => {
@@ -569,6 +583,24 @@ describe('wave 2A: outbox and push', () => {
     for (let i = 0; i < 12; i++) await reg(a, token(`many${i}`));
     expect((await owner.query('SELECT count(*)::int n FROM app.push_tokens WHERE user_id=$1', [a])).rows[0].n).toBe(10);
     await expect(reg(a, 'not-a-token')).rejects.toThrow(/check/);
+  });
+  it('a push token is tied to its session: another person\'s session or a dead one is refused', async () => {
+    await expect(reg(a, token('theirs'), await session(b))).rejects.toThrow(/not your session/);
+    await expect(reg(a, token('stale'), await session(a, false))).rejects.toThrow(/not your session/);
+    await expect(asUser(api, a, (c) => c.query("SELECT app.register_push_token($1,'ios')", [token('old')]))).rejects.toThrow(/does not exist/);
+  });
+  it('review finding 1: when the session that registered a token ends, no push reaches that phone', async () => {
+    const c = await mk(), d = await mk(), e = await mk(); await consent(c); await consent(d); await consent(e);
+    await add(a, c); await add(a, d); await add(a, e); await reg(e, token('alive'));
+    const expiring = await reg(c, token('expiring')), revoked = await reg(d, token('revoked'));
+    // c's session expires (not yet purged); d's is ended (sign-out elsewhere, revocation): the row is deleted.
+    await owner.query("UPDATE app.sessions SET expires_at = now() - interval '1 second' WHERE session_id=$1", [expiring]);
+    await owner.query('DELETE FROM app.sessions WHERE session_id=$1', [revoked]);
+    expect((await owner.query('SELECT 1 FROM app.push_tokens WHERE token=$1', [token('revoked')])).rowCount).toBe(0);
+    await publish(a, (await draft(a))!);
+    const push = memoryPush();
+    await deliverOutbox(api, push);
+    expect(push.sent.map((x) => x.token)).toEqual([token('alive')]); // the live session still gets it
   });
 });
 
