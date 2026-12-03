@@ -233,7 +233,7 @@ if (check) {
 named('Reliability', 'Idempotency, outbox, offline replay, timeouts and retries', /idempot|outbox|replay|offline|timeout|retry|retries|shutdown|reconnect/i, vitest && jest ? all : null, 'test reports', vitest ? 'jest' : 'vitest', 'run npm run check');
 /* Review finding 3: the run must be for the commit being scored and must include every job ci.yml defines. */
 const HEAD = (() => { try { return execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(); } catch { return 'unknown'; } })();
-if (CI) {
+if (CI && SCOPE === 'full') {
   try {
     const r = JSON.parse(execFileSync('gh', ['run', 'view', CI, '--json', 'conclusion,status,jobs,headSha'], { encoding: 'utf8' })) as Json;
     add(ciMetric(CI, r, HEAD, ciJobs(readFileSync('.github/workflows/ci.yml', 'utf8')), process.env.GITHUB_RUN_ID));

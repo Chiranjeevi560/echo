@@ -20,6 +20,42 @@ const SECRET_TEXT = /\b(otp|one[- ]time (code|password)|verification code|passwo
 const SPECIAL =
   /\b(therap(y|ist)|rehab|diagnos(is|ed)|cancer|hiv|abortion|pregnan(t|cy)|depress(ion|ed)|suicid(e|al)|anxiety|tinder|bumble|hinge|grindr|dating|gay|lesbian|bisexual|transgender|queer|porn\w*|nsfw|xxx|erotic\w*|onlyfans|election|political|bjp|congress party|republican|democrat|sermon|quran|bible|church|mosque|temple|trade union)\b/iu;
 
+/* Beyond English (finding E-7, D10-10, D05-04). JavaScript's \b only knows ASCII letters, so these lists use their
+   own boundary: no letter, combining mark or digit just before the word. Indic words take case endings, so only
+   the start is bounded there; Latin-script words are bounded on both sides. Native digits (०-९, ౦-౯, ௦-௯, ೦-೯,
+   Arabic-Indic and others) are read as digits for codes and card numbers. */
+const START = '(?<![\\p{L}\\p{M}\\p{N}])', END = '(?![\\p{L}\\p{M}\\p{N}])';
+const words = (indic: string[], latin: string[]) => new RegExp(`${START}(?:${indic.join('|')})|${START}(?:${latin.join('|')})${END}`, 'iu');
+// Password, one-time code, verification code and PIN in Hindi and Marathi, Bengali, Telugu, Tamil, Kannada, Malayalam, Spanish, Portuguese, French and German.
+const SECRET_WORD = words(
+  ['पासवर्ड', 'ओटीपी', 'ओ\\.टी\\.पी', 'सत्यापन कोड', 'पिन(?!\\s?(?:कोड|কোড|కోడ్|ಕೋಡ್))', 'गुप्त कोड', 'पासकोड', 'পাসওয়ার্ড', 'ওটিপি', 'যাচাইকরণ কোড', 'পিন(?!\\s?(?:कोड|কোড|కోడ్|ಕೋಡ್))',
+    'పాస్వర్డ్', 'ఓటీపీ', 'ఓటిపి', 'ధృవీకరణ కోడ్', 'పిన్(?!\\s?(?:कोड|কোড|కోడ్|ಕೋಡ್))', 'கடவுச்சொல்', 'ஓடிபி', 'ஓ\\.டி\\.பி', 'சரிபார்ப்பு குறியீடு', 'பின் எண்',
+    'ಪಾಸ್ವರ್ಡ್', 'ಒಟಿಪಿ', 'ಓಟಿಪಿ', 'ಪರಿಶೀಲನಾ ಕೋಡ್', 'ಪಿನ್(?!\\s?(?:कोड|কোড|కోడ్|ಕೋಡ್))', 'പാസ്‌വേഡ്', 'പാസ്വേഡ്', 'ഒടിപി'],
+  ['otp', 'pin(?!\\s?code)', 'password', 'passcode', 'cvv', 'contraseña', 'clave', 'código de verificación', 'senha', 'código de verificação', 'mot de passe',
+    'code de vérification', 'passwort', 'kennwort', 'bestätigungscode']);
+const NUMBER = '\\p{Nd}{3,}';
+const SECRET_NEAR = new RegExp(`(?:${SECRET_WORD.source})[^\\p{Nd}]{0,24}${NUMBER}|${NUMBER}[^\\p{Nd}]{0,24}(?:${SECRET_WORD.source})`, 'iu');
+// Special categories (health, sexuality, dating, politics, religion) in the same languages.
+const SPECIAL_WORD = words(
+  ['कैंसर', 'एचआईवी', 'गर्भपात', 'गर्भावस्था', 'अवसाद', 'डिप्रेशन', 'आत्महत्या', 'थेरेपी', 'डेटिंग', 'अश्लील', 'चुनाव', 'मस्जिद', 'मंदिर', 'गिरजाघर',
+    'ক্যান্সার', 'গর্ভপাত', 'আত্মহত্যা', 'বিষণ্ণতা', 'নির্বাচন', 'মসজিদ', 'মন্দির',
+    'క్యాన్సర్', 'గర్భస్రావం', 'ఆత్మహత్య', 'డిప్రెషన్', 'డేటింగ్', 'ఎన్నిక', 'దేవాలయ', 'మసీదు', 'చర్చి',
+    'புற்றுநோய்', 'கருக்கலைப்பு', 'தற்கொலை', 'மனச்சோர்வு', 'டேட்டிங்', 'தேர்தல்', 'கோயில்', 'மசூதி', 'தேவாலய',
+    'ಕ್ಯಾನ್ಸರ್', 'ಗರ್ಭಪಾತ', 'ಆತ್ಮಹತ್ಯೆ', 'ಖಿನ್ನತೆ', 'ಡೇಟಿಂಗ್', 'ಚುನಾವಣೆ', 'ದೇವಸ್ಥಾನ', 'ಮಸೀದಿ',
+    'കാൻസർ', 'ആത്മഹത്യ', 'ഗർഭഛിദ്രം', 'തിരഞ്ഞെടുപ്പ്'],
+  ['cáncer', 'câncer', 'aborto', 'avortement', 'abtreibung', 'embarazo', 'gravidez', 'grossesse', 'schwangerschaft', 'depresión', 'depressão', 'dépression',
+    'suicidio', 'suicídio', 'selbstmord', 'suizid', 'terapia', 'thérapie', 'therapie', 'elecciones', 'eleição', 'eleições', 'élection', 'élections',
+    'iglesia', 'igreja', 'église', 'kirche', 'mezquita', 'mesquita', 'mosquée', 'moschee']);
+
+/** Reads every decimal digit, in any script, as its ASCII digit. */
+export function asciiDigits(s: string): string {
+  return s.replace(/\p{Nd}/gu, (c) => {
+    let cp = c.codePointAt(0)!, v = 0;
+    while (v < 9 && /\p{Nd}/u.test(String.fromCodePoint(cp - 1))) { cp--; v++; } // digit blocks run 0 to 9 in order
+    return String(v);
+  });
+}
+
 function luhn(text: string): boolean {
   for (const m of text.matchAll(/(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)/g)) {
     const d = m[0].replace(/\D/g, '');
@@ -35,8 +71,8 @@ function luhn(text: string): boolean {
 }
 export const cleanText = (s: string): string =>
   s.normalize('NFKC').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/[​-‏⁠﻿]/g, '').trim();
-export const isSecretText = (s: string): boolean => SECRET_TEXT.test(s) || luhn(s);
-export const isSpecialCategory = (s: string): boolean => SPECIAL.test(s);
+export const isSecretText = (s: string): boolean => { const t = cleanText(s); return SECRET_TEXT.test(t) || SECRET_NEAR.test(t) || luhn(asciiDigits(t)); };
+export const isSpecialCategory = (s: string): boolean => { const t = cleanText(s); return SPECIAL.test(t) || SPECIAL_WORD.test(t); };
 
 export function guardCapture(input: { url: string; title: string }): GuardResult {
   const no = (reason: BlockReason): GuardResult => ({ allowed: false, reason });

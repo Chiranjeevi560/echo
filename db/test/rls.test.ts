@@ -589,6 +589,15 @@ describe('wave 2A: outbox and push', () => {
     await expect(reg(a, token('stale'), await session(a, false))).rejects.toThrow(/not your session/);
     await expect(asUser(api, a, (c) => c.query("SELECT app.register_push_token($1,'ios')", [token('old')]))).rejects.toThrow(/does not exist/);
   });
+  it('a block stops pushes even if a circle row survived it (second layer, in case a bug ever left one)', async () => {
+    const c = await mk(); await consent(c); await add(a, c); await reg(c, token('blockedfriend'));
+    await asUser(api, a, (x) => x.query('SELECT app.block_user($1)', [c]));
+    await owner.query('INSERT INTO app.inner_circle (owner_id, member_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [a, c]); // as a bug would
+    await publish(a, (await draft(a))!);
+    const push = memoryPush();
+    await deliverOutbox(api, push);
+    expect(push.sent.map((x) => x.token)).not.toContain(token('blockedfriend'));
+  });
   it('review finding 1: when the session that registered a token ends, no push reaches that phone', async () => {
     const c = await mk(), d = await mk(), e = await mk(); await consent(c); await consent(d); await consent(e);
     await add(a, c); await add(a, d); await add(a, e); await reg(e, token('alive'));

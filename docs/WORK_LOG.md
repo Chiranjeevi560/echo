@@ -637,3 +637,22 @@ import). My new tests first contained the words the TODO scan counts; they are n
 
 **Open:** CI on this commit and the recomputed scorecard; Wave 5 and Wave 6. The owner creates the Expo account
 and runs the EAS build (`docs/runbooks/android-dev-build.md`).
+
+**CI update (run 47127469788 on `82d8e5a`, red):** browser, native config and mutation shards 1, 2, 3 and 8 passed
+(all 29/29 or 28/28). Four failures:
+- *check*: in CI `GITHUB_RUN_ID` is set, so the check-scope scorecard tried to read the run with `gh` (the job has
+  no token) and failed its gate. Mine. CI is now read only in full scope; a test runs check scope with
+  `GITHUB_RUN_ID` set, with a mutation.
+- *shards 5 and 7*: two real survivors, both caused by migration 0008. It redefines `push_targets`, so breaking the
+  mute check in 0007's copy changed nothing; and push tokens now cascade through their session too, so the user
+  foreign key on `push_tokens` is no longer load-bearing. Retargeted at 0008 (mute check; block check). The block
+  check then survived: blocking already removes circle rows, so a new test plants a circle row past a block (as a
+  bug would) and shows no push goes out.
+- *shards 4 and 6*: the baseline ("unmodified code must pass") failed, but the re-run that prints output passed
+  (328 and 89 tests), so a test is flaky and its failure was hidden. Not reproduced locally (3 of 3 full runs
+  clean). The runner now keeps and prints the failing baseline run's own output.
+
+**Wave 5 started (not yet in CI):** SSRF guard `safeFetch` (D08-13; 52 tests: private, metadata, mapped and
+NAT64/6to4 IPv6, DNS rebinding pinned, redirects re-checked, limits; 8 mutations) and the multi-language secret and
+special-category guard (E-7, D10-10, D05-04: Hindi, Marathi, Bengali, Telugu, Tamil, Kannada, Malayalam, Spanish,
+Portuguese, French, German, native digits; postal "PIN code" not flagged; 5 mutations). All 14 caught.

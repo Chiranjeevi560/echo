@@ -31,11 +31,11 @@ function build(dir: string, fp: string): void {
   put('mutation-1-of-2', { total: 5, caught: 5, survivors: [], filtered: false, shard: [1, 2], defined: 10 });
   put('mutation-2-of-2', { total: 5, caught: 5, survivors: [], filtered: false, shard: [2, 2], defined: 10 });
 }
-function score(edit?: Edit): { code: number; card: string } {
+function score(edit?: Edit, args: string[] = [], env: Record<string, string> = {}): { code: number; card: string } {
   const dir = mkdtempSync(join(tmpdir(), 'score-')), fp = fingerprint();
   try {
     build(dir, fp); edit?.(dir, fp);
-    const r = spawnSync('node', ['scripts/wave-score.ts', '--gate'], { env: { ...process.env, ECHO_REPORTS_DIR: dir, GITHUB_RUN_ID: '' }, encoding: 'utf8' });
+    const r = spawnSync('node', ['scripts/wave-score.ts', '--gate', ...args], { env: { ...process.env, ECHO_REPORTS_DIR: dir, GITHUB_RUN_ID: '', ...env }, encoding: 'utf8' });
     return { code: r.status ?? 1, card: readFileSync(join(dir, 'scorecard.md'), 'utf8') };
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
@@ -72,6 +72,10 @@ describe('the scorecard fails closed', () => {
   ] as [string, Edit][])('%s fails the gate', (_name, edit) => {
     const { code, card } = score(edit);
     expect(code).toBe(1); expect(card).toMatch(/✗/);
+  }, 30_000);
+  it('npm run check inside a CI job (GITHUB_RUN_ID set) does not read the run: that belongs to the full card', () => {
+    const { code, card } = score(undefined, ['--scope', 'check'], { GITHUB_RUN_ID: '1', GH_TOKEN: 'none' });
+    expect(card).toMatch(/GitHub Actions run \| outside this run/); expect(code).toBe(0);
   }, 30_000);
   it('a tenth check step cannot lift a score past 100 (finding 10)', () => {
     const { card } = score(set('check', (j) => { (j.steps as object[]).push({ step: 'extra', ok: true, ms: 1 }); }));

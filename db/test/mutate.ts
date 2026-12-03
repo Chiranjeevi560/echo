@@ -12,11 +12,11 @@ const A = 'packages/shared/src/math/anomalyCusumEwma.ts', C = 'packages/shared/s
   OB = 'apps/mobile/src/offline/outbox.ts', CI_ = 'apps/mobile/src/offline/cipher.ts', SI = 'apps/mobile/src/shareInbox.ts', SC = 'apps/mobile/src/screens.tsx',
   NO = 'apps/mobile/src/notifications.ts', AC = 'apps/mobile/app.config.ts', WS = 'apps/mobile/plugins/withShare.ts', UI = 'apps/mobile/src/ui.tsx', BIO = 'apps/mobile/src/biometric.ts', APPX = 'apps/mobile/App.tsx',
   PS = 'db/migrations/0008_push_session.sql', LDB = 'apps/mobile/src/offline/db.ts', SE = 'apps/mobile/src/session.ts',
-  SR = 'scripts/score-rules.ts', WSC = 'scripts/wave-score.ts', RP = 'scripts/report.ts', GS = 'e2e/global-setup.ts';
+  SSRF = 'apps/api/src/infrastructure/adapters/http/safeFetch.ts', SR = 'scripts/score-rules.ts', WSC = 'scripts/wave-score.ts', RP = 'scripts/report.ts', GS = 'e2e/global-setup.ts';
 const M: [string, string, string][] = [
   [A, 'Math.max(0.25, 0.25 * mean)', '1e-4'], [A, 'cusumPos: fired ? 0 : pos', 'cusumPos: pos'], [A, 's.sampleCount >= p.warmup', 'true'], [A, 'const clipped = warm ?', 'const clipped = !warm ?'],
   [C, 'age < 0 ||', ''], [C, '`${c.userId}:${c.localDay}`', '`${c.userId}`'], [C, 'if (!held || better(c, held)) daily', 'daily'],
-  [G, "if (FINANCE_HOST.test(host)) return no('FINANCE');", ''], [G, 'MEDICAL_HOST.test(host) ||', ''], [G, '|| MEDICAL_PATH.test(words)', ''], [G, 'CREDENTIAL_PATH.test(words) ||', ''], [G, 'isSecretText(title) ||', ''], [G, '|| luhn(s)', ''],
+  [G, "if (FINANCE_HOST.test(host)) return no('FINANCE');", ''], [G, 'MEDICAL_HOST.test(host) ||', ''], [G, '|| MEDICAL_PATH.test(words)', ''], [G, 'CREDENTIAL_PATH.test(words) ||', ''], [G, 'isSecretText(title) ||', ''], [G, ' || luhn(asciiDigits(t))', ''],
   [G, ".normalize('NFKC')", ''], [G, "u.protocol !== 'https:' ||", ''], [G, '|| u.port', ''], [G, "return no('PRIVATE_HOST');", ';'], [G, 'sensitive: isSpecialCategory(text)', 'sensitive: false'], [G, '`${path}?v=${v}` : path;', '`${path}?v=${v}` : path + u.search;'],
   [Q, 'CREATE POLICY own_read ON app.draft_inbox FOR SELECT TO echo_authenticated USING (user_id = app.uid())', 'CREATE POLICY own_read ON app.draft_inbox FOR SELECT TO echo_authenticated USING (true)'],
   [Q, 'CREATE POLICY own_del ON app.draft_inbox FOR DELETE TO echo_authenticated USING (user_id = app.uid())', 'CREATE POLICY own_del ON app.draft_inbox FOR DELETE TO echo_authenticated USING (true)'],
@@ -77,7 +77,8 @@ const M: [string, string, string][] = [
   [C, 'k < after[0] || (k === after[0] && i.entityId > after[1])', 'k <= after[0]'],
   // Wave 2A
   [V, 'WHERE e.tableoid = x.tableoid AND e.ctid = x.ctid', 'WHERE e.ctid = x.ctid'], [V, 'FROM e JOIN fresh USING (event_id)', 'FROM e'],
-  [V, 'AND NOT EXISTS (SELECT 1 FROM app.mutes m WHERE m.muter_id = i.member_id AND m.muted_id = o.user_id)', ''],
+  // push_targets is redefined in 0008, so its rules are broken there; the 0007 version no longer runs.
+  [PS, 'AND NOT EXISTS (SELECT 1 FROM app.mutes m WHERE m.muter_id = i.member_id AND m.muted_id = o.user_id)', ''],
   [V, 'FOR UPDATE SKIP LOCKED LIMIT least(greatest(p_limit, 1), 500)', 'LIMIT least(greatest(p_limit, 1), 500)'],
   [V, "IF NOT app.is_moderator() THEN RAISE EXCEPTION 'moderators only' USING ERRCODE = '42501'; END IF;\n  UPDATE app.feature_flags", 'UPDATE app.feature_flags'],
   [V, "PERFORM app.audit_append('FLAGS', CASE WHEN p_enabled THEN 'ENABLE' ELSE 'DISABLE' END, jsonb_build_object('flag', p_name));", ''],
@@ -96,7 +97,7 @@ const M: [string, string, string][] = [
   [VS, '    if (i === skip) continue;\n', ''], [VS, 'for (const key of [h, ...Array.from({ length: this.bits }, (_, b) => h ^ (1 << b))])', 'for (const key of [h])'],
   [ESL, 'const firewall = { group: COMMERCE,', "const firewall = { group: ['**/nothing-here'],"], [PL, "await db.exec('SET ROLE echo_api');", ''],
   // Wave 2B: continuity gate, phone offline store and outbox, share inbox, step-up, notifications, native config.
-  [V, "  user_id bigint NOT NULL REFERENCES app.users ON DELETE CASCADE,\n  platform text", "  user_id bigint NOT NULL,\n  platform text"],
+  [PS, "AND NOT EXISTS (SELECT 1 FROM app.blocks b WHERE (b.blocker_id, b.blocked_id) IN ((i.member_id, o.user_id), (o.user_id, i.member_id)))", ''],
   [OB, 'status === 0 || status === 401', 'status === 401'], [OB, "{ 'idempotency-key': item.idem_key }", "{ 'idempotency-key': this.newKey() }"],
   [OB, '    if (item.next_at > now) break;\n', ''], [OB, "String((e as Error).message).slice(0, 200), item.id]);\n        break;", "String((e as Error).message).slice(0, 200), item.id]);"],
   [OB, 'if (item.attempts > 0 && now - item.created_at > KEY_LIFETIME_MS)', 'if (now - item.created_at > KEY_LIFETIME_MS)'], [OB, 'this.flight ??= this.drain(send, owner)', 'this.flight = this.drain(send, owner)'],
@@ -134,12 +135,21 @@ const M: [string, string, string][] = [
   [WSC, "if (pwRun.filtered !== false) return refuse(", 'if (false) return refuse('], [WSC, 'n && n.prebuild !== true ?', 'false ?'],
   [WSC, 'if (pw && pwGaps.length) add(', 'if (false) add('], [WSC, 'a.re.test(t.name) && a.file.test(t.file) &&', 'a.re.test(t.name) &&'],
   [WSC, 'score: pct(ok, STEPS.length)', 'score: pct(ran.filter((x) => x.ok).length, 9)'],
-  [WSC, "if (j.fingerprint !== FP) return refuse(", 'if (false) return refuse('],
+  [WSC, "if (j.fingerprint !== FP) return refuse(", 'if (false) return refuse('], [WSC, "if (CI && SCOPE === 'full') {", 'if (CI) {'],
   [SR, "const crashed = f.status === 'failed' && !tests.some((t) => t.status === 'failed');", 'const crashed = false;'],
   [SR, '&& group.every((m) => m.defined === d) && total === d)', ')'], [SR, 'const full = reports.find((m) => !m.shard && m.total === m.defined);', 'const full = reports.find((m) => !m.shard);'],
   [SR, 'const sameCode = r.headSha === head ||', 'const sameCode = true ||'], [SR, 'pass: sameCode && green.length === jobs.length', 'pass: sameCode'],
   [SR, 'export const ATTACK = /\\b(IDOR', 'export const ATTACK = /(IDOR'], [SR, '|| GENERATED.includes(p)) continue;', "|| ['ios', 'android'].includes(e.name)) continue;"],
   [RP, "const SOURCE = ['--', '.', ':(exclude)reports'];", "const SOURCE = ['--', '.', ':(exclude)docs', ':(exclude)*.md', ':(exclude)reports'];"],
+  // Wave 5: multi-language secrets and special categories (E-7, D10-10, D05-04).
+  [G, ' || SECRET_NEAR.test(t)', ''], [G, 'luhn(asciiDigits(t))', 'luhn(t)'], [G, ' || SPECIAL_WORD.test(t)', ''], [G, "'pin(?!\\\\s?code)'", "'pin'"],
+  [G, '|${NUMBER}[^\\\\p{Nd}]{0,24}(?:${SECRET_WORD.source})`', '`'],
+  // Wave 5: SSRF guard (D08-13).
+  [SSRF, "['169.254.0.0', 16], ", ''], [SSRF, "['fc00::', 7], ", ''], [SSRF, "['64:ff9b::', 96], ", ''],
+  [SSRF, 'if (!addresses.every(isPublicAddress))', 'if (!isPublicAddress(addresses[0]!))'],
+  [SSRF, 'res = await connect(url, addresses[0]!, limits);', 'res = await connect(url, isIP(host) ? host : (await resolve(host))[0]!, limits);'],
+  [SSRF, "if (url.protocol !== 'https:' || url.username", 'if (url.username'], [SSRF, "if (!types.test(contentType)) throw new SafeFetchRefused('BAD_TYPE');", ''],
+  [SSRF, "if (res.body.length > limits.maxBytes) throw new SafeFetchRefused('TOO_LARGE');", ''],
   [GS, "if (FILTERS.test(a) || !a.startsWith('-')) return true;", 'if (FILTERS.test(a)) return true;'], [GS, '    if (VALUED.has(a)) k++;\n', ''],
 ];
 // Vitest leaves apps/mobile out (vitest.config.ts) and no Vitest test imports it, so a mutation inside the phone app
@@ -155,10 +165,13 @@ if (process.env.MUTATE_DRY === '1') {
   process.exit(stale.length ? 1 : 0);
 }
 // A suite that is already failing would "catch" everything.
-if (!passes()) {
-  // Show why, so a flaky or broken baseline is visible in CI instead of a bare failure.
-  spawnSync('npx', ['vitest', 'run'], { stdio: 'inherit' }); spawnSync('npx', ['jest', '--ci'], { cwd: 'apps/mobile', stdio: 'inherit' });
-  throw new Error('the unmodified code must pass first');
+// The baseline's own output is kept and printed if it fails: a re-run that passes would hide a flaky test.
+{
+  const base = [spawnSync('npx', ['vitest', 'run'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }), spawnSync('npx', ['jest', '--ci'], { cwd: 'apps/mobile', encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })];
+  if (base.some((r) => r.status !== 0)) {
+    for (const r of base) if (r.status !== 0) console.error(`${r.stdout}\n${r.stderr}`.split('\n').filter((l) => /FAIL|×|✕|●|Error|expected|Expected|Received|Test Files|Tests:?/.test(l)).slice(0, 200).join('\n'));
+    throw new Error('the unmodified code must pass first');
+  }
 }
 fingerprint(); // of the unmodified code, before any mutation is written
 // MUTATE_FILTER=<regex> re-checks only matching mutations (file and text), e.g. after retargeting some.
