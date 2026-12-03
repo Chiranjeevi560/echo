@@ -2,9 +2,15 @@
    if the phone is offline or the server is busy it stays queued and is sent again later, in order, with the same
    Idempotency-Key every time, so the server applies it exactly once (D01-09).
 
-   Once-only has one limit: the server keeps keys for 24 hours (PURGE_IDEMPOTENCY). An item that was already tried
-   once may have reached the server, so after 23 hours it is given up rather than risk applying it twice. An item
-   that was never sent has no such risk and waits as long as it needs.
+   Once-only has one limit: the server keeps keys for 24 hours (PURGE_IDEMPOTENCY). An item that may already have
+   been applied is given up 23 hours after it first may have reached the server (`reached_at`), rather than risk
+   applying it twice, and the person is told (`expired`, shown on the Log screen). Only an answer that proves the
+   server saw the request starts that clock: a timeout, a request still in flight or a server error
+   (`mayHaveApplied`). A failure with no answer at all (status 0) does not (final review of Wave 2B, finding 1: a
+   capture made in airplane mode was tried once while offline, counted as an attempt, and dropped without a word a
+   day later). The cost, recorded in ADR 0012: a request that did reach the server and lost its answer, followed by
+   23 hours with no answer of any kind, is sent once more and shows twice in the Log, where it can be deleted.
+   Nothing is lost silently.
 
    Each item belongs to the person who queued it. A replay sends only the signed-in person's items, checked again
    just before each send (review finding 1: a session that ended with a 401 left its items behind, and the next
@@ -18,7 +24,7 @@ import type { LocalDb } from './db';
 export type Method = 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 /** Sends one request; throws an error with a numeric `status` (0 when the network failed) unless it succeeded. */
 export type Send = (method: Method, path: string, body: unknown, headers: Record<string, string>) => Promise<unknown>;
-export interface Item { id: number; owner: string; idem_key: string; method: Method; path: string; body: string | null; label: string | null; created_at: number; attempts: number; next_at: number; last_error: string | null; held_since: number | null }
+export interface Item { id: number; owner: string; idem_key: string; method: Method; path: string; body: string | null; label: string | null; created_at: number; attempts: number; next_at: number; last_error: string | null; held_since: number | null; reached_at: number | null }
 export interface ReplayResult { sent: number; waiting: number; rejected: Item[]; expired: Item[]; held: number }
 /** Who is signed in right now, read before every send; null while nobody is. */
 export type Owner = () => string | null;
@@ -32,6 +38,8 @@ export interface HeldSummary { count: number; endingSoon: number; nextRemovalAt:
 const BACKOFF_MAX_MS = 5 * 60_000;
 /** Worth trying again later: no network, timeouts, rate limits, a request still in flight, server errors, signed out. */
 export const retryable = (status: number): boolean => status === 0 || status === 401 || status === 408 || status === 409 || status === 425 || status === 429 || status >= 500;
+/** An answer that proves the server saw the request, so it may have applied it: the 23-hour clock starts. */
+export const mayHaveApplied = (status: number): boolean => status === 408 || status === 409 || status >= 500;
 export const backoff = (attempts: number): number => Math.min(BACKOFF_MAX_MS, 1000 * 2 ** Math.max(0, attempts - 1));
 
 export class Outbox {
@@ -49,6 +57,9 @@ export class Outbox {
 
   /** Removes kept captures that have waited 30 days, other than `except`'s (the signed-in person). Returns how many. */
   async pruneHeld(except: string | null): Promise<number> {
+    // A capture of someone else's with no clock yet (a wipe that never ran, or a store upgraded from version 2) starts
+    // waiting now (final review of Wave 2B, finding 9: such captures were counted but never removed or warned about).
+    await this.db.run("UPDATE outbox SET held_since = ? WHERE held_since IS NULL AND path = '/v1/capture' AND (? IS NULL OR owner <> ?)", [this.now(), except, except]);
     const r = await this.db.run('DELETE FROM outbox WHERE held_since IS NOT NULL AND held_since <= ? AND (? IS NULL OR owner <> ?)', [this.now() - HELD_LIMIT_MS, except, except]);
     return r.changes;
   }
@@ -81,20 +92,21 @@ export class Outbox {
 
   private async drain(send: Send, owner: Owner): Promise<ReplayResult> {
     const out: ReplayResult = { sent: 0, waiting: 0, rejected: [], expired: [], held: 0 };
-    await this.pruneHeld(owner());
+    const first = owner();
+    await this.pruneHeld(first);
+    // The signed-in person's captures are no longer waiting, all of them at once (final review of Wave 2B, finding 2:
+    // clearing them one by one inside the loop missed every item after the first that could not be sent).
+    if (first !== null) await this.db.run('UPDATE outbox SET held_since = NULL WHERE owner = ? AND held_since IS NOT NULL', [first]);
     for (const item of await this.pending()) {
       // Checked per item, in the same tick as the send reads its token: a sign-out or a new sign-in mid-drain stops
       // the old person's items from going out under anyone else's session.
       const who = owner();
       if (who === null) break;
-      if (item.owner !== who) { // someone else's: kept for them, never sent under this session
-        if (item.held_since === null) await this.db.run('UPDATE outbox SET held_since = ? WHERE id = ?', [this.now(), item.id]); // a wipe that never ran
+      if (item.owner !== who) { // someone else's: kept for them (its clock started in pruneHeld), never sent under this session
         out.held++; continue;
       }
-      // Its owner is back: it is no longer waiting for them, so the 30-day limit no longer applies.
-      if (item.held_since !== null) await this.db.run('UPDATE outbox SET held_since = NULL WHERE id = ?', [item.id]);
       const now = this.now();
-      if (item.attempts > 0 && now - item.created_at > KEY_LIFETIME_MS) {
+      if (item.reached_at !== null && now - item.reached_at > KEY_LIFETIME_MS) {
         await this.db.run('DELETE FROM outbox WHERE id = ?', [item.id]); out.expired.push(item); continue;
       }
       // Order matters (a delete after its capture): stop at the first item that is not due yet.
@@ -106,7 +118,8 @@ export class Outbox {
         const status = typeof (e as { status?: unknown }).status === 'number' ? (e as { status: number }).status : 0;
         if (status === 401) break; // signed out: refused before anything was applied; not an attempt
         if (!retryable(status)) { await this.db.run('DELETE FROM outbox WHERE id = ?', [item.id]); out.rejected.push({ ...item, last_error: String((e as Error).message) }); continue; }
-        await this.db.run('UPDATE outbox SET attempts = attempts + 1, next_at = ?, last_error = ? WHERE id = ?', [now + backoff(item.attempts + 1), String((e as Error).message).slice(0, 200), item.id]);
+        await this.db.run('UPDATE outbox SET attempts = attempts + 1, next_at = ?, last_error = ?, reached_at = coalesce(reached_at, ?) WHERE id = ?',
+          [now + backoff(item.attempts + 1), String((e as Error).message).slice(0, 200), mayHaveApplied(status) ? now : null, item.id]);
         break;
       }
     }

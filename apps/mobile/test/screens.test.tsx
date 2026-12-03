@@ -19,7 +19,7 @@ jest.mock('../src/offline', () => ({
 /* eslint-disable @typescript-eslint/no-require-imports */
 const { api } = require('../src/api') as { api: jest.Mock };
 const { confirmIdentity } = require('../src/biometric') as { confirmIdentity: jest.Mock };
-const offline = require('../src/offline') as { queue: jest.Mock; loadWithSnapshot: jest.Mock };
+const offline = require('../src/offline') as { queue: jest.Mock; loadWithSnapshot: jest.Mock; onReplay: jest.Mock };
 /* eslint-enable @typescript-eslint/no-require-imports */
 
 const me = { handle: 'chiru', privacy: { taste: true, ads: false, partner: false, sensitive: false, ghost: false }, gpc: false, needsChoice: false, needsTerms: false } as unknown as Me;
@@ -90,6 +90,14 @@ describe('the Log and the outbox', () => {
     await fireEvent.press(screen.getByTestId('save'));
     await waitFor(() => expect(offline.queue).toHaveBeenCalledWith('POST', '/v1/capture', { url: 'https://open.spotify.com/track/a', title: 'Husn' }, 'Husn'));
     expect(api).not.toHaveBeenCalledWith('POST', '/v1/capture', expect.anything());
+  });
+  it('an item given up after 23 hours is never removed without a word (final review of Wave 2B, finding 1)', async () => {
+    await wrap(<Log ctx={ctx} />);
+    await screen.findByText('Queued song (will try again)');
+    const listeners = offline.onReplay.mock.calls.map((c) => c[0] as (r: unknown) => void);
+    const item = { id: 1, path: '/v1/capture', label: 'Trek playlist', attempts: 3 };
+    for (const l of listeners) l({ sent: 0, waiting: 0, rejected: [], expired: [item], held: 0 });
+    expect(await screen.findByText('Could not confirm “Trek playlist” was saved. Check your log and save it again if it is missing.')).toBeTruthy();
   });
 });
 

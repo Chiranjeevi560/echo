@@ -121,3 +121,17 @@ export function countIn(dirs: string[], re: RegExp, file: RegExp, root = '.'): n
   for (const d of dirs) if (existsSync(join(root, d))) visit(d);
   return n;
 }
+
+/** A wave's rows of docs/BRIEF_CROSSWALK.md with the matrix status of every control they name (final review of Wave
+    2B, finding 4: "scorecard 100" was read as "the wave is verified"). A row is proven only when every control it
+    names is VERIFIED_100; an ADR alone proves nothing. Computed from the two files, never typed. */
+export interface WaveRow { ref: string; item: string; controls: string[]; proven: boolean }
+export function waveRows(wave: string, crosswalk: string, matrix: string): WaveRow[] {
+  const status = new Map([...matrix.matchAll(/^\| (D\d{2}-\d{2}) \|[^|]*\|[^|]*\| (\w+) \|/gm)].map((m) => [m[1]!, m[2]!]));
+  return [...crosswalk.matchAll(/^\| ([A-Z][0-9A-Za-z.]*) \| ([^|]+) \| ([^|]+) \| ([^|]+) \|$/gm)]
+    .filter((m) => m[4]!.split(',').map((w) => w.trim()).includes(wave))
+    .map((m) => {
+      const ids = m[3]!.match(/D\d{2}-\d{2}/g) ?? [];
+      return { ref: m[1]!, item: m[2]!.trim(), controls: ids.map((id) => `${id} ${status.get(id) ?? 'MISSING'}`), proven: ids.length > 0 && ids.every((id) => status.get(id) === 'VERIFIED_100') };
+    });
+}

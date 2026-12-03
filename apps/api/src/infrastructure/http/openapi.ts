@@ -10,7 +10,8 @@ export const collectRoutes = (app: FastifyInstance): RouteInfo[] => {
   return list;
 };
 const ERROR = { type: 'object', required: ['error', 'message'], additionalProperties: true,
-  properties: { error: { type: 'string', enum: Object.keys(ERRORS) }, message: { type: 'string' } } };
+  properties: { error: { type: 'string', enum: Object.keys(ERRORS) }, message: { type: 'string' },
+    reason: { type: 'string', enum: ['ACCOUNT_DELETED'], description: 'On a 401 SIGN_IN: the session ended because its account was deleted (ADR 0012).' } } };
 
 export function openApiDocument(routes: readonly RouteInfo[]): object {
   const paths: Record<string, Record<string, object>> = {};

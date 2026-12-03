@@ -20,7 +20,12 @@ export const WIPE_PENDING = 'echo-wipe-pending';
 /** The signed-in person's user id, kept with the token, so a 401 at start (before /v1/me answers) knows whose
     captures to keep. */
 export const OWNER = 'echo-owner';
-export type Ending = 'SIGN_OUT' | 'EXPIRED';
+/** SIGN_OUT: the person signed out. EXPIRED: a 401 (expired or revoked session); their captures are kept for them.
+    DELETED: a 401 that says the account was deleted elsewhere (final review of Wave 2B, finding 8): like a sign-out,
+    everything of the person goes, captures kept from earlier included, and nothing is sent to the server. */
+export type Ending = 'SIGN_OUT' | 'EXPIRED' | 'DELETED';
+/** Which ending a 401 means: ACCOUNT_DELETED from the server (migration 0009), or an expiry. */
+export const endingFor = (reason: string | undefined): Ending => (reason === 'ACCOUNT_DELETED' ? 'DELETED' : 'EXPIRED');
 interface Pending { how: Ending; who: string | null; stage: 'TOKEN' | 'DATA' }
 
 /** Called once /v1/me names the signed-in person. */
@@ -61,7 +66,7 @@ export async function finishPendingWipe(): Promise<boolean> {
   const raw = await store.get(WIPE_PENDING);
   if (!raw) return false;
   const p = ((): Pending => {
-    try { const j = JSON.parse(raw) as Partial<Pending> | null; if (j && (j.stage === 'TOKEN' || j.stage === 'DATA') && (j.how === 'SIGN_OUT' || j.how === 'EXPIRED')) return { how: j.how, who: typeof j.who === 'string' ? j.who : null, stage: j.stage }; } catch { /* the old marker */ }
+    try { const j = JSON.parse(raw) as Partial<Pending> | null; if (j && (j.stage === 'TOKEN' || j.stage === 'DATA') && (j.how === 'SIGN_OUT' || j.how === 'EXPIRED' || j.how === 'DELETED')) return { how: j.how, who: typeof j.who === 'string' ? j.who : null, stage: j.stage }; } catch { /* the old marker */ }
     return { how: 'SIGN_OUT', who: null, stage: 'TOKEN' };
   })();
   // Not yet signed out: finish all of it, and a failure keeps this start signed out (the caller sees the error).

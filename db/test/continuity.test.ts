@@ -37,6 +37,7 @@ const KEPT_ON_DELETION: Record<string, string> = {
 const HELD_BRIEFLY: Record<string, string> = {
   rate_windows: 'rate-limit counters keyed by route and person id ("write:u42"); aged out by PURGE_RATE within two windows',
   auth_flows: 'sign-in ceremony state (challenges, nonces) for five minutes; aged out by PURGE_FLOWS',
+  deleted_sessions: 'SHA-256 hashes of a deleted account\'s dead session tokens, nothing else, for 31 days so its phones can tell deletion from expiry (0009); aged out by PURGE_DELETED_SESSIONS',
 };
 // Hold nobody's data.
 const NOT_PERSONAL: Record<string, string> = {

@@ -5,7 +5,7 @@
    change. Committing anything changes HEAD and so the fingerprint too: a card is made from runs on its own commit. */
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, lstatSync, mkdirSync, readFileSync, readlinkSync, writeFileSync } from 'node:fs';
 
 /** ECHO_REPORTS_DIR lets a test score a folder of reports it built, without touching the real one. */
 export const REPORTS = process.env.ECHO_REPORTS_DIR ?? 'reports';
@@ -16,7 +16,12 @@ const SOURCE = ['--', '.', ':(exclude)reports'];
 export function fingerprintOf(cwd: string): string {
   const git = (...a: string[]) => execFileSync('git', a, { cwd, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
   const h = createHash('sha256').update(git('rev-parse', 'HEAD')).update(git('diff', 'HEAD', '--binary', ...SOURCE));
-  for (const f of git('ls-files', '--others', '--exclude-standard', ...SOURCE).split('\n').filter(Boolean).sort()) h.update(f).update(readFileSync(`${cwd}/${f}`));
+  // A link is hashed by where it points, never followed: an untracked `node_modules` link to a folder crashed this
+  // with EISDIR (final review of Wave 2B, finding 10), and following it would hash a whole tree that is not source.
+  for (const f of git('ls-files', '--others', '--exclude-standard', ...SOURCE).split('\n').filter(Boolean).sort()) {
+    const p = `${cwd}/${f}`, st = lstatSync(p);
+    h.update(f).update(st.isSymbolicLink() ? `link:${readlinkSync(p)}` : st.isFile() ? readFileSync(p) : `kind:${st.mode}`);
+  }
   return h.digest('hex').slice(0, 16);
 }
 let cached: string | undefined;

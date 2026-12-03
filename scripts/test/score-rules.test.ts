@@ -2,11 +2,11 @@
    builds the reviewer's reproduction and shows it no longer passes. */
 import { describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import fc from 'fast-check';
-import { ATTACK, ciJobs, ciMetric, completeMutationSet, countIn, floor1, headline, jestLike, MARKERS, mergeOf, pct, uncovered } from '../score-rules.ts';
+import { waveRows, ATTACK, ciJobs, ciMetric, completeMutationSet, countIn, floor1, headline, jestLike, MARKERS, mergeOf, pct, uncovered } from '../score-rules.ts';
 import { testFiles } from '../check-steps.ts';
 import { fingerprintOf } from '../report.ts';
 import { isFiltered } from '../../e2e/global-setup.ts';
@@ -182,9 +182,38 @@ describe('finding 5: docs are in the fingerprint', () => {
   });
 });
 
+describe('final review of Wave 2B, finding 10: an untracked link to a folder is hashed, not followed', () => {
+  it('a node_modules link neither crashes the fingerprint nor hides a change to where it points', () => {
+    const root = mkdtempSync(join(tmpdir(), 'fp-')), other = mkdtempSync(join(tmpdir(), 'fp-dir-'));
+    const git = (...a: string[]) => execFileSync('git', a, { cwd: root, stdio: 'ignore' });
+    try {
+      git('init', '-q'); writeFileSync(join(root, 'README.md'), 'x'); writeFileSync(join(root, '.gitignore'), 'node_modules/\n');
+      git('add', '.'); git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'x');
+      const a = fingerprintOf(root);
+      symlinkSync(other, join(root, 'node_modules'));
+      const b = fingerprintOf(root);
+      rmSync(join(root, 'node_modules')); symlinkSync(tmpdir(), join(root, 'node_modules'));
+      expect(new Set([a, b, fingerprintOf(root)]).size).toBe(3);
+    } finally { rmSync(root, { recursive: true, force: true }); rmSync(other, { recursive: true, force: true }); }
+  });
+});
+
 describe('finding 2: a filtered browser run is recorded as filtered', () => {
   it.each([[['node', 'playwright', 'test'], false], [['node', 'playwright', 'test', 'e2e/mobile.spec.ts'], true], [['node', 'playwright', 'test', '-g', 'x'], true],
     [['node', 'playwright', 'test', '--last-failed'], true], [['node', 'playwright', 'test', '--project=webkit'], true], [['node', 'playwright', 'test', '--workers', '1'], false], [['node', 'playwright', 'test', '--workers', '1', 'e2e/web.spec.ts'], true]])('%j filtered: %s', (argv, want) => {
     expect(isFiltered(argv)).toBe(want);
+  });
+});
+
+describe('final review of Wave 2B, finding 4: the card lists its wave\'s crosswalk rows, proven only when every control is verified', () => {
+  const matrix = ['| D02-08 | a | b | PARTIAL | P2 | x |', '| D03-02 | a | b | VERIFIED_100 | P2 | x |', '| D03-04 | a | b | VERIFIED_100 | P1 | x |'].join('\n');
+  const walk = ['| P2.5 | Outbox | D02-08, D03-02 | 2B |', '| P3.T2 | Vitals | D03-02, D03-04 | 2B |', '| P3.1 | Shell | D03-04 | 1 |', '| X | Decision | ADR 0011 | 2B, 5A |', '| Y | Gone | D09-99 | 2B |'].join('\n');
+  it('a row with any unverified, missing or no control is not proven; other waves are left out', () => {
+    expect(waveRows('2B', walk, matrix)).toEqual([
+      { ref: 'P2.5', item: 'Outbox', controls: ['D02-08 PARTIAL', 'D03-02 VERIFIED_100'], proven: false },
+      { ref: 'P3.T2', item: 'Vitals', controls: ['D03-02 VERIFIED_100', 'D03-04 VERIFIED_100'], proven: true },
+      { ref: 'X', item: 'Decision', controls: [], proven: false },
+      { ref: 'Y', item: 'Gone', controls: ['D09-99 MISSING'], proven: false },
+    ]);
   });
 });

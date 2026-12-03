@@ -252,6 +252,16 @@ describe('sessions', () => {
     expect((await call('GET', '/v1/me', { [S]: r.body.token })).status).toBe(401);
     expect((await owner.query('SELECT kind FROM app.sessions WHERE user_id=$1', [r.body.userId])).rows).toEqual([{ kind: 'MOBILE' }]);
   });
+  it('a phone whose account was deleted elsewhere is told so; an expired or signed-out token is not (final review of Wave 2B, finding 8)', async () => {
+    const mk = async () => (await call('POST', '/v1/dev/session', {}, { handle: `d_${++n}`, country: 'IN', adult: true, terms: 1, client: 'mobile' })).body as { token: string; userId: number };
+    const [del, out] = [await mk(), await mk()];
+    const me = (t: string) => call('GET', '/v1/me', {}, undefined, { authorization: `Bearer ${t}`, origin: '' });
+    expect((await call('POST', '/v1/auth/logout', {}, {}, { authorization: `Bearer ${out.token}`, origin: '' })).status).toBe(200);
+    await owner.query('DELETE FROM app.users WHERE user_id = $1', [del.userId]);
+    const r = await me(del.token);
+    expect([r.status, r.body.error, r.body.reason]).toEqual([401, 'SIGN_IN', 'ACCOUNT_DELETED']);
+    for (const t of [out.token, 'x'.repeat(43)]) { const x = await me(t); expect([x.status, x.body.reason]).toEqual([401, undefined]); }
+  });
   it('a new session replaces nothing it should not: every private route needs sign-in', async () => {
     for (const u of ['/v1/me', '/v1/log', '/v1/drafts', '/v1/feed', '/v1/circle', '/v1/export', '/v1/threads/1']) expect((await call('GET', u)).status).toBe(401);
     for (const u of ['/v1/capture', '/v1/events', '/v1/extension/token', '/v1/auth/stepup/passkey', '/v1/drafts/1/publish']) expect((await call('POST', u, {}, {})).status).toBe(401);

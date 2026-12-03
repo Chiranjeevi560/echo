@@ -35,7 +35,7 @@ export function serialize(raw: Query): LocalDb {
 
 /* Every row names the person it belongs to (`owner`, their user id), so nothing queued or saved by one person can be
    sent or shown as another's, even if a wipe never ran (review finding 1). */
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 export const SCHEMA = `
 CREATE TABLE IF NOT EXISTS outbox (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -49,7 +49,8 @@ CREATE TABLE IF NOT EXISTS outbox (
   attempts INTEGER NOT NULL DEFAULT 0,
   next_at INTEGER NOT NULL DEFAULT 0,
   last_error TEXT,
-  held_since INTEGER
+  held_since INTEGER,
+  reached_at INTEGER
 );
 CREATE TABLE IF NOT EXISTS snapshots (
   owner TEXT NOT NULL, name TEXT NOT NULL, json TEXT NOT NULL, saved_at INTEGER NOT NULL, PRIMARY KEY (owner, name)
@@ -57,12 +58,15 @@ CREATE TABLE IF NOT EXISTS snapshots (
 `;
 
 /** Brings a store up to this schema. Version 1 rows had no owner, so nobody can be sure whose they are: they are
-    dropped, never guessed. Version 2 gains `held_since` in place, so captures already waiting are kept. */
+    dropped, never guessed. Version 2 gains `held_since` and version 3 gains `reached_at` in place, so captures
+    already waiting are kept. Whether an older item ever reached the server is unknown, so its 23-hour clock is left
+    unstarted (keep rather than drop: ADR 0012). */
 export async function migrate(db: LocalDb): Promise<void> {
   await db.tx(async (q) => {
     const v = Number(Object.values((await q.all<Record<string, unknown>>('PRAGMA user_version'))[0] ?? {})[0] ?? 0);
     if (v >= SCHEMA_VERSION) return;
     if (v === 2) await q.exec('ALTER TABLE outbox ADD COLUMN held_since INTEGER');
+    if (v === 2 || v === 3) await q.exec('ALTER TABLE outbox ADD COLUMN reached_at INTEGER');
     else { await q.exec('DROP TABLE IF EXISTS outbox; DROP TABLE IF EXISTS snapshots;'); await q.exec(SCHEMA); }
     await q.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
   });
@@ -90,8 +94,10 @@ export const FULL_WIPE: WipeScope = { owner: null, keepCaptures: false };
 export async function wipe(db: LocalDb, scope: WipeScope = FULL_WIPE, now = Date.now()): Promise<void> {
   await db.tx(async (q) => {
     await q.run("DELETE FROM outbox WHERE (? IS NULL OR owner = ?) AND NOT (? = 1 AND path = '/v1/capture')", [scope.owner, scope.owner, scope.keepCaptures ? 1 : 0]);
-    // The kept captures start waiting now: the 30-day limit (outbox.ts, HELD_LIMIT_MS) counts from here.
-    if (scope.keepCaptures) await q.run('UPDATE outbox SET held_since = ? WHERE held_since IS NULL AND (? IS NULL OR owner = ?)', [now, scope.owner, scope.owner]);
+    // The kept captures start waiting now: the 30-day limit (outbox.ts, HELD_LIMIT_MS) counts from here. The person
+    // whose session ended was signed in until now, so all of theirs restart, whatever an older wait left behind
+    // (final review of Wave 2B, finding 2). Others' clocks are never moved; only one that never started starts.
+    if (scope.keepCaptures) await q.run('UPDATE outbox SET held_since = ? WHERE owner = ? OR (? IS NULL AND held_since IS NULL)', [now, scope.owner, scope.owner]);
     await q.run('DELETE FROM snapshots');
   });
 }

@@ -9,18 +9,18 @@ jest.mock('../src/SwipeCard', () => ({ SwipeCard: () => null }));
 jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default);
 jest.mock('../src/notifications', () => ({ registerPushToken: jest.fn().mockResolvedValue('NO_PROJECT'), unregisterPushToken: jest.fn(), reminderIsOn: jest.fn().mockResolvedValue(false), setReminder: jest.fn() }));
 jest.mock('../src/shareInbox', () => ({ ...jest.requireActual('../src/shareInbox'), drainSharedFiles: jest.fn().mockResolvedValue(0) }));
-jest.mock('../src/session', () => ({ endSession: jest.fn().mockResolvedValue(undefined), finishPendingWipe: jest.fn().mockResolvedValue(false), rememberOwner: jest.fn().mockResolvedValue(undefined) }));
+jest.mock('../src/session', () => ({ endingFor: (r?: string) => (r === 'ACCOUNT_DELETED' ? 'DELETED' : 'EXPIRED'), endSession: jest.fn().mockResolvedValue(undefined), finishPendingWipe: jest.fn().mockResolvedValue(false), rememberOwner: jest.fn().mockResolvedValue(undefined) }));
 jest.mock('../src/offline', () => ({ heldCaptures: jest.fn().mockResolvedValue({ count: 0, endingSoon: 0, nextRemovalAt: null }), discardHeldCaptures: jest.fn().mockResolvedValue(0), setOwner: jest.fn(), owner: jest.fn(() => '1'), offline: jest.fn().mockResolvedValue(null), onReplay: jest.fn(() => () => undefined), queue: jest.fn().mockResolvedValue('QUEUED'), replay: jest.fn().mockResolvedValue(null), wipeOffline: jest.fn(), loadWithSnapshot: jest.fn(async (_n: string, l: () => Promise<unknown>) => ({ data: await l(), savedAt: null })) }));
 const mockMe = { userId: 7, handle: 'chiru', privacy: { taste: true, ads: false, partner: false, sensitive: false, ghost: false }, gpc: false, needsChoice: false, needsTerms: false };
 jest.mock('../src/api', () => ({
   api: jest.fn(async (_m: string, path: string) => (path === '/v1/me' ? mockMe : path === '/v1/drafts' ? { open: false, posted: false, drafts: [] } : {})),
-  ApiError: class extends Error { status: number; constructor(status: number, code: string) { super(code); this.status = status; } }, explain: (e: Error) => e.message, flush: jest.fn(), loadToken: jest.fn().mockResolvedValue(true), newSession: jest.fn(),
+  ApiError: class extends Error { status: number; reason: string | undefined; constructor(status: number, code: string, reason?: string) { super(code); this.status = status; this.reason = reason; } }, explain: (e: Error) => e.message, flush: jest.fn(), loadToken: jest.fn().mockResolvedValue(true), newSession: jest.fn(),
   saveToken: jest.fn(), setTelemetry: jest.fn(), track: jest.fn(), withStepUp: (f: () => unknown) => f(), API_URL: '',
 }));
 /* eslint-disable @typescript-eslint/no-require-imports */
 const { discardHeldCaptures, heldCaptures, queue, setOwner } = require('../src/offline') as { discardHeldCaptures: jest.Mock; heldCaptures: jest.Mock; queue: jest.Mock; setOwner: jest.Mock };
 const { endSession, finishPendingWipe, rememberOwner } = require('../src/session') as { endSession: jest.Mock; finishPendingWipe: jest.Mock; rememberOwner: jest.Mock };
-const { api, ApiError } = require('../src/api') as { api: jest.Mock; ApiError: new (s: number, c: string) => Error };
+const { api, ApiError } = require('../src/api') as { api: jest.Mock; ApiError: new (s: number, c: string, r?: string) => Error };
 /* eslint-enable @typescript-eslint/no-require-imports */
 const LINK = 'echo://share?text=Lofi%20set%20https%3A%2F%2Fyoutu.be%2Fabc&title=Lofi%20set';
 let urlHandler: ((e: { url: string }) => void) | null = null;
@@ -68,6 +68,12 @@ describe('a session that ends with a 401', () => {
     await waitFor(() => expect(endSession).toHaveBeenCalledWith('EXPIRED'));
     expect(finishPendingWipe.mock.invocationCallOrder[0]).toBeLessThan(api.mock.invocationCallOrder[0]!);
     expect(setOwner).not.toHaveBeenCalled();
+  });
+  it('at start: a 401 saying the account was deleted elsewhere ends the session as DELETED (finding 8)', async () => {
+    (Linking.getInitialURL as jest.Mock).mockResolvedValue(null);
+    api.mockImplementationOnce(async () => { throw new ApiError(401, 'SIGN_IN', 'ACCOUNT_DELETED'); });
+    await render(<App />);
+    await waitFor(() => expect(endSession).toHaveBeenCalledWith('DELETED'));
   });
   it('at start: the signed-in person is remembered with the token, so a later 401 knows whose captures to keep', async () => {
     (Linking.getInitialURL as jest.Mock).mockResolvedValue(null);

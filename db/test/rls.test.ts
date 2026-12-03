@@ -152,6 +152,26 @@ describe('consent, ghost mode and erasure', () => {
       expect((await owner.query(`SELECT 1 FROM app.${t} WHERE user_id=$1`, [b])).rowCount).toBe(1);
     }
   });
+  // Final review of Wave 2B, finding 8 (migration 0009): a deleted account's live session tokens are remembered, as
+  // bare hashes, so its phones can tell deletion from expiry. Nobody signed in can read app.deleted_sessions.
+  it('a deleted account\'s live tokens answer ACCOUNT_DELETED for 31 days; expired, signed-out and others\' do not', async () => {
+    const tok = (x: string) => createHash('sha256').update(x).digest();
+    const reason = async (x: string) => (await api.query('SELECT app.session_gone_reason($1) r', [tok(x)])).rows[0].r;
+    await api.query("SELECT app.create_session($1,$2,'MOBILE')", [a, tok(`live${a}`)]);
+    await api.query("SELECT app.create_session($1,$2,'MOBILE')", [a, tok(`old${a}`)]);
+    await owner.query('UPDATE app.sessions SET expires_at = now() - interval \'1 second\' WHERE token_hash = $1', [tok(`old${a}`)]);
+    await api.query("SELECT app.create_session($1,$2,'MOBILE')", [b, tok(`live${b}`)]);
+    await api.query('SELECT app.end_session($1)', [tok(`live${b}`)]); // b signed out: just gone, not deleted
+    expect(await reason(`live${a}`)).toBeNull(); // still alive
+    await expect(asUser(api, a, async (c) => (await c.query('SELECT * FROM app.deleted_sessions')).rowCount)).rejects.toThrow(/permission denied/);
+    await asUser(api, a, (c) => c.query('SELECT app.delete_me()'));
+    expect([await reason(`live${a}`), await reason(`old${a}`), await reason(`live${b}`), await reason('never')]).toEqual(['ACCOUNT_DELETED', null, null, null]);
+    await owner.query("DELETE FROM app.users WHERE user_id = $1", [b]); // an operator deletion is remembered too
+    await owner.query("UPDATE app.deleted_sessions SET deleted_at = now() - interval '32 days' WHERE token_hash = $1", [tok(`live${a}`)]);
+    expect(await reason(`live${a}`)).toBeNull(); // past 31 days the phone treats it as an expiry
+    await owner.query("SELECT app.run_job('PURGE_DELETED_SESSIONS')");
+    expect((await owner.query('SELECT 1 FROM app.deleted_sessions WHERE token_hash = $1', [tok(`live${a}`)])).rowCount).toBe(0);
+  });
   // Found by the stricter continuity gate (review finding 14): stored responses can hold a person's data.
   it('idempotency keys and their stored responses are each person\'s own, and erased with them', async () => {
     const c = await mk(), d = await mk();

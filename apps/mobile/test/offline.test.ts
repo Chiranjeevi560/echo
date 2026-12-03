@@ -85,13 +85,30 @@ describe('outbox', () => {
     await Promise.all([o.replay(s.send), o.replay(s.send), o.replay(s.send)]);
     expect(s.calls).toHaveLength(5);
   });
-  it('after 23 hours an item that was already tried is given up, never sent again', async () => {
+  it.each([408, 409, 500, 503])('23 hours after the server may have applied it (status %i), an item is given up, never sent again', async (status) => {
     let now = 0; const o = box(nodeDb(), key, () => now), s = server();
     await o.enqueue('POST', '/v1/capture', { n: 1 }, 'Old');
-    await o.replay(async () => { throw err(0); });
-    now = KEY_LIFETIME_MS + 1;
+    now = 5 * 3_600_000; await o.replay(async () => { throw err(status); });
+    expect((await o.pending())[0]!.reached_at).toBe(now);
+    now += 23 * 3_600_000; await expect(o.replay(async () => { throw err(status); })).resolves.toMatchObject({ expired: [] }); // exactly 23 h: kept
+    now += 1;
     const r = await o.replay(s.send);
     expect(r.expired.map((i) => i.label)).toEqual(['Old']); expect(s.calls).toHaveLength(0); expect(r.waiting).toBe(0);
+  });
+  it.each([0, 401, 429, 425])('status %i proves nothing reached the server: the 23-hour clock does not start', async (status) => {
+    let now = 0; const o = box(nodeDb(), key, () => now), s = server();
+    await o.enqueue('POST', '/v1/capture', { n: 1 });
+    await o.replay(async () => { throw err(status); });
+    expect((await o.pending())[0]!.reached_at).toBeNull();
+    now = 3 * KEY_LIFETIME_MS;
+    await expect(o.replay(s.send)).resolves.toMatchObject({ sent: 1, expired: [] });
+  });
+  it('the clock starts when the server may first have applied it, not when it was queued offline', async () => {
+    let now = 0; const o = box(nodeDb(), key, () => now);
+    await o.enqueue('POST', '/v1/capture', { n: 1 });
+    now = 3 * 86_400_000; await o.replay(async () => { throw err(503); }); // back online after 3 days, server busy
+    now += 60 * 60_000;
+    await expect(o.replay(async () => undefined)).resolves.toMatchObject({ sent: 1, expired: [] });
   });
   it('an item never sent waits as long as it needs: it cannot have reached the server', async () => {
     let now = 0; const o = box(nodeDb(), key, () => now), s = server();
@@ -229,7 +246,36 @@ describe('a session that ends with a 401: A\'s captures wait for A, and never go
     await ob.replay(async () => { calls.push(1); throw err(401); }, () => A);
     expect(calls).toHaveLength(1); expect((await ob.pending()).map((i) => [i.attempts, i.next_at])).toEqual([[0, 0], [0, 0]]);
     await ob.replay(async () => { throw err(0); }, () => A);
-    expect((await ob.pending())[0]!.attempts).toBe(1);
+    expect((await ob.pending())[0]).toMatchObject({ attempts: 1, reached_at: null }); // backs off, but cannot have been applied
+  });
+});
+
+/* Final review of Wave 2B, finding 1, with the reviewer's own steps (offline-loss.ts): queue() replays at once, so a
+   capture made in airplane mode is tried while offline. That try must not start the 23-hour rule. */
+describe('captures made offline survive any wait (finding 1)', () => {
+  const H = 3_600_000, offlineSend: Send = async () => { throw err(0); };
+  it('offline for 30 hours, same session: the capture reaches the server', async () => {
+    let t = 0; const db = nodeDb(), ob = new Outbox(db, key, () => t), saved: unknown[] = [];
+    await ob.enqueue(A, 'POST', '/v1/capture', { title: 'trek link' }); await ob.replay(offlineSend, () => A);
+    t = 30 * H; const r = await ob.replay(async (_m, _p, b) => { saved.push(b); }, () => A);
+    expect({ sent: r.sent, expired: r.expired.length, left: (await ob.pending()).length, serverSaw: saved.length }).toEqual({ sent: 1, expired: 0, left: 0, serverSaw: 1 });
+  });
+  it('ADR 0011\'s own case: offline capture, session expires, the same person is back after 48 hours', async () => {
+    let t = 0; const db = nodeDb(), ob = new Outbox(db, key, () => t), saved: unknown[] = [];
+    await ob.enqueue(A, 'POST', '/v1/capture', { title: 'kept for me' }); await ob.replay(offlineSend, () => A);
+    t = 20 * H; await ob.replay(async () => { throw err(401); }, () => A);
+    await wipe(db, { owner: A, keepCaptures: true }, t);
+    t = 48 * H; const r = await ob.replay(async (_m, _p, b) => { saved.push(b); }, () => A);
+    expect({ sent: r.sent, expired: r.expired.length, left: (await ob.pending()).length, serverSaw: saved.length }).toEqual({ sent: 1, expired: 0, left: 0, serverSaw: 1 });
+  });
+  it('property: an item whose every failure was status 0 or 401 is never given up, however long it waits', async () => {
+    await fc.assert(fc.asyncProperty(fc.array(fc.tuple(fc.constantFrom(0, 401), fc.integer({ min: 1, max: 72 })), { minLength: 1, maxLength: 10 }), async (steps) => {
+      let t = 0; const ob = new Outbox(nodeDb(), key, () => t);
+      await ob.enqueue(A, 'POST', '/v1/capture', {});
+      for (const [status, hours] of steps) { t += hours * H; const r = await ob.replay(async () => { throw err(status); }, () => A); if (r.expired.length) return false; }
+      t += 100 * H; const r = await ob.replay(async () => undefined, () => A);
+      return r.sent === 1 && r.expired.length === 0;
+    }), { numRuns: 60 });
   });
 });
 
@@ -293,12 +339,53 @@ describe('waiting captures: the 30-day limit and Discard', () => {
     expect((await ob.pending()).map((i) => i.owner)).toEqual([B]);
     await expect(ob.discardHeld(null)).resolves.toBe(1); expect(await ob.pending()).toEqual([]);
   });
+  it('finding 2: every one of the owner\'s captures stops waiting once they are back, even those a replay never reached', async () => {
+    let t = 1_000_000_000; const db = nodeDb(), ob = new Outbox(db, key, () => t);
+    for (const i of [1, 2, 3]) await ob.enqueue(A, 'POST', '/v1/capture', { i });
+    await wipe(db, { owner: A, keepCaptures: true }, t);               // day 0: A's session expires, 3 kept
+    t += 29 * DAY; await ob.replay(async () => { throw err(0); }, () => A); // day 29: A back, but offline
+    expect((await ob.pending()).map((i) => i.held_since)).toEqual([null, null, null]);
+    t += 2 * DAY; await wipe(db, { owner: A, keepCaptures: true }, t); // day 31: revoked before reconnecting
+    await expect(ob.heldCaptures(null)).resolves.toMatchObject({ count: 3, endingSoon: 0 });
+    expect(await ob.pending()).toHaveLength(3);
+  });
+  it('finding 2: an expiry restarts the clock for all of that person\'s captures, and never moves anyone else\'s', async () => {
+    let t = 1_000_000_000; const db = nodeDb(), ob = new Outbox(db, key, () => t);
+    await ob.enqueue(A, 'POST', '/v1/capture', { a: 1 }); await ob.enqueue(B, 'POST', '/v1/capture', { b: 1 });
+    await wipe(db, { owner: A, keepCaptures: true }, t); await wipe(db, { owner: B, keepCaptures: true }, t);
+    const start = t; t += 10 * DAY;
+    await db.run('UPDATE outbox SET held_since = ? WHERE owner = ?', [start - 20 * DAY, A]); // an old wait left behind
+    await wipe(db, { owner: A, keepCaptures: true }, t);
+    expect((await ob.pending()).map((i) => [i.owner, i.held_since])).toEqual([[A, t], [B, start]]);
+  });
+  it('finding 9: captures with no clock (a store from version 2) start waiting, are warned about and removed', async () => {
+    let t = 1_000_000_000; const db = nodeDb(), ob = new Outbox(db, key, () => t);
+    await db.run("INSERT INTO outbox (owner, idem_key, method, path, created_at) VALUES (?, 'kkkkkkkkkkkkkkkkkkkk', 'POST', '/v1/capture', 0)", [A]);
+    await expect(ob.heldCaptures(B)).resolves.toMatchObject({ count: 1, endingSoon: 0, nextRemovalAt: t + HELD_LIMIT_MS });
+    t += 28 * DAY; await expect(ob.heldCaptures(null)).resolves.toMatchObject({ count: 1, endingSoon: 1 });
+    t += 2 * DAY; await expect(ob.heldCaptures(null)).resolves.toMatchObject({ count: 0 });
+    expect(await ob.pending()).toEqual([]);
+  });
+  it('finding 9: the signed-in person\'s own captures are never put on the clock', async () => {
+    const t = 1_000_000_000; const db = nodeDb(), ob = new Outbox(db, key, () => t);
+    await ob.enqueue(A, 'POST', '/v1/capture', {});
+    await ob.heldCaptures(A); await ob.pruneHeld(A);
+    expect((await ob.pending()).map((i) => i.held_since)).toEqual([null]);
+  });
+  it('a store from version 3 gains the reached_at column and keeps everything', async () => {
+    const d = new DatabaseSync(':memory:');
+    d.exec(SCHEMA.replace(',\n  reached_at INTEGER', '')); d.exec('PRAGMA user_version = 3');
+    d.exec("INSERT INTO outbox (owner, idem_key, method, path, created_at, attempts, held_since) VALUES ('101', 'kkkkkkkkkkkkkkkkkk', 'POST', '/v1/capture', 0, 2, 7)");
+    const db = serialize(rawOf(d)); await migrate(db);
+    expect(await db.all('SELECT owner, attempts, held_since, reached_at FROM outbox')).toEqual([{ owner: '101', attempts: 2, held_since: 7, reached_at: null }]);
+    expect(await db.all('PRAGMA user_version')).toEqual([{ user_version: SCHEMA_VERSION }]);
+  });
   it('a store from the previous version keeps its waiting captures on upgrade', async () => {
     const d = new DatabaseSync(':memory:');
-    d.exec(SCHEMA.replace(',\n  held_since INTEGER', '')); d.exec('PRAGMA user_version = 2');
+    d.exec(SCHEMA.replace(',\n  held_since INTEGER,\n  reached_at INTEGER', '')); d.exec('PRAGMA user_version = 2');
     d.exec("INSERT INTO outbox (owner, idem_key, method, path, created_at) VALUES ('101', 'kkkkkkkkkkkkkkkkkk', 'POST', '/v1/capture', 0)");
     const db = serialize(rawOf(d)); await migrate(db);
-    expect(await db.all('SELECT owner, held_since FROM outbox')).toEqual([{ owner: '101', held_since: null }]);
+    expect(await db.all('SELECT owner, held_since, reached_at FROM outbox')).toEqual([{ owner: '101', held_since: null, reached_at: null }]);
     expect(await db.all('PRAGMA user_version')).toEqual([{ user_version: SCHEMA_VERSION }]);
   });
 });

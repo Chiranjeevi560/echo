@@ -229,7 +229,9 @@ export const saveCapture = (p: Parameters<typeof capture>[1]) => capture((m, pat
 export function Log({ ctx }: { ctx: Ctx }) {
   const [r, reload] = useLoad(getLog, ctx), [url, setUrl] = useState(''), [title, setTitle] = useState(''), toast = useToast(), t = useTheme();
   const waiting = useWaiting().filter((i) => i.path === '/v1/capture');
-  useEffect(() => onReplay((x) => { if (x.sent) void reload(); for (const i of x.rejected) toast(`Could not save “${i.label ?? 'a link'}”.`); }), [reload, toast]);
+  useEffect(() => onReplay((x) => { if (x.sent) void reload(); for (const i of x.rejected) toast(`Could not save “${i.label ?? 'a link'}”.`);
+    // Final review of Wave 2B, finding 1: an item given up after 23 hours is never removed without a word.
+    for (const i of x.expired) toast(`Could not confirm “${i.label ?? 'a link'}” was saved. Check your log and save it again if it is missing.`); }), [reload, toast]);
   return (
     <Screen>
       <View><T kind="h1">Your log</T><T muted>Friends never see this.</T></View>

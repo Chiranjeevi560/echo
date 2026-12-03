@@ -74,7 +74,13 @@ export function buildServer(opts: Options) {
     const from = req.headers.origin;
     if (write && !bearer && req.url !== '/share' && (from ? from !== origin : Boolean(req.headers.cookie))) throw new HttpError(403, 'BAD_ORIGIN');
     if (cfg.public) return;
-    if (!req.session) throw new HttpError(401, 'SIGN_IN');
+    if (!req.session) {
+      // A token of an account deleted elsewhere says so, so a phone removes that person's data instead of keeping it
+      // for a sign-in that can never come (final review of Wave 2B, finding 8; migration 0009). Looked up only after
+      // the token failed, and it tells the holder nothing about anyone else.
+      const gone = token ? (await db.query('SELECT app.session_gone_reason($1) r', [hash(token)])).rows[0]?.r as string | null : null;
+      throw new HttpError(401, 'SIGN_IN', gone ? { reason: gone } : {});
+    }
     if (req.session.kind === 'EXTENSION' && !cfg.extension) throw new HttpError(403, 'FORBIDDEN');
     if (cfg.stepUp && !req.session.fresh) throw new HttpError(403, 'STEP_UP');
   });

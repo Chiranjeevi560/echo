@@ -92,7 +92,7 @@ thing within 72 hours their cards stack into a **Friend Collision**.
 Computed by `npm run matrix -- --write`: **43 / 100** over 246 controls (93 verified, 26 partial, 111 not started,
 16 external). It was 46 over 227 until the crosswalk (Part 13) added 19 controls for brief items nothing tracked;
 the drop is the scoreboard becoming complete, not lost work. The domain table below is the pre-crosswalk snapshot. This is *coverage of the whole plan*, not quality. Quality per wave is the wave scorecard
-(Wave 2B: 100 on CI run 47183935773). Re-run the matrix for the current number; this table is a snapshot.
+(Wave 2B: 100 on CI run 47199487626, for what CI measures; see Part 13 for which rows that proves). Re-run the matrix for the current number; this table is a snapshot.
 
 | Domain | Score | Domain | Score |
 |---|---|---|---|
@@ -680,8 +680,8 @@ is part of these phases, not separate from them:
 |---|---|---|
 | Wave 1, Sprint 1, Wave 1.5 | Phase 1 (foundation), Phase 3 (web shell), Phase 4 (RLS, drafts), Phase 7 (auth, consent, deletion) | Done, verified |
 | Wave 2A | Phase 1 (hexagonal, ports, outbox, idempotency, OpenAPI), Phase 4 (partitions, timeouts, replica, pgvector, plan and upgrade gates) | Done, verified |
-| Wave 2B and its fixes | Phase 2 (Expo app, encrypted outbox, share plugins, push), Phase 3 (WebKit, CWV), Phase 9/10 (computed scorecard, mutation sharding) | Done, verified; scorecard 100 |
-| Wave 2C | Part 4 Stage 3 (design), Phase 2 items 3 and 4 (UI craft) | Next |
+| Wave 2B and its fixes | Phase 2 (Expo app, encrypted outbox, share plugins, push), Phase 3 (WebKit, CWV), Phase 9/10 (computed scorecard, mutation sharding) | Web rows proven in CI (P3.T1, P3.T2). Phone rows built and unit-tested, not proven: PARTIAL until native compile and on-device runs (D02-01, D02-02, D02-08, D02-09, D02-12, D02-13, D02-15). The scorecard's 100 covers what CI measures, not the phone on a device |
+| Wave 2C | Part 4 Stage 3 (design), Phase 2 items 3 and 4 (UI craft) | In progress |
 | Wave 5A | Phases 7, 8, 9 (launch-critical parts) | Started (SSRF and language guards) |
 | Wave 6 | Phase 10, Phase 7 hardening, Stage 7 | Before launch |
 | Waves 3, 4, 5B | Phases 5, 6, rest of 9 | After launch |
@@ -697,5 +697,8 @@ Closing that gap is a fixed step:
    matrix control in the same commit as the proof.
 3. **Every reviewer** checks the wave against its crosswalk rows: anything claimed but unproven, or in scope but
    missing, is a finding.
-4. `npm run check` runs `scripts/crosswalk-check.ts`: it fails if a row names no control and no ADR, or names one
-   that does not exist. Status lives only in the matrix, so the two cannot disagree.
+4. `npm run check` runs `scripts/crosswalk-check.ts`: it fails if a row names no control and no ADR, names one
+   that does not exist, or if a stage of Part 4 or a numbered build item of Part 5 has no row. Status lives only in
+   the matrix, so the two cannot disagree.
+5. **This table says "proven" only where a CI test proves every control of the row** (final review of Wave 2B,
+   finding 4). Each wave's published scorecard lists its crosswalk rows with that status, computed from the matrix.

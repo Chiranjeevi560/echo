@@ -27,19 +27,33 @@ const SPECIAL =
 const START = '(?<![\\p{L}\\p{M}\\p{N}])', END = '(?![\\p{L}\\p{M}\\p{N}])';
 const words = (indic: string[], latin: string[]) => new RegExp(`${START}(?:${indic.join('|')})|${START}(?:${latin.join('|')})${END}`, 'iu');
 /* "PIN" is also India's postal code (review of the fixes, finding 8). These are read as addresses, not credentials:
-   "pin code", "pincode", "pin-code", "pin_code" and "pin.code"; "postal pin", "area pin" and "zip pin"; "pin no." or
-   "pin number" before a six-digit postal code; and a six-digit postal code written 3 + 3 ("500 001"), which a
-   secret PIN never is. "PIN 4821" and "PIN: 482913" stay credentials: a bare PIN and number is refused (fail safe). */
+   "pin code", "pincode", "pin-code", "pin_code" and "pin.code" when a six-digit postal code or no number follows;
+   "postal pin", "area pin" and "zip pin"; "pin no." or "pin number" before a six-digit postal code; and a six-digit
+   postal code written 3 + 3 ("500 001"), which a secret PIN never is. "PIN 4821", "PIN: 482913" and "pin-code 4821"
+   stay credentials (fail safe). Final review of Wave 2B, finding 3: the exemptions let real PINs through, so none of
+   them holds in a title that also names a bank, a card, UPI, an ATM or a wallet (BANKING_PIN below): UPI PINs are 4
+   or 6 digits. The trade-off left (owner decision recorded in D05-04): "pin no. 482913" with no banking word reads
+   as a postal code. */
 const POSTAL_CODE = '[1-9]\\p{Nd}{2}(?:\\p{Nd}{3}|\\s\\p{Nd}{3})(?!\\p{Nd})';
+// After "code": a postal code, or no number at all.
+const POSTAL_AFTER = `(?:[^\\p{Nd}]{0,24}${POSTAL_CODE}|(?![^\\p{Nd}]{0,24}\\p{Nd}))`;
+// The code forms ("pincode 4821") are credentials unless a postal code or nothing numeric follows.
+const PIN_CODE = `pin[\\s_.-]?code(?!${POSTAL_AFTER})`;
+const INDIC_CODE = `[\\s-]?(?:कोड|কোড|కోడ్|ಕೋಡ್)${POSTAL_AFTER}`;
 const PIN = `(?<!(?:postal|area|zip)[\\s-]+)pin(?![\\s_.-]?code|\\s*(?:no\\.?|number)\\s*[:#-]?\\s*${POSTAL_CODE}|\\s*[:#-]?\\s*[1-9]\\p{Nd}{2}\\s\\p{Nd}{3}(?!\\p{Nd}))`;
 // Password, one-time code, verification code and PIN in Hindi and Marathi, Bengali, Telugu, Tamil, Kannada, Malayalam, Spanish, Portuguese, French and German.
 const SECRET_WORD = words(
-  ['पासवर्ड', 'ओटीपी', 'ओ\\.टी\\.पी', 'सत्यापन कोड', 'पिन(?![\\s-]?(?:कोड|কোড|కోడ్|ಕೋಡ್))', 'गुप्त कोड', 'पासकोड', 'পাসওয়ার্ড', 'ওটিপি', 'যাচাইকরণ কোড', 'পিন(?![\\s-]?(?:कोड|কোড|కోడ్|ಕೋಡ್))',
-    'పాస్వర్డ్', 'ఓటీపీ', 'ఓటిపి', 'ధృవీకరణ కోడ్', 'పిన్(?![\\s-]?(?:कोड|কোড|కోడ్|ಕೋಡ್))', 'கடவுச்சொல்', 'ஓடிபி', 'ஓ\\.டி\\.பி', 'சரிபார்ப்பு குறியீடு', 'பின் எண்',
-    'ಪಾಸ್ವರ್ಡ್', 'ಒಟಿಪಿ', 'ಓಟಿಪಿ', 'ಪರಿಶೀಲನಾ ಕೋಡ್', 'ಪಿನ್(?![\\s-]?(?:कोड|কোড|కోడ్|ಕೋಡ್))', 'പാസ്‌വേഡ്', 'പാസ്വേഡ്', 'ഒടിപി'],
-  ['otp', PIN, 'password', 'passcode', 'cvv', 'contraseña', 'clave', 'código de verificación', 'senha', 'código de verificação', 'mot de passe',
+  ['पासवर्ड', 'ओटीपी', 'ओ\\.टी\\.पी', 'सत्यापन कोड', `पिन(?!${INDIC_CODE})`, 'गुप्त कोड', 'पासकोड', 'পাসওয়ার্ড', 'ওটিপি', 'যাচাইকরণ কোড', `পিন(?!${INDIC_CODE})`,
+    'పాస్వర్డ్', 'ఓటీపీ', 'ఓటిపి', 'ధృవీకరణ కోడ్', `పిన్(?!${INDIC_CODE})`, 'கடவுச்சொல்', 'ஓடிபி', 'ஓ\\.டி\\.பி', 'சரிபார்ப்பு குறியீடு', 'பின் எண்',
+    'ಪಾಸ್ವರ್ಡ್', 'ಒಟಿಪಿ', 'ಓಟಿಪಿ', 'ಪರಿಶೀಲನಾ ಕೋಡ್', `ಪಿನ್(?!${INDIC_CODE})`, 'പാസ്‌വേഡ്', 'പാസ്വേഡ്', 'ഒടിപി'],
+  ['otp', PIN, PIN_CODE, 'password', 'passcode', 'cvv', 'contraseña', 'clave', 'código de verificación', 'senha', 'código de verificação', 'mot de passe',
     'code de vérification', 'passwort', 'kennwort', 'bestätigungscode']);
 const NUMBER = '\\p{Nd}{3,}';
+// A PIN beside a bank, card, UPI, ATM or wallet word is a credential whatever postal wording it uses (finding 3).
+const BANK_WORD = words(['बैंक', 'एटीएम', 'यूपीआई', 'कार्ड', 'ব্যাংক', 'এটিএম', 'ইউপিআই', 'কার্ড', 'బ్యాంక్', 'ఏటీఎం', 'యూపీఐ', 'కార్డ్', 'வங்கி', 'ஏடிஎம்', 'யுபிஐ', 'கார்டு',
+  'ಬ್ಯಾಂಕ್', 'ಎಟಿಎಂ', 'ಯುಪಿಐ', 'ಕಾರ್ಡ್'], ['upi', 'atm', 'cards?', 'debit', 'credit', 'bank(?:ing)?', 'net\\s?banking', 'wallet', 'paytm', 'phonepe', 'gpay', 'bhim']);
+const ANY_PIN = new RegExp(`${START}(?:pin|पिन|পিন|పిన్|ಪಿನ್|பின்)`, 'iu');
+const BANKING_PIN = (t: string): boolean => BANK_WORD.test(t) && ANY_PIN.test(t) && new RegExp(NUMBER, 'u').test(t);
 const SECRET_NEAR = new RegExp(`(?:${SECRET_WORD.source})[^\\p{Nd}]{0,24}${NUMBER}|${NUMBER}[^\\p{Nd}]{0,24}(?:${SECRET_WORD.source})`, 'iu');
 // Special categories (health, sexuality, dating, politics, religion) in the same languages.
 const SPECIAL_WORD = words(
@@ -77,7 +91,7 @@ function luhn(text: string): boolean {
 }
 export const cleanText = (s: string): string =>
   s.normalize('NFKC').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/[​-‏⁠﻿]/g, '').trim();
-export const isSecretText = (s: string): boolean => { const t = cleanText(s); return SECRET_TEXT.test(t) || SECRET_NEAR.test(t) || luhn(asciiDigits(t)); };
+export const isSecretText = (s: string): boolean => { const t = cleanText(s); return SECRET_TEXT.test(t) || SECRET_NEAR.test(t) || BANKING_PIN(t) || luhn(asciiDigits(t)); };
 export const isSpecialCategory = (s: string): boolean => { const t = cleanText(s); return SPECIAL.test(t) || SPECIAL_WORD.test(t); };
 
 export function guardCapture(input: { url: string; title: string }): GuardResult {

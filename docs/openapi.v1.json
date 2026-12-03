@@ -57,6 +57,13 @@
           },
           "message": {
             "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "ACCOUNT_DELETED"
+            ],
+            "description": "On a 401 SIGN_IN: the session ended because its account was deleted (ADR 0012)."
           }
         }
       }

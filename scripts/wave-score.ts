@@ -17,7 +17,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fingerprint, REPORTS } from './report.ts';
 import { CHECK_REPORTS, digest, STEPS, testFiles } from './check-steps.ts';
-import { ATTACK, ciJobs, ciMetric, completeMutationSet, countIn, headline, MARKER_WORDS, MARKERS, mergeOf, jestLike, pct, uncovered, type M, type T } from './score-rules.ts';
+import { waveRows, ATTACK, ciJobs, ciMetric, completeMutationSet, countIn, headline, MARKER_WORDS, MARKERS, mergeOf, jestLike, pct, uncovered, type M, type T } from './score-rules.ts';
 
 const arg = (k: string) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : undefined; };
 const WAVE = arg('--write'), GATE = process.argv.includes('--gate'), CI = arg('--ci');
@@ -310,6 +310,12 @@ const md = [
   '| Category | Score |', '|---|---|', ...CATS.map((c) => `| ${c} | ${catScore(c) ?? 'not measured'} |`), '',
   ...CATS.flatMap((c) => [`## ${c}`, '', '| Metric | Measured | Target | Score | Source |', '|---|---|---|---|---|',
     ...metrics.filter((m) => m.cat === c).map((m) => `| ${cell(m.name)} | ${cell(m.value)} | ${cell(m.target)} | ${m.score === null ? '—' : `${m.score}${m.pass === false ? ' ✗' : ''}`} | ${cell(m.source)} |`), '']),
+  ...(WAVE ? (() => {
+    const rows = waveRows(WAVE.replace(/^wave-/i, '').toUpperCase(), readFileSync('docs/BRIEF_CROSSWALK.md', 'utf8'), readFileSync('docs/DOMAIN_MASTERY_MATRIX.md', 'utf8'));
+    return [`## What this card covers: the wave's crosswalk rows`, '',
+      `The score above measures the code in CI. A brief item is **proven** only when every matrix control its crosswalk row names is VERIFIED_100. ${rows.filter((r) => r.proven).length} of ${rows.length} rows are proven.`, '',
+      '| Ref | Brief item | Controls (matrix status) | Proven |', '|---|---|---|---|', ...rows.map((r) => `| ${r.ref} | ${cell(r.item)} | ${r.controls.join(', ') || 'ADR only'} | ${r.proven ? 'yes' : 'no'} |`), ''];
+  })() : []),
   '## Results not counted', '', ...(stale.length || missing.length ? [...stale.map((s) => `- stale: ${s}`), ...[...new Set(missing)].map((s) => `- missing: ${s}`)] : ['- none']), '',
 ];
 mkdirSync(REPORTS, { recursive: true });

@@ -12,7 +12,7 @@ const A = 'packages/shared/src/math/anomalyCusumEwma.ts', C = 'packages/shared/s
   OB = 'apps/mobile/src/offline/outbox.ts', CI_ = 'apps/mobile/src/offline/cipher.ts', SI = 'apps/mobile/src/shareInbox.ts', SC = 'apps/mobile/src/screens.tsx',
   NO = 'apps/mobile/src/notifications.ts', AC = 'apps/mobile/app.config.ts', WS = 'apps/mobile/plugins/withShare.ts', UI = 'apps/mobile/src/ui.tsx', BIO = 'apps/mobile/src/biometric.ts', APPX = 'apps/mobile/App.tsx',
   PS = 'db/migrations/0008_push_session.sql', LDB = 'apps/mobile/src/offline/db.ts', SE = 'apps/mobile/src/session.ts',
-  SSRF = 'apps/api/src/infrastructure/adapters/http/safeFetch.ts', SR = 'scripts/score-rules.ts', WSC = 'scripts/wave-score.ts', RP = 'scripts/report.ts', GS = 'e2e/global-setup.ts', CS = 'scripts/check-steps.ts';
+  SSRF = 'apps/api/src/infrastructure/adapters/http/safeFetch.ts', SR = 'scripts/score-rules.ts', WSC = 'scripts/wave-score.ts', RP = 'scripts/report.ts', GS = 'e2e/global-setup.ts', CS = 'scripts/check-steps.ts', V9 = 'db/migrations/0009_deleted_sessions.sql', CWC = 'scripts/crosswalk-check.ts';
 const M: [string, string, string][] = [
   [A, 'Math.max(0.25, 0.25 * mean)', '1e-4'], [A, 'cusumPos: fired ? 0 : pos', 'cusumPos: pos'], [A, 's.sampleCount >= p.warmup', 'true'], [A, 'const clipped = warm ?', 'const clipped = !warm ?'],
   [C, 'age < 0 ||', ''], [C, '`${c.userId}:${c.localDay}`', '`${c.userId}`'], [C, 'if (!held || better(c, held)) daily', 'daily'],
@@ -33,7 +33,7 @@ const M: [string, string, string][] = [
   // add_to_circle is redefined in 0004, so its limits are broken there; the 0002 version no longer runs.
   [F, '>= 25 THEN', '>= 99 THEN'], [F, "PERFORM 1 FROM app.users WHERE user_id = app.uid() FOR UPDATE;\n  SELECT user_id INTO m", 'SELECT user_id INTO m'], [T, 'coalesce(prev, 0) * (1', '0 * (1'], [T, 'AND kind = p_kind AND expires_at', 'AND expires_at'], [T, 'CHECK (adult)', ''], [T, "interval '300 seconds'", "interval '9000 seconds'"],
   [R, "set_config('app.current_user_id', $1, true)", "set_config('app.current_user_id', $1, false)"], [R, "await c.query('SET LOCAL ROLE echo_authenticated')", "await c.query('SET ROLE echo_authenticated')"],
-  [S, "(r.kind !== 'WEB') === Boolean(bearer)", 'true'], [S, 'from ? from !== origin : Boolean(req.headers.cookie)', 'false'], [S, 'from ? from !== origin : Boolean(req.headers.cookie)', 'from ? from !== origin : false'], [S, 'cfg.stepUp && !req.session.fresh', 'false'], [S, "req.session.kind === 'EXTENSION' && !cfg.extension", 'false'], [S, "if (!req.session) throw new HttpError(401, 'SIGN_IN');", ''], [S, 'const who = req.session ?', 'const who = false ?'],
+  [S, "(r.kind !== 'WEB') === Boolean(bearer)", 'true'], [S, 'from ? from !== origin : Boolean(req.headers.cookie)', 'false'], [S, 'from ? from !== origin : Boolean(req.headers.cookie)', 'from ? from !== origin : false'], [S, 'cfg.stepUp && !req.session.fresh', 'false'], [S, "req.session.kind === 'EXTENSION' && !cfg.extension", 'false'], [S, "    if (!req.session) {\n", '    if (false) {\n'], [S, 'const who = req.session ?', 'const who = false ?'],
   [H, 'req.query.state !== f.state', 'false'], [H, 'claims.nonce !== f.nonce', 'false'], [OIDC, 'audience: c.clientId, ', ''], [H, '|| !recent', ''], [H, 'Number(known) !== s.userId ||', ''], [OIDC, 'code_verifier: verifier', "code_verifier: ''"], [H, 'if (devAuth) app.post', 'app.post'],
   [O, "if (!isOpen((await self(c)).zone, at))", 'if (false)'], [O, 'WHERE user_id = app.uid() AND domain=$1 FOR UPDATE', 'WHERE user_id = app.uid() AND domain=$1'], [O, 'q && isSecretText(q) ? undefined : q', 'q'], [O, 'q !== undefined && isSpecialCategory(q)', 'false'], [O, "if (isGpc(req)) await c.query('SELECT app.apply_gpc()');", ''], [O, 'g.sensitive && !u.sensitive_consent', 'false'], [O, "await c.query('SELECT app.refresh_draft($1,$2,$3,$4)', [entity, n, cardProof, unit]);", ''],
   [P, 'g.allowed && !g.sensitive', 'g.allowed'], [P, 'step > 0 && step < 5', 'step > 0'],
@@ -99,8 +99,8 @@ const M: [string, string, string][] = [
   // Wave 2B: continuity gate, phone offline store and outbox, share inbox, step-up, notifications, native config.
   [PS, "AND NOT EXISTS (SELECT 1 FROM app.blocks b WHERE (b.blocker_id, b.blocked_id) IN ((i.member_id, o.user_id), (o.user_id, i.member_id)))", ''],
   [OB, 'status === 0 || status === 401', 'status === 401'], [OB, "{ 'idempotency-key': item.idem_key }", "{ 'idempotency-key': this.newKey() }"],
-  [OB, '    if (item.next_at > now) break;\n', ''], [OB, "String((e as Error).message).slice(0, 200), item.id]);\n        break;", "String((e as Error).message).slice(0, 200), item.id]);"],
-  [OB, 'if (item.attempts > 0 && now - item.created_at > KEY_LIFETIME_MS)', 'if (now - item.created_at > KEY_LIFETIME_MS)'], [OB, 'this.flight ??= this.drain(send, owner)', 'this.flight = this.drain(send, owner)'],
+  [OB, '    if (item.next_at > now) break;\n', ''], [OB, 'mayHaveApplied(status) ? now : null, item.id]);\n        break;', 'mayHaveApplied(status) ? now : null, item.id]);'],
+  [OB, 'if (item.reached_at !== null && now - item.reached_at > KEY_LIFETIME_MS)', 'if (item.attempts > 0 && now - item.created_at > KEY_LIFETIME_MS)'], [OB, 'this.flight ??= this.drain(send, owner)', 'this.flight = this.drain(send, owner)'],
   [OB, "if (!/^[A-Za-z0-9_-]{16,64}$/.test(key)) throw new Error('bad idempotency key');", ''],
   [CI_, "if (typeof v !== 'string' || !v) throw", "if (typeof v !== 'string') throw"], [CI_, '/^[0-9a-f]{64}$/', '/^[0-9a-f\'"]{62,64}$/'],
   [SI, '    try { await save(p); f.delete(); n++; } catch { /* stays for the next drain */ }', '    try { await save(p); n++; } catch { /* stays for the next drain */ } finally { f.delete(); }'],
@@ -125,8 +125,8 @@ const M: [string, string, string][] = [
   [SE, "  await mark({ how, who, stage: 'TOKEN' });\n", ''], [SE, "  await wipeOffline({ owner: who, keepCaptures: how === 'EXPIRED' });\n", ''], [SE, '  await clearSharedFiles();\n', ''],
   [SE, '  setOwner(null); setTelemetry(false);', '  setTelemetry(false);'], [SE, "  } else forgetPushToken();", '  }'],
   [SE, 'ending ??= (async () =>', 'ending = (async () =>'],
-  [APPX, "if (e instanceof ApiError && e.status === 401) await end('EXPIRED').catch(() => undefined);\n      toast", 'toast'],
-  [APPX, "    } catch (e) { if (e instanceof ApiError && e.status === 401) await end('EXPIRED').catch(() => undefined); else toast(explain(e)); }", '    } catch (e) { toast(explain(e)); }'],
+  [APPX, "if (e instanceof ApiError && e.status === 401) await end(endingFor(e.reason)).catch(() => undefined);\n      toast", 'toast'],
+  [APPX, "    } catch (e) { if (e instanceof ApiError && e.status === 401) await end(endingFor(e.reason)).catch(() => undefined); else toast(explain(e)); }", '    } catch (e) { toast(explain(e)); }'],
   [APPX, '      await finishPendingWipe();\n', ''],
   // Wave 2B review: the scorecard fails closed (findings 2 to 8, 10 to 12).
   [WSC, "add({ cat, name, value: `MISSING: ${why.get(needs) ?? `reports/${needs}`}; ${how}`, target, score: 0, gate: true, pass: false,", "add({ cat, name, value: `MISSING: ${why.get(needs) ?? `reports/${needs}`}; ${how}`, target, score: null,"],
@@ -142,7 +142,7 @@ const M: [string, string, string][] = [
   // The feed reads by author through UNIQUE (user_id, publish_day) (plan gate, CI run 47129976674).
   [O, 'FROM (SELECT app.uid() AS author UNION SELECT i.owner_id FROM app.inner_circle i WHERE i.member_id = app.uid()) a\n      JOIN app.published_cards p ON p.user_id = a.author AND', 'FROM app.published_cards p JOIN (SELECT 1) a ON'],
   // Wave 5: multi-language secrets and special categories (E-7, D10-10, D05-04).
-  [G, ' || SECRET_NEAR.test(t)', ''], [G, 'luhn(asciiDigits(t))', 'luhn(t)'], [G, ' || SPECIAL_WORD.test(t)', ''], [G, "pin(?![\\\\s_.-]?code|", "pin(?!"],
+  [G, ' || SECRET_NEAR.test(t)', ''], [G, 'luhn(asciiDigits(t))', 'luhn(t)'], [G, ' || SPECIAL_WORD.test(t)', ''], [G, "pin(?![\\\\s_.-]?code|", "pin(?!"], [G, "['otp', PIN, PIN_CODE, 'password',", "['otp', PIN, 'password',"],
   [G, '|${NUMBER}[^\\\\p{Nd}]{0,24}(?:${SECRET_WORD.source})`', '`'],
   // Wave 5: SSRF guard (D08-13).
   [SSRF, "['169.254.0.0', 16], ", ''], [SSRF, "['fc00::', 7], ", ''], [SSRF, "['64:ff9b::', 96], ", ''],
@@ -182,18 +182,42 @@ const M: [string, string, string][] = [
   // Owner decisions, 2026-12-04: waiting captures go after 30 days (warned in the last 2), Discard asks first, and
   // neither touches the signed-in person's own.
   [OB, 'HELD_LIMIT_MS = 30 * 86_400_000', 'HELD_LIMIT_MS = 31 * 86_400_000'], [OB, 'HELD_WARN_MS = 2 * 86_400_000', 'HELD_WARN_MS = 3 * 86_400_000'],
-  [OB, '    await this.pruneHeld(owner());\n', ''], [OB, '    await this.pruneHeld(except);\n', ''],
+  [OB, '    await this.pruneHeld(first);\n', ''], [OB, '    await this.pruneHeld(except);\n', ''],
   [OB, "held_since <= ? AND (? IS NULL OR owner <> ?)', [this.now() - HELD_LIMIT_MS, except, except]", "held_since <= ?', [this.now() - HELD_LIMIT_MS]"],
   [OB, "\"DELETE FROM outbox WHERE path = '/v1/capture' AND (? IS NULL OR owner <> ?)\", [except, except]", "\"DELETE FROM outbox WHERE path = '/v1/capture'\", []"],
-  [OB, "if (item.held_since !== null) await this.db.run('UPDATE outbox SET held_since = NULL WHERE id = ?', [item.id]);", ''],
-  [OB, "if (item.held_since === null) await this.db.run('UPDATE outbox SET held_since = ? WHERE id = ?', [this.now(), item.id]);", ''],
-  [LDB, "    if (scope.keepCaptures) await q.run('UPDATE outbox SET held_since = ? WHERE held_since IS NULL AND (? IS NULL OR owner = ?)', [now, scope.owner, scope.owner]);\n", ''],
+  [OB, "    if (first !== null) await this.db.run('UPDATE outbox SET held_since = NULL WHERE owner = ? AND held_since IS NOT NULL', [first]);\n", ''],
+  [LDB, "    if (scope.keepCaptures) await q.run('UPDATE outbox SET held_since = ? WHERE owner = ? OR (? IS NULL AND held_since IS NULL)', [now, scope.owner, scope.owner]);\n", ''],
   [LDB, "if (v === 2) await q.exec('ALTER TABLE outbox ADD COLUMN held_since INTEGER');", "if (false) await q.exec('');"],
   [APPX, 'onPress={() => setConfirming(true)} />}', 'onPress={() => void discardHeldCaptures()} />}'], [APPX, '{h.endingSoon > 0 && <T', '{false && <T'],
   // Finding 8: postal PIN wordings are addresses; a bare PIN and number stays a credential.
   [G, '(?<!(?:postal|area|zip)[\\\\s-]+)pin', 'pin'], [G, '|\\\\s*(?:no\\\\.?|number)\\\\s*[:#-]?\\\\s*${POSTAL_CODE}', ''],
   [G, '|\\\\s*[:#-]?\\\\s*[1-9]\\\\p{Nd}{2}\\\\s\\\\p{Nd}{3}(?!\\\\p{Nd}))`;', ')`;'], [G, "const POSTAL_CODE = '[1-9]", "const POSTAL_CODE = '[0-9]?"],
-  [G, "'पिन(?![\\\\s-]?(?:", "'पिन(?!\\\\s?(?:"], [SR, '      else if (file.test(e.name)) n +=', "      else if (file.test(e.name) && !p.startsWith('scripts/')) n +="],
+  [G, '`पिन(?!${INDIC_CODE})`', "'पिन'"], [SR, '      else if (file.test(e.name)) n +=', "      else if (file.test(e.name) && !p.startsWith('scripts/')) n +="],
+  // Final review of Wave 2B: offline tries never start the 23-hour rule (finding 1), the owner's captures stop waiting
+  // all at once and an expiry restarts their clock (finding 2), clockless captures start waiting (finding 9), and the
+  // postal PIN wordings are exempt only with a postal code and never beside a banking word (finding 3).
+  [OB, 'if (item.reached_at !== null && now - item.reached_at > KEY_LIFETIME_MS)', 'if (item.reached_at !== null && now - item.reached_at >= KEY_LIFETIME_MS)'],
+  [OB, 'mayHaveApplied(status) ? now : null, item.id]', 'now, item.id]'], [OB, 'mayHaveApplied(status) ? now : null, item.id]', 'null, item.id]'],
+  [OB, 'status === 408 || status === 409 || status >= 500', 'status >= 500'], [OB, 'reached_at = coalesce(reached_at, ?)', 'reached_at = ?'],
+  [OB, "WHERE held_since IS NULL AND path = '/v1/capture' AND (? IS NULL OR owner <> ?)\", [this.now(), except, except]);", "WHERE 0\", []);"],
+  [OB, "WHERE held_since IS NULL AND path = '/v1/capture' AND (? IS NULL OR owner <> ?)\", [this.now(), except, except]);", "WHERE held_since IS NULL AND path = '/v1/capture'\", [this.now()]);"],
+  [LDB, "WHERE owner = ? OR (? IS NULL AND held_since IS NULL)', [now, scope.owner, scope.owner]", "WHERE held_since IS NULL AND (? IS NULL OR owner = ?)', [now, scope.owner, scope.owner]"],
+  [LDB, "if (v === 2 || v === 3) await q.exec('ALTER TABLE outbox ADD COLUMN reached_at INTEGER');", "if (v === 2) await q.exec('ALTER TABLE outbox ADD COLUMN reached_at INTEGER');"],
+  [SC, '    for (const i of x.expired) toast(', '    for (const i of [] as typeof x.expired) toast('],
+  [G, ' || BANKING_PIN(t)', ''], [G, 'BANK_WORD.test(t) && ', ''], [G, "'upi', 'atm', ", ''],
+  [G, '|(?![^\\\\p{Nd}]{0,24}\\\\p{Nd}))`', ')`'], [G, '(?:कोड|কোড|కోడ్|ಕೋಡ್)${POSTAL_AFTER}`', '(?:कोड|কোড|కోడ్|ಕೋಡ್)`'],
+  // Final review of Wave 2B, finding 8: a deleted account is told apart from an expired session (migration 0009).
+  [V9, "CREATE TRIGGER remember_deleted_sessions BEFORE DELETE ON app.users FOR EACH ROW EXECUTE FUNCTION app.remember_deleted_sessions();", ''],
+  [V9, 'WHERE s.user_id = OLD.user_id AND s.expires_at > now()', 'WHERE s.user_id = OLD.user_id'],
+  [V9, "AND deleted_at > now() - interval '31 days' $$;", '$$;'], [V9, "WHERE deleted_at < now() - interval '31 days' LIMIT lim", 'WHERE false LIMIT lim'],
+  [S, "throw new HttpError(401, 'SIGN_IN', gone ? { reason: gone } : {});", "throw new HttpError(401, 'SIGN_IN');"],
+  [SE, "(reason === 'ACCOUNT_DELETED' ? 'DELETED' : 'EXPIRED')", "'EXPIRED'"], [SE, "keepCaptures: how === 'EXPIRED' });", "keepCaptures: how !== 'SIGN_OUT' });"],
+  [APPX, 'await end(endingFor(e.reason)).catch(() => undefined); else toast', "await end('EXPIRED').catch(() => undefined); else toast"],
+  // Final review of Wave 2B, findings 6 and 10: the crosswalk is checked for completeness; links are hashed, not followed.
+  [CWC, "if (item && !has(`P${phase}.${item[1]}`)) errors.push", 'if (false) errors.push'], [CWC, "if (!has(`S${stage[1]}`)) errors.push", 'if (false) errors.push'],
+  [CWC, " || new RegExp(`^${prefix.replace('.', '\\\\.')}[a-z]$`).test(r)", ''], [CWC, 'r === prefix || r.startsWith(`${prefix}.`)', 'r.startsWith(prefix)'],
+  [SR, "proven: ids.length > 0 && ids.every(", 'proven: ids.some('], [SR, 'proven: ids.length > 0 && ', 'proven: '],
+  [RP, "st.isSymbolicLink() ? `link:${readlinkSync(p)}` : ", ''],
 ];
 // Vitest leaves apps/mobile out (vitest.config.ts) and no Vitest test imports it, so a mutation inside the phone app
 // can only be caught by the phone's Jest suite; skipping Vitest for those saves minutes without losing a catch.

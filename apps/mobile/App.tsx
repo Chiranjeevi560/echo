@@ -9,7 +9,7 @@ import { api, ApiError, explain, flush, loadToken, newSession, setTelemetry, tra
 import { Friends, Log, PURPOSES, saveCapture, Tonight, You, type Ctx, type Me, type Privacy } from './src/screens';
 import { registerPushToken } from './src/notifications';
 import { discardHeldCaptures, heldCaptures, replay, setOwner } from './src/offline';
-import { endSession, finishPendingWipe, rememberOwner } from './src/session';
+import { type Ending, endingFor, endSession, finishPendingWipe, rememberOwner } from './src/session';
 import { mark, useMarkFirstFrame } from './src/perf';
 import { drainSharedFiles, shareFromLink } from './src/shareInbox';
 import { parseShare, type SharedPayload } from './src/capture';
@@ -26,11 +26,11 @@ function Shell() {
   /* Every way a session ends (Sign out, a 401 from an expired or revoked session, account deletion) does the same
      full wipe in endSession (src/session.ts). The screen goes back to sign-in even if a step of the wipe failed;
      the wipe is then finished at the next start. */
-  const end = useCallback(async (how: 'SIGN_OUT' | 'EXPIRED') => { setMe(null); await endSession(how); }, []);
+  const end = useCallback(async (how: Ending) => { setMe(null); await endSession(how); }, []);
   const signOut = useCallback(() => end('SIGN_OUT'), [end]);
   const run = useCallback(async (fn: () => Promise<unknown>) => {
     try { await fn(); } catch (e) {
-      if (e instanceof ApiError && e.status === 401) await end('EXPIRED').catch(() => undefined);
+      if (e instanceof ApiError && e.status === 401) await end(endingFor(e.reason)).catch(() => undefined);
       toast(explain(e));
     }
   }, [toast, end]);
@@ -41,7 +41,7 @@ function Shell() {
         const m = await api<Me>('GET', '/v1/me'); setOwner(m.userId); await rememberOwner(m.userId); setMe(m);
         setTelemetry(m.privacy.taste && !m.privacy.ghost); track({ type: 'SESSION_START', surface: 'app' }); mark('signed-in');
       }
-    } catch (e) { if (e instanceof ApiError && e.status === 401) await end('EXPIRED').catch(() => undefined); else toast(explain(e)); }
+    } catch (e) { if (e instanceof ApiError && e.status === 401) await end(endingFor(e.reason)).catch(() => undefined); else toast(explain(e)); }
     setReady(true);
   }, [toast, end]);
   // Runs once: boot only changes if toast does, and toast is stable.

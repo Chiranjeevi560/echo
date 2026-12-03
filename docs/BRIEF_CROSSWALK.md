@@ -8,7 +8,11 @@ Every item of `docs/BIGTECH_MASTER_PROMPT.md` (Parts 4 to 8) mapped to the contr
 - **Status lives only in the matrix.** This file says *which* controls prove an item, never whether they pass, so
   the two can never disagree. To see how an item is doing, read its controls in the matrix.
 - Every row names at least one control (`D08-13`) or one ADR (`ADR 0007`). `npm run check` fails otherwise, and
-  fails if a named control or ADR does not exist (`scripts/crosswalk-check.ts`).
+  fails if a named control or ADR does not exist (`scripts/crosswalk-check.ts`). It also fails if a stage of Part 4,
+  a phase of Part 5 or a numbered build item of a phase (Phase 2 item 6 is `P2.6`, `P2.6a` ...) has no row.
+  Whether a row names the *right* control is still checked by people: builders and reviewers.
+- A row is **proven** only when every control it names is `VERIFIED_100`; the wave scorecard lists its wave's rows
+  that way, computed from the matrix (final review of Wave 2B, finding 4).
 - **Builders** pick their wave's scope from the rows whose Wave column names it, and update the controls in the
   same commit as the proof. A new brief item gets a row here and a control in the matrix in the same commit.
 - **Reviewers** check the wave's rows: an item claimed but unproven, or in scope but missing, is a finding.
@@ -31,6 +35,7 @@ Wave column: `1` (Wave 1, Sprint 1, 1.5), `2A`, `2B`, `2C`, `5A`, `6`, `L` (laun
 | S3.4 | Inline validation, no dead-end sheets, designed screen states | D03-16 | 2C |
 | S3.5 | Every string in the catalogue | D15-08 | 5A |
 | S4 | Architecture decisions in ADRs | D01-12 | All |
+| S5 | Build: phases 1 to 10 in small commits, each green in CI | D11-09 | All |
 | S6 | Six exit gates per wave | D11-09, D11-07 | All |
 | S7 | Harden: OWASP maps, audit, fuzzing, pen test | D08-17, D08-18, D08-19, D11-17 | 6 |
 | S8.1 | TestFlight and Play closed test (12 testers, 14 days) | D15-07 | L |
@@ -55,9 +60,10 @@ Wave column: `1` (Wave 1, Sprint 1, 1.5), `2A`, `2B`, `2C`, `5A`, `6`, `L` (laun
 | Ref | Brief item | Controls or ADR | Wave |
 |---|---|---|---|
 | P1.1 | Hexagonal modular monolith | D01-04, D01-01 | 2A |
-| P1.2 | Ports for every vendor (attestation, crash, email, KMS still to add) | D01-05, D01-13, D15-06, D13-05, D08-22 | 2A, 5A |
+| P1.2 | Ports for every vendor (crash, email, KMS still to add) | D01-05, D01-13, D13-05, D08-22 | 2A, 5A |
+| P1.2b | Attestation port (App Attest, Play Integrity) | D15-06 | 6 |
 | P1.3 | Inward-dependency and firewall lint rules | D01-03, D01-13, D07-01 | 2A |
-| P1.4a | One request clock | D05-05 | 2A |
+| P1.4a | One request clock | D01-14 | 2A |
 | P1.4b | Error envelope | D01-08 | 2A |
 | P1.4c | Idempotency keys | D01-09 | 2A |
 | P1.4d | Transactional outbox | D01-10 | 2A |
@@ -81,7 +87,7 @@ Wave column: `1` (Wave 1, Sprint 1, 1.5), `2A`, `2B`, `2C`, `5A`, `6`, `L` (laun
 | P2.6a | iOS share extension and Android share receiver | D02-12, D02-13 | 2B |
 | P2.6b | Virtualized lists, text scaling, screen readers | D02-14, D02-17, D02-18 | 2C |
 | P2.6c | Widget, Live Activity, App Intents | D02-22 | Later |
-| P2.6d | Push with quiet hours | D02-15, D14-13 | 2B |
+| P2.6d | Push with quiet hours (push gated by uplift is P8.4) | D02-15 | 2B |
 | P2.6e | Universal Links and App Links | D02-16 | Ext |
 | P2.7a | Keychain and Keystore tokens, biometric step-up | D02-10, D02-11 | 5A |
 | P2.7b | App Attest, DeviceCheck, Play Integrity | D15-06 | 6 |

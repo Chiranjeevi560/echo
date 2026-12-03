@@ -13,5 +13,6 @@
 | [0009](0009-wave-2b-scorecard-webkit-phone.md) | Wave 2B: computed scorecard, catalog continuity gate, WebKit over TLS, phone offline store, outbox, share targets, step-up, notifications | Accepted |
 | [0010](0010-wave-2b-review-fixes.md) | Wave 2B review fixes: one way a session ends (wipe, store ownership, session-bound push tokens), real store transactions, a scorecard that fails closed, every table classified | Accepted |
 | [0011](0011-expired-sessions-keep-captures.md) | Expired sessions keep the person's captures for them (owner decision); two-stage session-end marker; complete-report, no-bypass, no-round-up scorecard; SSRF total deadline and real-socket tests | Accepted |
+| [0012](0012-wave-2b-close-out.md) | Wave 2B close-out: the 23-hour rule starts only when the server may have applied a request; one waiting clock per person; postal PIN wordings never shelter a banking PIN; deleted accounts told apart from expiry; honest crosswalk claims | Accepted |
 
 A test (`apps/api/test/architecture.test.ts`) fails when an ADR file is missing from this index.

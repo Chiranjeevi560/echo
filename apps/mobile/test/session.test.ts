@@ -19,7 +19,7 @@ jest.mock('../src/offline', () => ({
 }));
 jest.mock('../src/shareInbox', () => ({ clearSharedFiles: jest.fn(async () => { mockSteps.push('shares cleared'); return 0; }) }));
 /* eslint-disable @typescript-eslint/no-require-imports */
-const { endSession, finishPendingWipe, OWNER, rememberOwner, WIPE_PENDING } = require('../src/session') as typeof import('../src/session');
+const { endingFor, endSession, finishPendingWipe, OWNER, rememberOwner, WIPE_PENDING } = require('../src/session') as typeof import('../src/session');
 const { wipeOffline } = require('../src/offline') as { wipeOffline: jest.Mock };
 /* eslint-enable @typescript-eslint/no-require-imports */
 beforeEach(() => { mockSteps.length = 0; mockStore.clear(); mockOwner = null; jest.clearAllMocks(); });
@@ -32,6 +32,20 @@ it('an expired or revoked session (401) wipes as Sign out does, but keeps the pe
   await endSession('EXPIRED');
   expect(mockSteps).toEqual([marker('EXPIRED', '7', 'TOKEN'), 'owner=null', 'telemetry=false', 'push forgotten', 'token=null', `store ${OWNER}=null`,
     marker('EXPIRED', '7', 'DATA'), 'offline wiped {"owner":"7","keepCaptures":true}', 'shares cleared', `store ${WIPE_PENDING}=null`]);
+});
+it('a 401 that says the account was deleted removes everything of the person, kept captures included, and calls no server (finding 8)', async () => {
+  await signedIn(7);
+  await endSession('DELETED');
+  expect(mockSteps).toEqual([marker('DELETED', '7', 'TOKEN'), 'owner=null', 'telemetry=false', 'push forgotten', 'token=null', `store ${OWNER}=null`,
+    marker('DELETED', '7', 'DATA'), 'offline wiped {"owner":"7","keepCaptures":false}', 'shares cleared', `store ${WIPE_PENDING}=null`]);
+});
+it('a 401 means DELETED only when the server says ACCOUNT_DELETED; anything else is an expiry', () => {
+  expect([endingFor('ACCOUNT_DELETED'), endingFor(undefined), endingFor('OTHER')]).toEqual(['DELETED', 'EXPIRED', 'EXPIRED']);
+});
+it('a DELETED wipe interrupted by a crash is finished as DELETED at the next start', async () => {
+  mockStore.set(WIPE_PENDING, JSON.stringify({ how: 'DELETED', who: '7', stage: 'DATA' }));
+  await finishPendingWipe();
+  expect(wipeOffline).toHaveBeenCalledWith({ owner: '7', keepCaptures: false });
 });
 it('a 401 at start, before /v1/me has named anyone, keeps the captures of the person who was signed in', async () => {
   await signedIn(7); mockOwner = null; // a fresh start: nothing in memory, the stored owner only
