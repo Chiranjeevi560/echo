@@ -1,0 +1,13 @@
+# Ghost Mode records nothing, shares included.
+appId: app.echo.mobile
+---
+- launchApp
+- tapOn:
+    id: ghost
+- assertVisible: "Ghost Mode on. Nothing is recorded."
+- openLink: "echo://share?text=Ghost%20test%20https%3A%2F%2Fa.co%2Fghost&title=Ghost%20test"
+- tapOn:
+    id: save-share
+- assertVisible: "Ghost Mode is on, so that share was not saved."
+- tapOn:
+    id: ghost

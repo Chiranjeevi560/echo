@@ -1,0 +1,18 @@
+# Android share receiver output (D02-13): the Kotlin activity turns a share into this link; opening it directly
+# checks the app side. Because any app could open such a link, Echo shows it and saves only after "Save".
+# The full path (Share button in YouTube or Chrome, pick Echo) is a manual step.
+appId: app.echo.mobile
+---
+- launchApp
+- openLink: "echo://share?text=Lofi%20set%20https%3A%2F%2Fyoutu.be%2Fmaestro2&title=Lofi%20set"
+- assertVisible: "Save to your log?"
+- assertVisible: "Lofi set"
+- tapOn:
+    id: save-share
+- assertVisible: "Saved to your log"
+- tapOn:
+    id: n-log
+- extendedWaitUntil:
+    visible: "Lofi set"
+    timeout: 30000
+- takeScreenshot: 03-shared

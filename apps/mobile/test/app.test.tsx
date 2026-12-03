@@ -1,0 +1,57 @@
+/* The app shell's handling of shares (D02-12, D02-13): a link share is shown and saved only on "Save"; the link the
+   app was opened with is handled once; Ghost Mode drops shares. */
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { Linking } from 'react-native';
+import App from '../App';
+
+jest.mock('../src/SwipeCard', () => ({ SwipeCard: () => null }));
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default);
+jest.mock('../src/notifications', () => ({ registerPushToken: jest.fn().mockResolvedValue('NO_PROJECT'), unregisterPushToken: jest.fn(), reminderIsOn: jest.fn().mockResolvedValue(false), setReminder: jest.fn() }));
+jest.mock('../src/shareInbox', () => ({ ...jest.requireActual('../src/shareInbox'), drainSharedFiles: jest.fn().mockResolvedValue(0) }));
+jest.mock('../src/offline', () => ({ offline: jest.fn().mockResolvedValue(null), onReplay: jest.fn(() => () => undefined), queue: jest.fn().mockResolvedValue('QUEUED'), replay: jest.fn().mockResolvedValue(null), wipeOffline: jest.fn(), loadWithSnapshot: jest.fn(async (_n: string, l: () => Promise<unknown>) => ({ data: await l(), savedAt: null })) }));
+const mockMe = { handle: 'chiru', privacy: { taste: true, ads: false, partner: false, sensitive: false, ghost: false }, gpc: false, needsChoice: false, needsTerms: false };
+jest.mock('../src/api', () => ({
+  api: jest.fn(async (_m: string, path: string) => (path === '/v1/me' ? mockMe : path === '/v1/drafts' ? { open: false, posted: false, drafts: [] } : {})),
+  ApiError: class extends Error {}, explain: (e: Error) => e.message, flush: jest.fn(), loadToken: jest.fn().mockResolvedValue(true), newSession: jest.fn(),
+  saveToken: jest.fn(), setTelemetry: jest.fn(), track: jest.fn(), withStepUp: (f: () => unknown) => f(), API_URL: '',
+}));
+/* eslint-disable @typescript-eslint/no-require-imports */
+const { queue } = require('../src/offline') as { queue: jest.Mock };
+/* eslint-enable @typescript-eslint/no-require-imports */
+const LINK = 'echo://share?text=Lofi%20set%20https%3A%2F%2Fyoutu.be%2Fabc&title=Lofi%20set';
+let urlHandler: ((e: { url: string }) => void) | null = null;
+beforeEach(() => {
+  jest.clearAllMocks(); mockMe.privacy.ghost = false;
+  jest.spyOn(Linking, 'getInitialURL').mockResolvedValue(LINK);
+  jest.spyOn(Linking, 'addEventListener').mockImplementation(((_t: string, h: (e: { url: string }) => void) => { urlHandler = h; return { remove: () => undefined }; }) as never);
+});
+
+describe('shares arriving as links', () => {
+  it('are shown first, saved only on Save, and the opening link is handled once', async () => {
+    await render(<App />);
+    expect(await screen.findByText('Save to your log?')).toBeTruthy();
+    expect(screen.getByText('Lofi set')).toBeTruthy();
+    expect(queue).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByTestId('save-share'));
+    await waitFor(() => expect(queue).toHaveBeenCalledWith('POST', '/v1/capture', { url: 'https://youtu.be/abc', title: 'Lofi set' }, 'Lofi set'));
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    expect(screen.queryByText('Save to your log?')).toBeNull(); // the same opening link is not offered again
+    expect(Linking.getInitialURL).toHaveBeenCalledTimes(1);
+  });
+  it('"Don\'t save" saves nothing', async () => {
+    await render(<App />);
+    await screen.findByText('Save to your log?');
+    await fireEvent.press(screen.getByText("Don't save"));
+    expect(queue).not.toHaveBeenCalled();
+  });
+  it('a later link while the app is open is offered too; Ghost Mode drops it', async () => {
+    (Linking.getInitialURL as jest.Mock).mockResolvedValue(null); mockMe.privacy.ghost = true;
+    await render(<App />);
+    await waitFor(() => expect(urlHandler).not.toBeNull());
+    await act(async () => { urlHandler!({ url: LINK }); });
+    await fireEvent.press(await screen.findByTestId('save-share'));
+    expect(await screen.findByText('Ghost Mode is on, so that share was not saved.')).toBeTruthy();
+    expect(queue).not.toHaveBeenCalled();
+  });
+});

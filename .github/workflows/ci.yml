@@ -41,6 +41,8 @@ jobs:
           - { name: mutation 3 of 4, run: MUTATE_SHARD=3/4 npm run mutate }
           - { name: mutation 4 of 4, run: MUTATE_SHARD=4/4 npm run mutate }
           - { name: browser, run: npx playwright install --with-deps chromium firefox webkit && npm run e2e }
+          # expo prebuild for iOS and Android, then checks permissions, the share targets and SQLCipher (no compile)
+          - { name: native config, run: node scripts/native-check.ts }
     name: ${{ matrix.name }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6

@@ -8,7 +8,9 @@ const A = 'packages/shared/src/math/anomalyCusumEwma.ts', C = 'packages/shared/s
   N = 'db/migrations/0005_sprint1.sql', W = 'apps/api/src/infrastructure/adapters/postgres/worker.ts', MAIN = 'apps/api/src/main.ts', X = 'db/migrations/0006_clock_and_pages.sql',
   V = 'db/migrations/0007_platform.sql', I = 'apps/api/src/infrastructure/http/idempotency.ts', DEP = 'apps/api/src/infrastructure/http/deprecation.ts',
   FL = 'apps/api/src/domain/flags.ts', ESL = 'eslint.config.js', PL = 'apps/api/src/infrastructure/adapters/memory/pglite.ts', VS = 'packages/shared/src/math/vectorSearch.ts',
-  OIDC = 'apps/api/src/infrastructure/adapters/oauth/oidc.ts';
+  OIDC = 'apps/api/src/infrastructure/adapters/oauth/oidc.ts',
+  OB = 'apps/mobile/src/offline/outbox.ts', CI_ = 'apps/mobile/src/offline/cipher.ts', SI = 'apps/mobile/src/shareInbox.ts', SC = 'apps/mobile/src/screens.tsx',
+  NO = 'apps/mobile/src/notifications.ts', AC = 'apps/mobile/app.config.ts', WS = 'apps/mobile/plugins/withShare.ts', UI = 'apps/mobile/src/ui.tsx', BIO = 'apps/mobile/src/biometric.ts', APPX = 'apps/mobile/App.tsx';
 const M: [string, string, string][] = [
   [A, 'Math.max(0.25, 0.25 * mean)', '1e-4'], [A, 'cusumPos: fired ? 0 : pos', 'cusumPos: pos'], [A, 's.sampleCount >= p.warmup', 'true'], [A, 'const clipped = warm ?', 'const clipped = !warm ?'],
   [C, 'age < 0 ||', ''], [C, '`${c.userId}:${c.localDay}`', '`${c.userId}`'], [C, 'if (!held || better(c, held)) daily', 'daily'],
@@ -91,11 +93,35 @@ const M: [string, string, string][] = [
   [DEP, 'if (!(n.sunsetAt.getTime() > n.deprecatedAt.getTime())) throw', 'if (false) throw'], [FL, 'r.enabled === true', 'true'],
   [VS, '    if (i === skip) continue;\n', ''], [VS, 'for (const key of [h, ...Array.from({ length: this.bits }, (_, b) => h ^ (1 << b))])', 'for (const key of [h])'],
   [ESL, 'const firewall = { group: COMMERCE,', "const firewall = { group: ['**/nothing-here'],"], [PL, "await db.exec('SET ROLE echo_api');", ''],
+  // Wave 2B: continuity gate, phone offline store and outbox, share inbox, step-up, notifications, native config.
+  [V, "  user_id bigint NOT NULL REFERENCES app.users ON DELETE CASCADE,\n  platform text", "  user_id bigint NOT NULL,\n  platform text"],
+  [OB, 'status === 0 || status === 401', 'status === 401'], [OB, "{ 'idempotency-key': item.idem_key }", "{ 'idempotency-key': this.newKey() }"],
+  [OB, '    if (item.next_at > now) break;\n', ''], [OB, "String((e as Error).message).slice(0, 200), item.id]);\n        break;", "String((e as Error).message).slice(0, 200), item.id]);"],
+  [OB, 'if (item.attempts > 0 && now - item.created_at > KEY_LIFETIME_MS)', 'if (now - item.created_at > KEY_LIFETIME_MS)'], [OB, 'this.flight ??= this.drain(send)', 'this.flight = this.drain(send)'],
+  [OB, "if (!/^[A-Za-z0-9_-]{16,64}$/.test(key)) throw new Error('bad idempotency key');", ''],
+  [CI_, "if (typeof v !== 'string' || !v) throw", "if (typeof v !== 'string') throw"], [CI_, '/^[0-9a-f]{64}$/', '/^[0-9a-f\'"]{62,64}$/'],
+  [SI, '    try { await save(p); f.delete(); n++; } catch { /* stays for the next drain */ }', '    try { await save(p); n++; } catch { /* stays for the next drain */ } finally { f.delete(); }'],
+  [SI, "const m = /^echo:\\/\\/share\\/?\\?(.*)$/.exec(link);", "const m = /share\\/?\\?(.*)$/.exec(link);"],
+  [SC, "if (!(await confirmIdentity(reason))) { toast('Not confirmed. Nothing was changed.'); return; }", ''],
+  [SC, "capture((m, path, body) => queue(m as 'POST', path, body, (body as { title?: string }).title), p)", 'capture(api, p)'],
+  [NO, "if (!(await permitted(false))) return 'NO_PERMISSION';", "if (!(await permitted(true))) return 'NO_PERMISSION';"], [NO, 'type: Notifications.SchedulableTriggerInputTypes.DAILY, ...REMINDER_AT', 'type: Notifications.SchedulableTriggerInputTypes.DAILY, hour: 9, minute: 0'],
+  [AC, '    blockedPermissions: [...RESTRICTED_ANDROID_PERMISSIONS],\n', ''], [AC, "['expo-sqlite', { useSQLCipher: true }]", "'expo-sqlite'"],
+  [WS, "app.activity = (app.activity ?? []).filter((a) => a.$['android:name'] !== SHARE_ACTIVITY);", 'app.activity = app.activity ?? [];'],
+  [UI, '<Text testID={testID} accessibilityLiveRegion', '<Text numberOfLines={2} testID={testID} accessibilityLiveRegion'],
+  [SI, 'draining ??= drain(save)', 'draining = drain(save)'], [APPX, 'if (p) { held.current.push(p); setHeldN((n) => n + 1); }', 'if (p) void run(() => takeShare(p));'],
+  [BIO, "if ((await LocalAuthentication.getEnrolledLevelAsync()) === LocalAuthentication.SecurityLevel.NONE) return true;\n  const r", "const r"],
 ];
-const passes = () => spawnSync('npx', ['vitest', 'run'], { stdio: 'ignore' }).status === 0
-  && spawnSync('npx', ['jest', '--ci', 'test/capture.test.ts', 'test/components.test.tsx'], { cwd: 'apps/mobile', stdio: 'ignore' }).status === 0;
+// Vitest leaves apps/mobile out (vitest.config.ts) and no Vitest test imports it, so a mutation inside the phone app
+// can only be caught by the phone's Jest suite; skipping Vitest for those saves minutes without losing a catch.
+const vitest = () => spawnSync('npx', ['vitest', 'run'], { stdio: 'ignore' }).status === 0;
+const jest = () => spawnSync('npx', ['jest', '--ci'], { cwd: 'apps/mobile', stdio: 'ignore' }).status === 0;
+const passes = (file = '') => (file.startsWith('apps/mobile/') || vitest()) && jest();
 // A suite that is already failing would "catch" everything.
-if (!passes()) throw new Error('the unmodified code must pass first');
+if (!passes()) {
+  // Show why, so a flaky or broken baseline is visible in CI instead of a bare failure.
+  spawnSync('npx', ['vitest', 'run'], { stdio: 'inherit' }); spawnSync('npx', ['jest', '--ci'], { cwd: 'apps/mobile', stdio: 'inherit' });
+  throw new Error('the unmodified code must pass first');
+}
 fingerprint(); // of the unmodified code, before any mutation is written
 // MUTATE_FILTER=<regex> re-checks only matching mutations (file and text), e.g. after retargeting some.
 const only = process.env.MUTATE_FILTER ? new RegExp(process.env.MUTATE_FILTER) : null;
@@ -113,7 +139,7 @@ for (const [where, from, to] of run) {
   if (!src.includes(from)) { console.log('STALE   ', f, from); survived++; survivors.push(`STALE ${f} :: ${from.slice(0, 90)}`); continue; }
   try {
     writeFileSync(f, src.replace(from, () => to));
-    if (passes()) { survived++; survivors.push(`${f} :: ${from.slice(0, 90)}`); console.log('SURVIVED', f, '::', from.slice(0, 90)); }
+    if (passes(f)) { survived++; survivors.push(`${f} :: ${from.slice(0, 90)}`); console.log('SURVIVED', f, '::', from.slice(0, 90)); }
   } finally { writeFileSync(f, src); }
 }
 console.log(`${run.length - survived}/${run.length} mutations caught${only ? ' (filtered)' : ''}${shard ? ` (shard ${shard[1]} of ${shard[2]})` : ''}`);

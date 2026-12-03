@@ -1,9 +1,15 @@
+import { FlashList } from '@shopify/flash-list';
 import * as Haptics from 'expo-haptics';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Linking, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import { PURPOSES as SHARED_PURPOSES, REPORT_LABELS, REPORT_REASONS, type Draft as SharedDraft, type DraftsResponse, type FeedItem, type FeedResponse, type LogItem, type Me, type Message, type Person, type Privacy, type SafetyLists } from '@echo/shared/contracts';
 import { api, API_URL, track, withStepUp } from './api';
+import { confirmIdentity } from './biometric';
 import { capture } from './capture';
+import { reminderIsOn, setReminder } from './notifications';
+import { loadWithSnapshot, onReplay, offline, queue } from './offline';
+import type { Item } from './offline/outbox';
+import { perfMarks, useMarkFirstFrame } from './perf';
 import { SwipeCard, type SwipeHandle } from './SwipeCard';
 import { COLLIDE, useTheme } from './theme';
 import { Btn, Card, Field, Panel, Rings, Screen, Sheet, T, Toggle, useToast, type CardData } from './ui';
@@ -12,18 +18,28 @@ export type { Me, Privacy };
 export interface Ctx { me: Me; setPrivacy: (p: Partial<Privacy>) => Promise<void>; go: (tab: string) => void; signOut: () => Promise<void>; run: (fn: () => Promise<unknown>) => Promise<void> }
 type Draft = SharedDraft & CardData;
 
-/* Loads on mount and when asked; errors become a toast. */
-function useLoad<T>(load: () => Promise<T>, ctx: Ctx): [T | null, () => Promise<void>] {
-  const [data, setData] = useState<T | null>(null);
-  const reload = useCallback(() => ctx.run(async () => setData(await load())), [load, ctx]);
+/* Loads on mount and when asked; errors become a toast. With a snapshot name, the last good copy is kept on the
+   phone and shown when offline (savedAt says when it was saved; null means the data is live). */
+function useLoad<T>(load: () => Promise<T>, ctx: Ctx, snapshot?: string): [T | null, () => Promise<void>, number | null] {
+  const [data, setData] = useState<T | null>(null), [savedAt, setSavedAt] = useState<number | null>(null);
+  const reload = useCallback(() => ctx.run(async () => {
+    if (!snapshot) { setData(await load()); return; }
+    const r = await loadWithSnapshot(snapshot, load); setData(r.data); setSavedAt(r.savedAt);
+  }), [load, ctx, snapshot]);
   useEffect(() => { void reload(); }, [reload]);
-  return [data, reload];
+  return [data, reload, savedAt];
+}
+/** Shown when a screen is reading its saved copy because the phone is offline. */
+function OfflineNote({ savedAt }: { savedAt: number | null }) {
+  if (savedAt === null) return null;
+  const at = new Date(savedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  return <T kind="small" muted live>{`Offline. Showing what was saved at ${at}.`}</T>;
 }
 const getDrafts = () => api<DraftsResponse>('GET', '/v1/drafts') as Promise<DraftsResponse & { drafts: Draft[] }>;
 
 export function Tonight({ ctx }: { ctx: Ctx }) {
   const p = ctx.me.privacy, toast = useToast(), card = useRef<SwipeHandle>(null);
-  const [r, reload] = useLoad(getDrafts, ctx);
+  const [r, reload, savedAt] = useLoad(getDrafts, ctx, 'drafts');
   const [hidden, setHidden] = useState<number | null>(null), [compose, setCompose] = useState<Draft | null>(null);
   const pending = useRef<{ id: number; timer: ReturnType<typeof setTimeout> } | null>(null);
   const commit = useCallback(async () => {
@@ -49,6 +65,7 @@ export function Tonight({ ctx }: { ctx: Ctx }) {
   });
   return (
     <Screen>
+      <OfflineNote savedAt={savedAt} />
       <View><T kind="h1">{drafts.length === 1 ? 'Only you can see this' : 'Only you can see these'}</T><T muted>{`${drafts.length} ${drafts.length === 1 ? 'draft' : 'drafts'}. Post one today, or none.`}</T></View>
       <View style={{ height: 350 }}>
         {drafts.slice(1, 3).reverse().map((d) => <View key={d.id} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden style={[StyleSheet.absoluteFill, { bottom: 24, transform: [{ translateY: 12 }, { scale: 0.96 }] }]}><Card c={d} /></View>)}
@@ -118,40 +135,47 @@ type ReportTarget = { kind: 'CARD' | 'MESSAGE' | 'USER'; id: number; what: strin
 const blockOrMute = async (path: 'blocks' | 'mutes', userId: number) => { await api('POST', `/v1/${path}`, { userId }); if (path === 'mutes') track({ type: 'MUTE', surface: 'safety' }); };
 
 const getFeed = () => api<FeedResponse>('GET', '/v1/feed');
+/** A feed row's key: the entity, which appears once per feed (D02-14). */
+export const feedKey = (i: FeedItem): string => String(i.entityId);
 export function Friends({ ctx }: { ctx: Ctx }) {
-  const [r, reload] = useLoad(getFeed, ctx), toast = useToast();
+  const [r, reload, savedAt] = useLoad(getFeed, ctx, 'feed'), toast = useToast();
   const [hidden, setHidden] = useState<number[]>([]), [thread, setThread] = useState<{ id: number; title: string } | null>(null), [reporting, setReporting] = useState<ReportTarget>(null);
   const seen = useRef(new Set<number>());
   const items = (r?.items ?? []).filter((i) => !hidden.includes(i.entityId));
+  useMarkFirstFrame('feed-ready', r !== null);
   useEffect(() => { for (const i of items) if (!seen.current.has(i.entityId)) { seen.current.add(i.entityId); track({ type: 'IMPRESSION', surface: 'feed', entity_id: i.entityId, card_id: i.cards[0]!.cardId }); } }, [items]);
   useEffect(() => { const started = Date.now(); return () => track({ type: 'DWELL', surface: 'feed', dwell_ms: Date.now() - started }); }, []);
+  const row = ({ item: i }: { item: FeedItem }) => {
+    const c = i.cards[0]!, names = i.cards.map((x) => x.who), stack = i.kind === 'COLLISION_STACK';
+    const who = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]!;
+    return (
+      <View style={{ gap: 10, paddingBottom: 16 }}>
+        <T><Text style={{ fontWeight: '700' }}>{who}</Text>{stack ? ' collided' : ''}</T>
+        {stack ? <Collision i={i} /> : <Card c={c} theme={c.theme} style={{ minHeight: 270 }} />}
+        <View style={st.row}>
+          <Btn small quiet label="Thread" a11y={`Thread about ${c.title}`} onPress={() => { track({ type: 'TAP', surface: 'thread', entity_id: i.entityId }); setThread({ id: i.entityId, title: c.title }); }} />
+          <Btn small quiet label="Hide" a11y={`Hide ${c.title}`} onPress={() => { setHidden([...hidden, i.entityId]); track({ type: 'HIDE', surface: 'feed', entity_id: i.entityId }); toast('Hidden'); }} />
+          {i.cards.filter((x) => x.mine).map((x) => <Btn key={x.cardId} small quiet label="Delete my card" onPress={() => void ctx.run(async () => { await api('DELETE', `/v1/cards/${x.cardId}`); await reload(); toast('Deleted'); })} />)}
+          {i.cards.filter((x) => !x.mine).map((x) => [
+            <Btn key={`r${x.cardId}`} small quiet label="Report" a11y={`Report ${x.who}'s card`} onPress={() => setReporting({ kind: 'CARD', id: x.cardId, what: `${x.who}'s card` })} />,
+            <Btn key={`m${x.cardId}`} small quiet label="Mute" a11y={`Mute ${x.who}`} onPress={() => void ctx.run(async () => { await blockOrMute('mutes', x.userId); await reload(); toast(`Muted ${x.who}. They are not told.`); })} />,
+            <Btn key={`b${x.cardId}`} small quiet label="Block" a11y={`Block ${x.who}`} onPress={() => void ctx.run(async () => { await blockOrMute('blocks', x.userId); await reload(); toast(`Blocked ${x.who}. They can no longer see your cards or add you.`); })} />,
+          ])}
+        </View>
+      </View>
+    );
+  };
+  // FlashList (D02-14) recycles rows, so a long feed scrolls without building every card; keys are the entity ids.
   return (
-    <Screen onScroll={(pct) => track({ type: 'SCROLL', surface: 'feed', scroll_pct: pct })}>
-      <T kind="h1">Friends</T>
-      {!r ? <T muted>Loading…</T> : items.map((i) => {
-        const c = i.cards[0]!, names = i.cards.map((x) => x.who), stack = i.kind === 'COLLISION_STACK';
-        const who = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]!;
-        return (
-          <View key={i.entityId} style={{ gap: 10 }}>
-            <T><Text style={{ fontWeight: '700' }}>{who}</Text>{stack ? ' collided' : ''}</T>
-            {stack ? <Collision i={i} /> : <Card c={c} theme={c.theme} style={{ minHeight: 270 }} />}
-            <View style={st.row}>
-              <Btn small quiet label="Thread" a11y={`Thread about ${c.title}`} onPress={() => { track({ type: 'TAP', surface: 'thread', entity_id: i.entityId }); setThread({ id: i.entityId, title: c.title }); }} />
-              <Btn small quiet label="Hide" a11y={`Hide ${c.title}`} onPress={() => { setHidden([...hidden, i.entityId]); track({ type: 'HIDE', surface: 'feed', entity_id: i.entityId }); toast('Hidden'); }} />
-              {i.cards.filter((x) => x.mine).map((x) => <Btn key={x.cardId} small quiet label="Delete my card" onPress={() => void ctx.run(async () => { await api('DELETE', `/v1/cards/${x.cardId}`); await reload(); toast('Deleted'); })} />)}
-              {i.cards.filter((x) => !x.mine).map((x) => [
-                <Btn key={`r${x.cardId}`} small quiet label="Report" a11y={`Report ${x.who}'s card`} onPress={() => setReporting({ kind: 'CARD', id: x.cardId, what: `${x.who}'s card` })} />,
-                <Btn key={`m${x.cardId}`} small quiet label="Mute" a11y={`Mute ${x.who}`} onPress={() => void ctx.run(async () => { await blockOrMute('mutes', x.userId); await reload(); toast(`Muted ${x.who}. They are not told.`); })} />,
-                <Btn key={`b${x.cardId}`} small quiet label="Block" a11y={`Block ${x.who}`} onPress={() => void ctx.run(async () => { await blockOrMute('blocks', x.userId); await reload(); toast(`Blocked ${x.who}. They can no longer see your cards or add you.`); })} />,
-              ])}
-            </View>
-          </View>
-        );
-      })}
-      {r && (items.length ? <T kind="small" muted>That is everyone. One card per friend per day.</T> : <T muted>No cards in the last 3 days. Add people in You, and ask them to add you.</T>)}
+    <View style={{ flex: 1 }}>
+      <FlashList testID="feed" data={r ? items : []} keyExtractor={feedKey} getItemType={(i) => i.kind} renderItem={row}
+        contentContainerStyle={{ padding: 20, paddingBottom: 40 }} keyboardShouldPersistTaps="handled" scrollEventThrottle={250}
+        onScroll={(e) => { const n = e.nativeEvent; track({ type: 'SCROLL', surface: 'feed', scroll_pct: Math.min(100, Math.round(100 * (n.contentOffset.y + n.layoutMeasurement.height) / Math.max(1, n.contentSize.height))) }); }}
+        ListHeaderComponent={<View style={{ gap: 8, paddingBottom: 16 }}><OfflineNote savedAt={savedAt} /><T kind="h1">Friends</T>{!r && <T muted>Loading…</T>}</View>}
+        ListFooterComponent={r ? (items.length ? <T kind="small" muted>That is everyone. One card per friend per day.</T> : <T muted>No cards in the last 3 days. Add people in You, and ask them to add you.</T>) : null} />
       {thread && <Thread {...thread} ctx={ctx} onClose={() => setThread(null)} />}
       <ReportSheet target={reporting} ctx={ctx} onClose={() => setReporting(null)} />
-    </Screen>
+    </View>
   );
 }
 function Collision({ i }: { i: FeedItem }) {
@@ -187,22 +211,43 @@ function Thread({ id, title, ctx, onClose }: { id: number; title: string; ctx: C
 }
 
 const getLog = () => api<{ items: LogItem[] }>('GET', '/v1/log');
+/** Changes written on the phone that have not reached the server yet (the outbox). */
+function useWaiting(): Item[] {
+  const [items, setItems] = useState<Item[]>([]);
+  useEffect(() => {
+    let live = true;
+    const read = () => void offline().then((o) => o?.outbox.pending()).then((p) => { if (live && p) setItems(p); }).catch(() => undefined);
+    read();
+    const off = onReplay(read);
+    return () => { live = false; off(); };
+  }, []);
+  return items;
+}
+/** Captures go through the outbox: saved on the phone at once, sent when there is a connection. */
+export const saveCapture = (p: Parameters<typeof capture>[1]) => capture((m, path, body) => queue(m as 'POST', path, body, (body as { title?: string }).title), p);
+
 export function Log({ ctx }: { ctx: Ctx }) {
   const [r, reload] = useLoad(getLog, ctx), [url, setUrl] = useState(''), [title, setTitle] = useState(''), toast = useToast(), t = useTheme();
+  const waiting = useWaiting().filter((i) => i.path === '/v1/capture');
+  useEffect(() => onReplay((x) => { if (x.sent) void reload(); for (const i of x.rejected) toast(`Could not save “${i.label ?? 'a link'}”.`); }), [reload, toast]);
   return (
     <Screen>
       <View><T kind="h1">Your log</T><T muted>Friends never see this.</T></View>
       <Panel>
         <T kind="h2">Share to Echo</T>
-        <T kind="small" muted>Paste a link, or everything an app shared. Soon you can use the Share button in any app instead.</T>
+        <T kind="small" muted>Use the Share button in any app and pick Echo, or paste a link or everything an app shared.</T>
         <Field label="Link or shared text" value={url} onChangeText={setUrl} autoCapitalize="none" maxLength={2000} />
         <Field label="Title (if it is not in the text)" value={title} onChangeText={setTitle} maxLength={200} />
         <Btn testID="save" label="Save" onPress={() => void ctx.run(async () => {
-          const r = await capture(api, { text: url, title });
+          const r = await saveCapture({ text: url, title });
           if (r === 'NEEDS_TITLE') { toast('Add a full https link and a title.'); return; }
           track({ type: 'SAVE', surface: 'log' }); setUrl(''); setTitle(''); await reload(); toast('Saved to your log');
         })} />
       </Panel>
+      {waiting.length > 0 && <Panel testID="waiting" style={{ gap: 4 }}>
+        <T kind="h2">Waiting to send</T>
+        {waiting.map((i) => <T key={i.id} kind="small">{`${i.label ?? 'A link'}${i.attempts ? ' (will try again)' : ''}`}</T>)}
+      </Panel>}
       {r && (r.items.length ? <Panel style={{ paddingVertical: 6, gap: 0 }}>{r.items.map((i, n) => (
         <View key={i.id} style={[st.row, { paddingVertical: 12, borderTopWidth: n ? StyleSheet.hairlineWidth : 0, borderColor: t.line }]}>
           <View style={{ flex: 1 }}><T>{i.title}</T><T kind="small" muted>{i.sensitive ? 'Sensitive' : i.proof === 'VERIFIED' ? 'Captured automatically' : 'Logged by hand'}</T></View>
@@ -216,6 +261,10 @@ export const PURPOSES = SHARED_PURPOSES;
 const getCircle = () => Promise.all([api<{ people: Person[] }>('GET', '/v1/circle'), api<SafetyLists>('GET', '/v1/safety')]).then(([c, safety]) => ({ ...c, safety }));
 export function You({ ctx }: { ctx: Ctx }) {
   const [r, reload] = useLoad(getCircle, ctx), [add, setAdd] = useState(''), [confirm, setConfirm] = useState(false), [codes, setCodes] = useState<string[] | null>(null), [reporting, setReporting] = useState<ReportTarget>(null), [open, setOpen] = useState<number | null>(null), toast = useToast(), t = useTheme();
+  const [remind, setRemind] = useState<boolean | null>(null);
+  useEffect(() => { void reminderIsOn().then(setRemind).catch(() => setRemind(false)); }, []);
+  /** Face ID, fingerprint or passcode first (D02-11); then the server's own step-up. */
+  const guarded = (reason: string, fn: () => Promise<unknown>) => void ctx.run(async () => { if (!(await confirmIdentity(reason))) { toast('Not confirmed. Nothing was changed.'); return; } await fn(); });
   const lists = r ? [...r.safety.blocked.map((p) => ['blocks', 'Blocked', 'Unblock', p] as const), ...r.safety.muted.map((p) => ['mutes', 'Muted', 'Unmute', p] as const)] : [];
   return (
     <Screen>
@@ -261,18 +310,23 @@ export function You({ ctx }: { ctx: Ctx }) {
         {PURPOSES.map(([k, l, d]) => <Toggle key={k} testID={`sw-${k}`} label={l} text={d} value={ctx.me.privacy[k]} disabled={k === 'partner' && ctx.me.gpc} onChange={(v) => void ctx.run(() => ctx.setPrivacy({ [k]: v }))} />)}
         <T kind="small" muted style={{ marginTop: 8 }}>Turning off Personalization deletes your log, drafts and activity.</T>
       </Panel>
+      <Panel style={{ gap: 0 }}>
+        <Toggle testID="sw-remind" label="Remind me at 9 PM" text="A note on this phone when your drafts open. Nothing is sent to Echo." value={Boolean(remind)} disabled={remind === null}
+          onChange={(v) => void ctx.run(async () => { const r = await setReminder(v); setRemind(r === 'ON'); if (r === 'DENIED') toast('Notifications are off for Echo in Settings.'); })} />
+      </Panel>
       <Panel>
         <T kind="h2">Account</T>
-        <Btn quiet label="Share a copy of my data" onPress={() => void ctx.run(async () => { const data = await withStepUp(() => api('GET', '/v1/export')); await Share.share({ title: 'echo-data.json', message: JSON.stringify(data, null, 2) }); })} />
-        <Btn quiet testID="recovery-codes" label="Recovery codes" onPress={() => void ctx.run(async () => setCodes((await withStepUp(() => api<{ codes: string[] }>('POST', '/v1/auth/recovery', {}))).codes))} />
+        <Btn quiet testID="export" label="Share a copy of my data" onPress={() => guarded('Confirm it is you to export your data', async () => { const data = await withStepUp(() => api('GET', '/v1/export')); await Share.share({ title: 'echo-data.json', message: JSON.stringify(data, null, 2) }); })} />
+        <Btn quiet testID="recovery-codes" label="Recovery codes" onPress={() => guarded('Confirm it is you to make new recovery codes', async () => setCodes((await withStepUp(() => api<{ codes: string[] }>('POST', '/v1/auth/recovery', {}))).codes))} />
         <Btn quiet label="Sign out" onPress={() => void ctx.run(ctx.signOut)} />
         <Btn quiet testID="delete-account" label="Delete account" onPress={() => setConfirm(true)} />
         <Btn quiet label="Guidelines and terms" onPress={() => void Linking.openURL(`${API_URL}/guidelines`)} />
+        {__DEV__ && <T kind="small" muted testID="perf">{`Start-up (from JavaScript): ${Object.entries(perfMarks()).map(([k, v]) => `${k} ${v} ms`).join(', ') || 'not yet'}`}</T>}
       </Panel>
       <Sheet title="Delete your account?" visible={confirm} onClose={() => setConfirm(false)}>
         <T>This deletes your cards, log, activity and messages. It cannot be undone.</T>
         <View style={st.two}><View style={{ flex: 1 }}><Btn label="Keep account" quiet onPress={() => setConfirm(false)} /></View>
-          <View style={{ flex: 1 }}><Btn danger testID="delete-forever" label="Delete forever" onPress={() => void ctx.run(async () => { await withStepUp(() => api('DELETE', '/v1/me')); setConfirm(false); await ctx.signOut(); toast('Account deleted'); })} /></View></View>
+          <View style={{ flex: 1 }}><Btn danger testID="delete-forever" label="Delete forever" onPress={() => guarded('Confirm it is you to delete your account', async () => { await withStepUp(() => api('DELETE', '/v1/me')); setConfirm(false); await ctx.signOut(); toast('Account deleted'); })} /></View></View>
       </Sheet>
       <Sheet title="Your recovery codes" visible={codes !== null} onClose={() => setCodes(null)} canClose={false}>
         <T>If you lose your way in, one of these signs you in. Each works once. They are shown only now, and older codes stop working.</T>

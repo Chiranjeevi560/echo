@@ -1,12 +1,17 @@
 import { TERMS_VERSION } from '@echo/shared/contracts';
 import { StatusBar } from 'expo-status-bar';
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AppState, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { api, ApiError, explain, flush, loadToken, newSession, saveToken, setTelemetry, track } from './src/api';
-import { Friends, Log, PURPOSES, Tonight, You, type Ctx, type Me, type Privacy } from './src/screens';
+import { Friends, Log, PURPOSES, saveCapture, Tonight, You, type Ctx, type Me, type Privacy } from './src/screens';
+import { registerPushToken, unregisterPushToken } from './src/notifications';
+import { replay, wipeOffline } from './src/offline';
+import { mark, useMarkFirstFrame } from './src/perf';
+import { drainSharedFiles, shareFromLink } from './src/shareInbox';
+import { parseShare, type SharedPayload } from './src/capture';
 import { RecoverySignIn, TermsToggle } from './src/Recovery';
 import { useTheme } from './src/theme';
 import { Btn, Screen, Sheet, T, ToastHost, Toggle, useToast } from './src/ui';
@@ -17,7 +22,8 @@ type Tab = (typeof TABS)[number][0];
 function Shell() {
   const t = useTheme(), toast = useToast();
   const [me, setMe] = useState<Me | null>(null), [ready, setReady] = useState(false), [tab, setTab] = useState<Tab>('tonight');
-  const signOut = useCallback(async () => { await api('POST', '/v1/auth/logout', {}).catch(() => undefined); await saveToken(null); setTelemetry(false); setMe(null); }, []);
+  // Signing out forgets this phone's push token and wipes the offline store, so the next person sees nothing.
+  const signOut = useCallback(async () => { await unregisterPushToken(); await api('POST', '/v1/auth/logout', {}).catch(() => undefined); await wipeOffline().catch(() => undefined); await saveToken(null); setTelemetry(false); setMe(null); }, []);
   const run = useCallback(async (fn: () => Promise<unknown>) => {
     try { await fn(); } catch (e) {
       if (e instanceof ApiError && e.status === 401) { await saveToken(null); setMe(null); }
@@ -25,13 +31,47 @@ function Shell() {
     }
   }, [toast]);
   const boot = useCallback(async () => {
-    try { if (await loadToken()) { const m = await api<Me>('GET', '/v1/me'); setMe(m); setTelemetry(m.privacy.taste && !m.privacy.ghost); track({ type: 'SESSION_START', surface: 'app' }); } }
+    try { if (await loadToken()) { const m = await api<Me>('GET', '/v1/me'); setMe(m); setTelemetry(m.privacy.taste && !m.privacy.ghost); track({ type: 'SESSION_START', surface: 'app' }); mark('signed-in'); } }
     catch (e) { if (e instanceof ApiError && e.status === 401) await saveToken(null); else toast(explain(e)); }
     setReady(true);
   }, [toast]);
   // Runs once: boot only changes if toast does, and toast is stable.
   useEffect(() => { void Promise.resolve().then(boot); }, [boot]);
-  useEffect(() => { const sub = AppState.addEventListener('change', (st) => { if (st === 'active') { newSession(); track({ type: 'SESSION_START', surface: 'app' }); } else { track({ type: 'SESSION_END', surface: 'app' }); void flush(); } }); return () => sub.remove(); }, []);
+  useMarkFirstFrame('first-frame', ready);
+
+  /* Shares from other apps and the outbox.
+     iOS shares come from Echo's own extension through the App Group and are saved straight away. Android shares
+     arrive as echo://share links, which any app or web page could also open, so each one is shown first and saved
+     only if the person says so. A link that arrives before sign-in waits for it. */
+  const held = useRef<SharedPayload[]>([]), [heldN, setHeldN] = useState(0), [asked, setAsked] = useState<SharedPayload | null>(null);
+  const signedIn = me !== null, ghost = Boolean(me?.privacy.ghost);
+  // Ghost Mode records nothing, shares included: they are dropped on the phone, not queued for later.
+  const save = useCallback(async (p: SharedPayload) => { if (ghost) throw new Error('ghost'); return saveCapture(p); }, [ghost]);
+  const takeShare = useCallback(async (p: SharedPayload) => {
+    if (ghost) { toast('Ghost Mode is on, so that share was not saved.'); return; }
+    if ((await save(p)) === 'NEEDS_TITLE') toast('That share had no https link and title to save.'); else toast('Saved to your log');
+  }, [ghost, save, toast]);
+  useEffect(() => { if (signedIn && !asked && held.current.length) setAsked(held.current.shift()!); }, [signedIn, asked, heldN]);
+  const sync = useCallback(() => {
+    if (!signedIn) return;
+    void drainSharedFiles(ghost ? async () => undefined : save).catch(() => undefined);
+    void replay().catch(() => undefined);
+  }, [signedIn, ghost, save]);
+  useEffect(() => {
+    sync();
+    if (!signedIn) return;
+    void registerPushToken().catch(() => undefined);
+    const every = setInterval(() => void replay().catch(() => undefined), 30_000);
+    return () => clearInterval(every);
+  }, [signedIn, sync]);
+  // Subscribed once: the link the app was opened with is read a single time, so it is never handled twice.
+  useEffect(() => {
+    const open = (url: string | null | undefined) => { const p = url ? shareFromLink(url) : null; if (p) { held.current.push(p); setHeldN((n) => n + 1); } };
+    void Linking.getInitialURL().then(open);
+    const sub = Linking.addEventListener('url', (e) => open(e.url));
+    return () => sub.remove();
+  }, []);
+  useEffect(() => { const sub = AppState.addEventListener('change', (st) => { if (st === 'active') { newSession(); track({ type: 'SESSION_START', surface: 'app' }); sync(); } else { track({ type: 'SESSION_END', surface: 'app' }); void flush(); } }); return () => sub.remove(); }, [sync]);
   const setPrivacy = useCallback(async (p: Partial<Privacy>) => {
     const privacy = await api<Privacy>('PUT', '/v1/privacy', p);
     setMe((m) => (m ? { ...m, privacy, needsChoice: false } : m)); setTelemetry(privacy.taste && !privacy.ghost);
@@ -59,6 +99,14 @@ function Shell() {
       </SafeAreaView>
       <Terms ctx={ctx} onAccepted={() => setMe((m) => (m ? { ...m, needsTerms: false } : m))} />
       <Consent ctx={ctx} />
+      <Sheet title="Save to your log?" visible={asked !== null && !ctx.me.needsTerms && !ctx.me.needsChoice} onClose={() => setAsked(null)}>
+        <T>{asked ? (parseShare(asked)?.title ?? 'This share has no https link and title Echo can read.') : ''}</T>
+        {asked && parseShare(asked) && <T kind="small" muted>{parseShare(asked)!.url}</T>}
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          <View style={{ flex: 1 }}><Btn quiet label="Don't save" onPress={() => setAsked(null)} /></View>
+          <View style={{ flex: 1 }}><Btn testID="save-share" label="Save" disabled={!asked || !parseShare(asked)} onPress={() => { const p = asked; setAsked(null); if (p) void run(() => takeShare(p)); }} /></View>
+        </View>
+      </Sheet>
     </View>
   );
 }

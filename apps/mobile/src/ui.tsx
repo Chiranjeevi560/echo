@@ -6,9 +6,9 @@ import { DOMAIN, INK, useTheme } from './theme';
 export interface Explain { count: number; usual: number; unit: string }
 export interface CardData { title: string; domain: string; proof: string; explanation: Explain; take?: string | null }
 
-export function T({ children, kind = 'body', muted, style }: { children: ReactNode; kind?: 'h1' | 'h2' | 'body' | 'small' | 'bold'; muted?: boolean; style?: object }) {
+export function T({ children, kind = 'body', muted, style, testID, live }: { children: ReactNode; kind?: 'h1' | 'h2' | 'body' | 'small' | 'bold'; muted?: boolean; style?: object; testID?: string; live?: boolean }) {
   const t = useTheme();
-  return <Text accessibilityRole={kind === 'h1' || kind === 'h2' ? 'header' : 'text'} style={[s[kind], { color: muted ? t.muted : t.fg }, style]}>{children}</Text>;
+  return <Text testID={testID} accessibilityLiveRegion={live ? 'polite' : undefined} accessibilityRole={kind === 'h1' || kind === 'h2' ? 'header' : 'text'} style={[s[kind], { color: muted ? t.muted : t.fg }, style]}>{children}</Text>;
 }
 export function Btn({ label, onPress, quiet, danger, small, disabled, a11y, testID }: { label: string; onPress: () => void; quiet?: boolean; danger?: boolean; small?: boolean; disabled?: boolean; a11y?: string; testID?: string }) {
   const t = useTheme();
@@ -44,9 +44,9 @@ export function Toggle({ label, text, value, onChange, disabled, testID }: { lab
     </View>
   );
 }
-export function Panel({ children, style }: { children: ReactNode; style?: ViewStyle }) {
+export function Panel({ children, style, testID }: { children: ReactNode; style?: ViewStyle; testID?: string }) {
   const t = useTheme();
-  return <View style={[s.panel, { backgroundColor: t.surface }, style]}>{children}</View>;
+  return <View testID={testID} style={[s.panel, { backgroundColor: t.surface }, style]}>{children}</View>;
 }
 export function Screen({ children, onScroll }: { children: ReactNode; onScroll?: (pct: number) => void }) {
   return (

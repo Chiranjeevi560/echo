@@ -1,0 +1,36 @@
+# Offline capture (D02-08, D02-09): save a link with no network, see it waiting, reconnect, see it in the log.
+# Airplane mode is driven by Maestro on Android; on iPhone, turn on Airplane Mode by hand when the flow pauses.
+appId: app.echo.mobile
+---
+- launchApp
+- tapOn:
+    id: n-log
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - setAirplaneMode: enabled
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - extendedWaitUntil:
+          visible: "Your log"
+          timeout: 15000
+- tapOn: "Link or shared text"
+- inputText: "Husn by Anuv Jain https://open.spotify.com/track/maestro1"
+- tapOn:
+    id: save
+- assertVisible: "Saved to your log"
+- assertVisible: "Waiting to send"
+- takeScreenshot: 02-waiting
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - setAirplaneMode: disabled
+- extendedWaitUntil:
+    notVisible: "Waiting to send"
+    timeout: 60000
+- assertVisible: "Husn by Anuv Jain"
+- takeScreenshot: 02-sent

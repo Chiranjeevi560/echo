@@ -1,0 +1,54 @@
+/* The app's single offline store and outbox, opened once. Where no encrypted store exists (Expo Go, the web test
+   build), changes go straight to the server, still with an idempotency key. */
+import * as Crypto from 'expo-crypto';
+import { api, ApiError } from '../api';
+import { readSnapshot, saveSnapshot, wipe, type LocalDb } from './db';
+import { Outbox, type Method, type ReplayResult } from './outbox';
+import { openOfflineDb } from './sqlite';
+
+let opening: Promise<{ db: LocalDb; outbox: Outbox } | null> | null = null;
+export function offline(): Promise<{ db: LocalDb; outbox: Outbox } | null> {
+  opening ??= openOfflineDb().then((db) => (db ? { db, outbox: new Outbox(db, () => Crypto.randomUUID().replace(/-/g, '')) } : null));
+  return opening;
+}
+
+const send = (method: Method, path: string, body: unknown, headers: Record<string, string>) => api(method, path, body, headers);
+let listeners: ((r: ReplayResult) => void)[] = [];
+/** Called after each replay, so screens can show what is still waiting and what the server refused. */
+export const onReplay = (fn: (r: ReplayResult) => void): (() => void) => { listeners.push(fn); return () => { listeners = listeners.filter((l) => l !== fn); }; };
+
+/** Sends what is queued; called on start, when the app becomes active, after each queued write, and on a timer. */
+export async function replay(): Promise<ReplayResult | null> {
+  const o = await offline();
+  if (!o) return null;
+  const r = await o.outbox.replay(send);
+  for (const l of listeners) l(r);
+  return r;
+}
+
+/** Writes now and sends when it can (optimistic). Returns 'QUEUED' or 'SENT'. */
+export async function queue(method: Method, path: string, body: unknown, label?: string): Promise<'QUEUED' | 'SENT'> {
+  const o = await offline();
+  if (!o) { await api(method, path, body); return 'SENT'; }
+  await o.outbox.enqueue(method, path, body, label);
+  void replay().catch(() => undefined);
+  return 'QUEUED';
+}
+
+/** Loads fresh data and keeps a copy; offline, returns the last copy instead (drafts and the feed in airplane mode). */
+export async function loadWithSnapshot<T>(name: string, load: () => Promise<T>): Promise<{ data: T; savedAt: number | null }> {
+  const o = await offline();
+  try {
+    const data = await load();
+    if (o) await saveSnapshot(o.db, name, data).catch(() => undefined);
+    return { data, savedAt: null };
+  } catch (e) {
+    if (!(e instanceof ApiError && e.status === 0) || !o) throw e;
+    const s = await readSnapshot<T>(o.db, name);
+    if (!s) throw e;
+    return { data: s.data, savedAt: s.savedAt };
+  }
+}
+
+/** Signing out and account deletion leave nothing of the person in the store. */
+export async function wipeOffline(): Promise<void> { const o = await offline(); if (o) await wipe(o.db); }

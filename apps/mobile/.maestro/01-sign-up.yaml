@@ -1,0 +1,20 @@
+# Sign up with the development sign-in, choose "Accept all", land on Tonight.
+appId: app.echo.mobile
+env:
+  HANDLE: maestro_${MAESTRO_RUN_ID}
+---
+- launchApp:
+    clearState: true
+- tapOn:
+    id: handle
+- inputText: ${HANDLE}
+- tapOn:
+    id: adult
+- tapOn:
+    id: terms
+- tapOn:
+    id: create
+- tapOn:
+    id: c-all
+- assertVisible: Tonight
+- takeScreenshot: 01-signed-in

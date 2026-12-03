@@ -1,0 +1,17 @@
+# The 9 PM reminder (D02-15): turning it on is the only place Echo asks for notification permission.
+appId: app.echo.mobile
+---
+- launchApp
+- tapOn:
+    id: n-you
+- scrollUntilVisible:
+    element:
+      id: sw-remind
+- tapOn:
+    id: sw-remind
+- runFlow:
+    when:
+      visible: "Allow"
+    commands:
+      - tapOn: "Allow"
+- takeScreenshot: 05-reminder-on

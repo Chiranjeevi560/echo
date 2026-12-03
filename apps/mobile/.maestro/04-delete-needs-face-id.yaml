@@ -1,0 +1,18 @@
+# Biometric step-up (D02-11): deleting the account asks for Face ID, fingerprint or the passcode first.
+# Cancel the system prompt by hand when it appears; Echo must say nothing changed.
+appId: app.echo.mobile
+---
+- launchApp
+- tapOn:
+    id: n-you
+- scrollUntilVisible:
+    element:
+      id: delete-account
+- tapOn:
+    id: delete-account
+- tapOn:
+    id: delete-forever
+- takeScreenshot: 04-system-prompt
+- extendedWaitUntil:
+    visible: "Not confirmed. Nothing was changed."
+    timeout: 30000

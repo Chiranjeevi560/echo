@@ -26,7 +26,7 @@ sprint (see `CLAUDE.md`). First audit: 2026-12-02, at commit `9c737b4` plus the 
 | Domain | Controls | Verified | Partial | Not started | External | Score |
 |---|---|---|---|---|---|---|
 | D01 Product core and architecture | 13 | 13 | 0 | 0 | 0 | 100 |
-| D02 Native mobile craft and OS integration | 20 | 1 | 6 | 12 | 1 | 17 |
+| D02 Native mobile craft and OS integration | 20 | 1 | 15 | 3 | 1 | 35 |
 | D03 Web, edge and browser extension | 14 | 4 | 7 | 1 | 2 | 49 |
 | D04 Data platform and storage | 13 | 12 | 0 | 1 | 0 | 92 |
 | D05 Telemetry, identity graph and feature store | 13 | 8 | 1 | 4 | 0 | 65 |
@@ -35,12 +35,12 @@ sprint (see `CLAUDE.md`). First audit: 2026-12-02, at commit `9c737b4` plus the 
 | D08 Security and cryptography | 19 | 11 | 1 | 4 | 3 | 60 |
 | D09 Privacy engineering and legal compliance | 18 | 7 | 3 | 6 | 2 | 46 |
 | D10 Trust, safety and integrity | 15 | 7 | 2 | 5 | 1 | 52 |
-| D11 CI/CD, supply chain and quality | 16 | 8 | 3 | 4 | 1 | 58 |
+| D11 CI/CD, supply chain and quality | 16 | 8 | 4 | 3 | 1 | 60 |
 | D12 Reliability and disaster recovery | 13 | 2 | 1 | 8 | 2 | 18 |
 | D13 Observability and dashboards | 10 | 2 | 1 | 7 | 0 | 24 |
 | D14 Discovery, growth, SEO, GEO and ASO | 14 | 0 | 0 | 14 | 0 | 0 |
 | D15 Store release, FinOps, i18n and readiness | 14 | 0 | 1 | 10 | 3 | 3 |
-| **All** | 227 | 81 | 26 | 104 | 16 | **41** |
+| **All** | 227 | 81 | 36 | 94 | 16 | **43** |
 <!-- scores:end -->
 
 ## Owner decisions
@@ -73,24 +73,24 @@ notification access versus automatic capture (ADR 0007).
 | ID | Requirement | Acceptance gate | Status | Phase | Evidence or gap |
 |---|---|---|---|---|---|
 | D02-01 | Expo app on the New Architecture with Hermes | Development build reports Fabric and Hermes at runtime | PARTIAL | P1 | Expo SDK 58 app runs in Expo Go and on the web; no development build yet |
-| D02-02 | Native builds compile | `expo prebuild` then iOS and Android builds succeed in CI | NOT_STARTED | P1 | None |
+| D02-02 | Native builds compile | `expo prebuild` then iOS and Android builds succeed in CI | PARTIAL | P1 | `scripts/native-check.ts` runs `expo prebuild` for both platforms in CI and checks the output; no Xcode or Gradle compile yet (needs EAS or a macOS runner) |
 | D02-03 | Runs on a real iPhone and Android phone | Recorded smoke run of sign-in, draft, post, collide, block on both | NOT_STARTED | P1 | Never run on a device |
 | D02-04 | Swipe on the UI thread | Gesture Handler and Reanimated worklets; threshold, spring and velocity projection; web e2e drags | PARTIAL | P1 | Built; tested only in the web build |
 | D02-05 | 120 Hz smoothness | Under 1 percent dropped frames during a swipe on a ProMotion device and a budget Android phone | NOT_STARTED | P3 | Not measured |
 | D02-06 | Haptics at threshold, publish, discard and Ghost Mode | Calls fire at those moments; checked by hand on a device | PARTIAL | P1 | Code exists; never felt on a device |
 | D02-07 | Five-second undo on discard | E2E deletes, undoes and deletes for good | VERIFIED_100 | P1 | `e2e/mobile.spec.ts` "drag to delete, undo" |
-| D02-08 | Encrypted offline store | SQLite in WAL mode with SQLCipher; drafts and feed readable in airplane mode | NOT_STARTED | P2 | None |
-| D02-09 | Optimistic writes with an outbox | Local write under 16 ms; queued mutations replay with idempotency keys after reconnect | NOT_STARTED | P2 | None |
+| D02-08 | Encrypted offline store | SQLite in WAL mode with SQLCipher; drafts and feed readable in airplane mode | PARTIAL | P2 | SQLCipher on in both builds (native check), WAL, random key in Keychain/Keystore, fails closed without SQLCipher (`apps/mobile/test/offline.test.ts`); drafts and feed snapshots tested on Node SQLite; airplane mode on a device not yet run (Maestro 02) |
+| D02-09 | Optimistic writes with an outbox | Local write under 16 ms; queued mutations replay with idempotency keys after reconnect | PARTIAL | P2 | Outbox tested on Node SQLite: p95 local write under 16 ms, in-order replay with stable keys, backoff, 23-hour rule, single flight, fast-check property; 9 mutations. Not yet run on a phone (Maestro 02) |
 | D02-10 | Tokens in Keychain and Keystore | `expo-secure-store` with device-only access; verified on both platforms | PARTIAL | P1 | Uses SecureStore; never run on a device |
-| D02-11 | Biometric step-up | Face ID or fingerprint before export and deletion; test with a mocked authenticator | NOT_STARTED | P2 | None |
-| D02-12 | iOS share extension | Config plugin creates a Swift share extension with an App Group; shared link captured in under 50 ms | NOT_STARTED | P2 | `src/capture.ts` is ready to receive it |
-| D02-13 | Android share receiver | Config plugin registers an `ACTION_SEND` activity; shared link reaches the outbox | NOT_STARTED | P2 | Same |
-| D02-14 | Virtualized feed | FlashList with stable keys; 500-item feed scrolls without dropped frames | NOT_STARTED | P2 | Uses a plain list |
-| D02-15 | Push notifications | APNs and FCM tokens stored; 9 PM local draft notification with quiet hours | NOT_STARTED | P2 | Needs developer accounts |
+| D02-11 | Biometric step-up | Face ID or fingerprint before export and deletion; test with a mocked authenticator | PARTIAL | P2 | Face ID, fingerprint or passcode before export, recovery codes and deletion; mocked-authenticator tests in `test/device.test.ts` and `test/screens.test.tsx`; awaiting CI |
+| D02-12 | iOS share extension | Config plugin creates a Swift share extension with an App Group; shared link captured in under 50 ms | PARTIAL | P2 | Swift share extension added by `plugins/withShare.ts` with the App Group (prebuild check, `swiftc -parse`); app drains shares into the outbox (`test/device.test.ts`). Not compiled; 50 ms not measured on a device |
+| D02-13 | Android share receiver | Config plugin registers an `ACTION_SEND` activity; shared link reaches the outbox | PARTIAL | P2 | Kotlin `ShareReceiverActivity` registered for ACTION_SEND text (prebuild check); its echo://share link is confirmed by the person, then queued in the outbox (`test/app.test.tsx`). Kotlin not compiled |
+| D02-14 | Virtualized feed | FlashList with stable keys; 500-item feed scrolls without dropped frames | PARTIAL | P2 | Feed uses FlashList keyed by entity id; a 500-card test shows rows are virtualized (`test/screens.test.tsx`); dropped frames not measured on a device |
+| D02-15 | Push notifications | APNs and FCM tokens stored; 9 PM local draft notification with quiet hours | PARTIAL | P2 | 9 PM local daily reminder, permission asked only when turned on; push token registration needs an EAS project id (external); tests in `test/device.test.ts` |
 | D02-16 | Universal Links and App Links | `/c/{id}` opens the app; falls back to the web page | EXTERNAL_BLOCKED | P2 | Needs a domain |
-| D02-17 | Text scaling and dark mode | No clipping at 200 percent font scale; dark mode readable | PARTIAL | P2 | Dark mode and 320 px checked on the web build; font scaling untested |
+| D02-17 | Text scaling and dark mode | No clipping at 200 percent font scale; dark mode readable | PARTIAL | P2 | Dark mode on the web build; Android dark mode via expo-system-ui; structural test that no text on Friends, Log or You is capped, truncated or boxed at 200 percent (`test/screens.test.tsx`); not seen on a device |
 | D02-18 | Screen readers | VoiceOver and TalkBack pass through every flow in order | PARTIAL | P2 | Labels exist and axe passes on the web build; no real screen reader |
-| D02-19 | Fast cold start | Under 600 ms to first frame on a mid-range Android phone | NOT_STARTED | P3 | Not measured |
+| D02-19 | Fast cold start | Under 600 ms to first frame on a mid-range Android phone | PARTIAL | P3 | JavaScript start to first frame and to feed are marked (`src/perf.ts`), shown in development builds; Maestro 06 records a cold start; not measured on a mid-range Android phone |
 | D02-20 | Current Play target API level | Android build targets the level Play requires at submission | NOT_STARTED | P2 | Check at submission |
 
 ## D03 — Web, edge and browser extension
@@ -100,7 +100,7 @@ notification access versus automatic capture (ADR 0007).
 | D03-01 | Small web client | Core JavaScript at or under 15 KB gzip, enforced in CI | VERIFIED_100 | P1 | CI run 46927197331 on `e407d11`, all jobs green. Budget now 15 KB in `apps/web/build.ts`; app is 10.0 KB |
 | D03-02 | Core Web Vitals | LCP under 1.8 s, INP under 100 ms, CLS under 0.05, on a throttled profile in CI | PARTIAL | P2 | LCP and CLS checked locally with no throttling; INP not measured |
 | D03-03 | WCAG 2.2 AA | axe finds no violations on every screen, light and dark | VERIFIED_100 | P1 | `e2e/web.spec.ts` in Chromium and Firefox in CI |
-| D03-04 | Three browser engines | Playwright runs Chromium, Firefox and WebKit in CI | PARTIAL | P1 | No WebKit: it needs a TLS test host |
+| D03-04 | Three browser engines | Playwright runs Chromium, Firefox and WebKit in CI | PARTIAL | P1 | WebKit added through a TLS test host (`e2e/tls.ts`); passed in CI run 46995386938 on `0b889e8`; promote with the wave's green run |
 | D03-05 | Shared OKLCH tokens | Web stylesheet matches the shared tokens; contrast checked | VERIFIED_100 | P1 | `packages/shared/test/shared.test.ts` |
 | D03-06 | Installable PWA with share target | Manifest with PNG icons; sharing a link captures it | PARTIAL | P1 | Share target tested; PNG icons missing |
 | D03-07 | Offline shell | Service worker serves the app shell offline; e2e with the network off | PARTIAL | P2 | `sw.ts` exists; offline untested |
@@ -273,11 +273,11 @@ All of D07 sits behind the ADR 0003 limits: consent, GPC, no sensitive, health o
 | D11-05 | Deterministic concurrency tests | Races forced, not timed; each seen to fail with its lock removed | VERIFIED_100 | P1 | Lock tests in `rls.test.ts` |
 | D11-06 | Six charter invariants | fast-check properties for privacy, one card and collisions, firewall, AS OF JOIN, privacy budgets, ad budgets | PARTIAL | P3 | 2 of 6 exist |
 | D11-07 | Fail-closed mutation testing | Runner refuses a failing baseline; every mutation caught | VERIFIED_100 | P1 | 86 of 86 in CI run 46875783023 |
-| D11-08 | Three browser engines | Chromium, Firefox and WebKit with axe | PARTIAL | P1 | No WebKit (D03-04) |
+| D11-08 | Three browser engines | Chromium, Firefox and WebKit with axe | PARTIAL | P1 | Chromium, Firefox and WebKit run the @all tests with axe; WebKit passed in CI run 46995386938; promote with the wave's green run |
 | D11-09 | Green CI on the branch head | All jobs pass on the latest commit | VERIFIED_100 | P1 | Run 46966458323 on `d5b3f33` (Wave 2A; mutations in four shards): all three jobs green; keep it green |
-| D11-10 | Native end-to-end tests | Maestro flows on iOS and Android | NOT_STARTED | P2 | None |
+| D11-10 | Native end-to-end tests | Maestro flows on iOS and Android | PARTIAL | P2 | Seven Maestro flows in `apps/mobile/.maestro`, written; to be run on the owner's iPhone and Android phone |
 | D11-11 | Cloud builds | EAS builds for both platforms in CI | EXTERNAL_BLOCKED | P2 | Needs an Expo account |
-| D11-12 | SBOM | CycloneDX SBOM kept as a build artifact | PARTIAL | P1 | Generated and discarded |
+| D11-12 | SBOM | CycloneDX SBOM kept as a build artifact | PARTIAL | P1 | CycloneDX SBOM now written to `reports/sbom.cdx.json` and uploaded with the reports artifact; promote with the wave's green run |
 | D11-13 | Build provenance | SLSA provenance with SHA-256 digests | NOT_STARTED | P2 | None |
 | D11-14 | Secret and licence scanning | Full-history secret scan and licence allowlist in CI | NOT_STARTED | P1 | None |
 | D11-15 | Vulnerability gate | `npm audit` fails on high severity | VERIFIED_100 | P1 | `ci.yml` |

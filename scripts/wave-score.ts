@@ -41,6 +41,7 @@ const shardFiles = existsSync(REPORTS) ? readdirSync(REPORTS).filter((f) => /^mu
 const vitest = fromCheck('vitest'), jest = fromCheck('jest'), eslint = fromCheck('eslint'), eslintMobile = fromCheck('eslint-mobile'), audit = fromCheck('audit');
 const pwRun = report('playwright-run'), pw = pwRun ? (existsSync(`${REPORTS}/playwright.json`) ? JSON.parse(readFileSync(`${REPORTS}/playwright.json`, 'utf8')) as Json : null) : null;
 const plans = report('plans'), continuity = report('continuity'), bundle = report('bundle'), vitals = report('vitals'), bench = report('bench-ingest');
+const native = report('native');
 const mutations = shardFiles.map((f) => report(f)).filter((m): m is Json => m !== null && !m.filtered);
 
 /* Flattened test results from each runner. */
@@ -182,6 +183,11 @@ if (pw) {
   const engines = ['chromium', 'firefox', 'webkit'].filter((e) => pwTests.some((t) => t.engine === e && t.status === 'passed') && !pwTests.some((t) => t.engine === e && t.status === 'failed'));
   add({ cat: 'Integration', name: 'Browser engines passing', value: engines.join(', ') || 'none', target: 'chromium, firefox, webkit', score: pct(engines.length, 3), gate: false, source: 'reports/playwright.json' });
 } else none('Integration', 'Browser engines', 'run npm run e2e', 'chromium, firefox, webkit');
+if (native) {
+  const c = (native.checks as string[]).length, p = (native.problems as string[]).length;
+  add({ cat: 'Integration', name: 'Native projects from expo prebuild (permissions, share targets, SQLCipher)', value: `${c} of ${c + p} checks pass${p ? `; failing: ${(native.problems as string[]).join('; ')}` : ''}`, target: 'all pass', score: pct(c, c + p), gate: true, pass: p === 0, source: 'reports/native.json' });
+} else none('Integration', 'Native projects from expo prebuild', 'run node scripts/native-check.ts', 'all pass');
+none('Integration', 'Native compile (Xcode and Gradle builds)', 'needs EAS or a macOS runner with Xcode; prebuild output is checked instead');
 named('Integration', 'Phone app against the real API (web build)', /mobile\.spec/, pwTests, 'reports/playwright.json', 'run npm run e2e');
 {
   const flows = existsSync('apps/mobile/.maestro') ? readdirSync('apps/mobile/.maestro').filter((f) => f.endsWith('.yaml')).length : 0;

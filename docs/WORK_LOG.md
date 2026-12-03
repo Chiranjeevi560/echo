@@ -488,3 +488,55 @@ throttled profile (presentation delay); measured with taps after each page appea
 **Not done in 2B yet:** WebKit over a TLS test host (D03-04, D11-08); every phone item (app.config.ts, eas.json,
 prebuild check, encrypted SQLite outbox, share-extension plugins, FlashList, biometrics, push registration,
 performance hooks, font scaling, Maestro flows).
+
+## 18. Wave 2B, part 2: red CI fixed, computed scorecard, WebKit, the phone's native layer, 2026-12-03
+
+**Asked:** check CI on `02bb440` and fix anything red; build a computed per-wave scorecard and add it to
+`npm run check`; finish Wave 2B (WebKit over TLS; the phone: app.config.ts, eas.json, CI prebuild check with no
+restricted Android permissions, encrypted SQLite and an outbox replaying with idempotency keys, Swift and Kotlin
+share plugins, FlashList, biometric step-up, push registration and the 9 PM reminder, performance hooks, 200%
+text tests, Maestro flows); run every gate, the four-angle audit, matrix and scorecard; push; promote on green.
+
+**CI on `02bb440` (run 46991070616):** the browser job failed two tests; the run was later cancelled by my next push,
+so its mutation shards never finished.
+- *INP 200 ms* (budget 100). Real, not CI noise: it failed 2 of 3 runs locally too. Traces showed the main thread idle
+  and the frame after the tap committed at about 30 ms with "no damage", so Chrome timed the tap to the frame that
+  showed the new tab's data (about 190 ms on Fast 3G). My first fix (mark the tab at once) made it worse, 6 of 8
+  failing; dimming the old page in that frame fixed it: 6 of 6, then 10 of 10, worst 48 ms. The dim is removed in
+  `finally` if loading fails.
+- *Keyboard-only test* tabbed to "Block" before the You page had replaced Friends, which has a button of the same
+  name. The test now waits for the page heading.
+
+**Done:**
+- `scripts/check.ts` (now `npm run check`) runs each gate and records its result; `scripts/wave-score.ts` builds the
+  scorecard from `reports/` only, refusing results stamped with another source fingerprint. CI uploads each job's
+  reports and SBOM; a `scorecard` job builds the card for the run.
+- `db/test/continuity.test.ts` reads the catalog for every person table: forced RLS, export, deletion path,
+  retention rule, named by a test. It found `identities`, `passkeys` and `event_ids` covered by no test; new
+  isolation and erasure test in `rls.test.ts`.
+- WebKit runs the `@all` tests through `e2e/tls.ts` (throwaway certificate, TLS terminator); it passed in CI.
+- Phone (ADR 0009): `app.config.ts`, `eas.json`, `.env.example`; `plugins/` (permission lists, Swift share
+  extension, Kotlin share receiver); `scripts/native-check.ts` (prebuild + 16 checks, a CI job); encrypted offline
+  store and outbox (`src/offline/`); share inbox; biometric step-up; notifications; perf marks; FlashList feed;
+  seven Maestro flows.
+
+**Four-angle audit of the diff, fixed:** (Medium, security) any web page or app can open `echo://share`, which
+would have slipped links into a person's log; link shares are now shown and saved only on "Save". (Medium) the
+link the app was opened with was re-read whenever sign-in state changed, saving it twice; it is read once.
+(Medium, concurrency) two overlapping drains could queue one iOS share twice under different keys; single flight.
+(Found by mutation) no test fed an empty `cipher_version`; added. Recorded, not fixed: the outbox gives up an
+already-tried item after 23 hours (the server forgets keys at 24), which can drop a capture made during a day-long
+outage after one failed try (Low; documented in ADR 0009).
+
+**Checked locally:** `npm run check` green (264 backend tests, 1 skipped pgvector; 74 phone tests; typecheck, lint,
+build, audit); `npm run e2e` 35 of 35 (Chromium); native check 16 of 16 after a fresh prebuild, and seen to fail
+when a restricted permission is let through; new mutations 22 of 23, then the survivor and two new ones 3 of 3.
+
+**Went wrong:** a `cat > /tmp/x` with no input hung one command until I stopped it; `git rm app.json` refused
+(Expo had edited it) and stopped a chain, so files I thought written were not; BSD `sed` has no `\b`, so a rename in
+a test silently did nothing; the root typecheck pulled phone plugin files in through `native-check.ts`, fixed by
+sharing the lists as JSON (which Expo's ESM config loader needs imported `with { type: 'json' }`). I also ran
+`npx --yes js-yaml` once to check YAML, which may have fetched that package; I switched to Python's YAML instead.
+
+**Open:** native compile (Xcode, Gradle) and every phone control until the owner runs the Maestro flows; push
+needs an EAS project id; WebKit is not available locally (Playwright's WebKit is not installed here).

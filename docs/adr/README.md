@@ -10,5 +10,6 @@
 | [0006](0006-owner-decisions-and-hexagonal-architecture.md) | Owner decisions (adults only, Topics dropped, `/v1`, 15 KB) and the hexagonal plan; two open conflicts | Accepted; conflicts open |
 | [0007](0007-automatic-capture-sources.md) | What automatic capture each platform allows, and the build order | Proposed |
 | [0008](0008-wave-2a-platform.md) | Wave 2A: ports and adapters, partitions, idempotency, outbox, flags, live threads | Accepted |
+| [0009](0009-wave-2b-scorecard-webkit-phone.md) | Wave 2B: computed scorecard, catalog continuity gate, WebKit over TLS, phone offline store, outbox, share targets, step-up, notifications | Accepted |
 
 A test (`apps/api/test/architecture.test.ts`) fails when an ADR file is missing from this index.

@@ -1,0 +1,16 @@
+# Cold start (D02-19): the app is killed, started, and must show its first screen. Maestro records the time;
+# the in-app numbers (JavaScript start to first frame) are under You > Account in development builds.
+appId: app.echo.mobile
+---
+- stopApp
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "echo"
+    timeout: 5000
+- tapOn:
+    id: n-you
+- scrollUntilVisible:
+    element:
+      id: perf
+- takeScreenshot: 06-start-up-marks
