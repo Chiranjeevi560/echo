@@ -29,18 +29,18 @@ sprint (see `CLAUDE.md`). First audit: 2026-12-02, at commit `9c737b4` plus the 
 | D02 Native mobile craft and OS integration | 20 | 2 | 14 | 3 | 1 | 38 |
 | D03 Web, edge and browser extension | 14 | 10 | 1 | 1 | 2 | 74 |
 | D04 Data platform and storage | 13 | 12 | 0 | 1 | 0 | 92 |
-| D05 Telemetry, identity graph and feature store | 13 | 8 | 1 | 4 | 0 | 65 |
+| D05 Telemetry, identity graph and feature store | 13 | 9 | 0 | 4 | 0 | 69 |
 | D06 ML, taste graph, ranking and experimentation | 16 | 3 | 0 | 13 | 0 | 19 |
 | D07 Advertising and commercial intelligence | 19 | 3 | 0 | 15 | 1 | 16 |
-| D08 Security and cryptography | 19 | 11 | 1 | 4 | 3 | 60 |
+| D08 Security and cryptography | 19 | 12 | 1 | 3 | 3 | 65 |
 | D09 Privacy engineering and legal compliance | 18 | 7 | 3 | 6 | 2 | 46 |
-| D10 Trust, safety and integrity | 15 | 7 | 2 | 5 | 1 | 52 |
+| D10 Trust, safety and integrity | 15 | 8 | 1 | 5 | 1 | 56 |
 | D11 CI/CD, supply chain and quality | 16 | 10 | 2 | 3 | 1 | 68 |
 | D12 Reliability and disaster recovery | 13 | 2 | 1 | 8 | 2 | 18 |
 | D13 Observability and dashboards | 10 | 2 | 1 | 7 | 0 | 24 |
 | D14 Discovery, growth, SEO, GEO and ASO | 14 | 0 | 0 | 14 | 0 | 0 |
 | D15 Store release, FinOps, i18n and readiness | 14 | 0 | 1 | 10 | 3 | 3 |
-| **All** | 227 | 90 | 27 | 94 | 16 | **45** |
+| **All** | 227 | 93 | 25 | 93 | 16 | **46** |
 <!-- scores:end -->
 
 ## Owner decisions
@@ -137,7 +137,7 @@ notification access versus automatic capture (ADR 0007).
 | D05-01 | Consent-gated event pipeline | Events stored only with Personalization consent; Ghost Mode stops them | VERIFIED_100 | P1 | API, database and both e2e suites |
 | D05-02 | Shared event catalogue | Event types come from `packages/shared`; database accepts exactly those | VERIFIED_100 | P1 | `shared.test.ts` |
 | D05-03 | Every event type has a sender | Saves, pauses, mutes and profile visits are sent by some screen | VERIFIED_100 | P1 | CI run 46966458323 on `d5b3f33`, all jobs green. Save, pause (extension), mute and profile visit are sent by web, phone and extension; browser tests read them from the database |
-| D05-04 | Blocklist at ingest | Passwords, codes, card numbers, banking and medical portals never stored, in every supported language | PARTIAL | P1 | URL and English keyword rules; finding E-7 |
+| D05-04 | Blocklist at ingest | Passwords, codes, card numbers, banking and medical portals never stored, in every supported language | VERIFIED_100 | P1 | CI run 47133150531 on `cafc2ab`, all test jobs green. URL and keyword rules plus the multi-language secret detector (E-7 closed): codes, passwords and card numbers in any of the eleven languages and any digit script are refused at ingest |
 | D05-05 | Idempotent ingest with clock clamp | Replayed batches store once; future timestamps clamped | VERIFIED_100 | P1 | `db/test/rls.test.ts` |
 | D05-06 | Ad eligibility rules | Only consented, app-sourced, non-sensitive events can reach ads | VERIFIED_100 | P1 | `db/test/rls.test.ts` |
 | D05-07 | Session stitching | Every event carries a session id; sessions reconstruct in order | VERIFIED_100 | P2 | CI run 46966458323 on `d5b3f33`, all jobs green. Every event carries a client session id; `app.my_sessions` and `GET /v1/sessions` rebuild sessions in order |
@@ -211,7 +211,7 @@ All of D07 sits behind the ADR 0003 limits: consent, GPC, no sensitive, health o
 | D08-10 | Security headers | HSTS with preload, COOP, CORP, CSP, Permissions-Policy, nosniff, and `/.well-known/security.txt` | PARTIAL | P1 | CI green (run 46927197331); stays partial until a real security contact is configured. HSTS `preload`; `security.txt` when `ECHO_SECURITY_CONTACT` is set (needs a real address at deploy) |
 | D08-11 | Session cookies and CSRF | `__Host-` cookie, HttpOnly, Secure, Lax; cross-site writes refused | VERIFIED_100 | P1 | `api.test.ts` |
 | D08-12 | Title hijack defense | Nobody else chooses the title on my card | VERIFIED_100 | P1 | `api.test.ts` |
-| D08-13 | SSRF defense | Any server-side fetch blocks private, local and metadata addresses | NOT_STARTED | P2 | No server-side fetcher exists yet |
+| D08-13 | SSRF defense | Any server-side fetch blocks private, local and metadata addresses | VERIFIED_100 | P2 | CI run 47133150531 on `cafc2ab`, all test jobs green. `safeFetch` (`apps/api/src/infrastructure/adapters/http/safeFetch.ts`): https on 443 only; every resolved address must be public (private, loopback, link-local and metadata, CGNAT, multicast, reserved, IPv4-mapped, NAT64, 6to4, Teredo refused); lookup pinned against DNS rebinding; redirects re-checked; time, size and type limits. 52 tests in `apps/api/test/ssrf.test.ts` (one property), 8 mutations caught |
 | D08-14 | Tamper-evident audit chain | SHA-256 chain, safe under concurrency, detects tampering | VERIFIED_100 | P1 | `rls.test.ts`; external anchor missing (E-10) |
 | D08-15 | Development sign-in locked out of production | Server refuses to start; production bundle lacks the code | VERIFIED_100 | P1 | `devAuth.test.ts`, `production-bundle.test.ts` |
 | D08-16 | DNS perimeter | DNSSEC, CAA, SPF `-all`, DMARC reject | EXTERNAL_BLOCKED | P2 | Needs a domain |
@@ -255,7 +255,7 @@ All of D07 sits behind the ADR 0003 limits: consent, GPC, no sensitive, health o
 | D10-07 | Moderator console | Role-gated queue; every action audited | VERIFIED_100 | P1 | CI run 46927197331 on `e407d11`, all jobs green. `app.moderators`, `mod_queue`, `mod_resolve`, web queue; API, database and web e2e. No suspension yet |
 | D10-08 | Community guidelines and terms at sign-up | Accepted before first use (Apple guideline 1.2) | VERIFIED_100 | P1 | CI run 46927197331 on `e407d11`, all jobs green. Terms version required at sign-up and re-asked when it changes; texts are drafts (D09-18) |
 | D10-09 | Filter on takes | Toxicity and personal-data filter on one-line takes, in several languages | NOT_STARTED | P2 | None |
-| D10-10 | Multi-language sensitive detection | Sensitive items detected beyond English | PARTIAL | P3 | English keywords only (E-7) |
+| D10-10 | Multi-language sensitive detection | Sensitive items detected beyond English | VERIFIED_100 | P3 | CI run 47133150531 on `cafc2ab`, all test jobs green. Secrets and special categories in Hindi, Marathi, Bengali, Telugu, Tamil, Kannada, Malayalam, Spanish, Portuguese, French and German, with native digits; ordinary titles in those languages pass. `packages/shared/test/multilingual.test.ts` (one property), 5 mutations caught |
 | D10-11 | Sybil-resistant trust | Dinic max-flow; 1,000-bot attack stays under the cut bound | NOT_STARTED | P2 | None |
 | D10-12 | Fraud detection | Click and conversion fraud rules with replay protection | NOT_STARTED | P3 | None |
 | D10-13 | Image deduplication | 64-bit dHash or pHash | NOT_STARTED | P3 | No media uploads exist |

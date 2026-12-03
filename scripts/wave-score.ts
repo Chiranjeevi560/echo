@@ -138,8 +138,8 @@ else suite('Correctness', 'Browser tests (Playwright)', pw ? pwTests : null, 're
   // cannot borrow a reason by its name (review finding 11).
   const ALLOWED: { re: RegExp; file: RegExp; engine?: RegExp; reason: string }[] = [
     { re: /pgvector|HNSW/i, file: /^db\/test\/vector\.test\.ts$/, reason: 'needs the pgvector extension; required in CI' },
-    { re: /throttl|Core Web Vitals/i, file: /e2e\/web\.spec\.ts$/, engine: /^(firefox|webkit)$/, reason: 'CPU throttling exists only in Chromium' },
-    { re: /^screenshots$/, file: /e2e\/web\.spec\.ts$/, engine: /^chromium$/, reason: 'screenshot-only check, run by hand; skipped in CI' },
+    { re: /throttl|Core Web Vitals/i, file: /(^|\/)web\.spec\.ts$/, engine: /^(firefox|webkit)$/, reason: 'CPU throttling exists only in Chromium' },
+    { re: /^screenshots$/, file: /(^|\/)web\.spec\.ts$/, engine: /^chromium$/, reason: 'screenshot-only check, run by hand; skipped in CI' },
   ];
   const skipped = all.filter((t) => t.status === 'skipped');
   if (!vitest && !jest && !pw) absent('Test strength', 'Skipped tests without a stated reason', 'vitest', 'run npm run check', '0');

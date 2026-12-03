@@ -24,7 +24,7 @@ function build(dir: string, fp: string): void {
   put('bundle', { gzipKB: { 'app.js': 10 }, budgetKB: { 'app.js': 15 } });
   put('playwright-run', { engines: ['chromium', 'firefox', 'webkit'], filtered: false });
   const tests = ['chromium', 'firefox', 'webkit'].map((projectName) => ({ projectName, status: 'expected' }));
-  put('playwright', { suites: [{ file: 'web.spec.ts', specs: [{ title: 'keyboard only: consent and block', tests }] }, { file: 'mobile.spec.ts', specs: [{ title: 'phone app signs in', tests }] }] }, false);
+  put('playwright', { suites: [{ file: 'web.spec.ts', specs: [{ title: 'keyboard only: consent and block', tests }, { title: 'screenshots', tests: [{ projectName: 'chromium', status: 'skipped' }] }] }, { file: 'mobile.spec.ts', specs: [{ title: 'phone app signs in', tests }] }] }, false);
   put('vitals', { lcp: 900, inp: 30, cls: 0, budget: { lcp: 1800, inp: 100, cls: 0.05 }, profile: 'Fast 3G' });
   writeFileSync(join(dir, 'axe.jsonl'), `${JSON.stringify({ fingerprint: fp, engine: 'chromium', violations: [] })}\n`);
   put('native', { prebuild: true, checks: ['a', 'b'], problems: [] });

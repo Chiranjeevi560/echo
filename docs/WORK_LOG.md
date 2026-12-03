@@ -671,3 +671,10 @@ shared buffers), which is the same on any machine. The mutation restoring the ol
 native config passed. Shard 4: one survivor, 0007's one-time `event_ids` backfill. The upgrade test only upgraded
 into the newest migration, so once 0008 existed nothing ran 0007's data step. The upgrade suite now runs for each
 migration with a data step (0007) and for the newest; the mutation is caught. No baseline flake this run.
+
+**CI update (run 47133150531 on `cafc2ab`):** check, browser (three engines), native config and all eight mutation
+shards green. The scorecard job read 98.6 with one gate failing: "Skipped tests without a stated reason: 1
+(screenshots)". My bug in the new skip rules: they expected `e2e/web.spec.ts`, but Playwright reports
+`web.spec.ts`. Fixed, and the synthetic baseline in `scripts/test/wave-score.test.ts` now includes that skip.
+Three controls moved to `VERIFIED_100` with this run's green test jobs: D08-13 (SSRF), D10-10 and D05-04
+(multi-language). Matrix score 46 (was 45), from `npm run matrix -- --write`.
