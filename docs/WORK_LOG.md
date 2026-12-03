@@ -715,3 +715,61 @@ on a phone.
 removed afterwards.
 
 **Open:** every finding in `docs/reviews/wave-2b-fixes.md`; none is fixed.
+
+## 22. Fixes for the second independent review (Wave 2B fixes), 2026-12-04
+
+**Asked:** fix every finding in `docs/reviews/wave-2b-fixes.md` (Medium first, then Low), each with a test that
+reproduces it and a mutation where it applies; commit the review and entry 21 with the first fix. Specifically: the
+scorecard must check that Vitest and Jest reports cover every test file, must not let `GITHUB_RUN_ID` bypass the
+commit check, and must never show 100 with a gate failing; `safeFetch` needs tests on the real network path and a
+total time limit. Owner decision: an expired session keeps the person's unsent captures, tagged to their user id,
+sends them only after the same person signs in again, says they are waiting, and never sends them to another
+account. Then recompute `docs/scorecards/wave-2b.md`.
+
+**Done** (ADR 0011; commits `a7177ac` to `ca26eae`):
+- 1 (Medium, scorecard): a Vitest or Jest report must have results for every file its runner finds (`testFiles` in
+  `scripts/check-steps.ts`, shared with `vitest.config.ts`); `check.json` records each tool output's SHA-256, so a
+  report cut down or rewritten after the run is refused.
+- 2 and 3 (Medium, SSRF): one total deadline covers the whole fetch (lookups, redirects, every byte); the real
+  connector is tested on a local TLS server for `rebind.test`. That test found the DNS pin did not work on Node 24
+  (Node asks the lookup for all addresses; the old callback threw "Invalid IP address: undefined" on every real
+  fetch). It failed closed, and nothing in production calls `safeFetch` yet. Fixed.
+- 4 (Medium, phone) and 9 (Low): the owner's decision, as asked. A 401 keeps the person's captures (and is no longer
+  counted as an attempt, so the 23-hour rule cannot drop them); replays skip anyone else's items instead of deleting
+  them; the sign-in screen gives the count. Sign out and account deletion still remove everything of the person.
+  The crash marker now has TOKEN and DATA stages, so a data step that keeps failing no longer signs out whoever
+  signs in next.
+- 5, 6, 11 (Low, scorecard): no environment variable picks or vouches for a run (a pull_request run counts only when
+  git shows HEAD is the clean merge of its head); a finished red run fails; scores are floored and never 100 while
+  failing; the scorecard's own files are scanned for markers.
+- 7 (Low): `::ffff:0:0:0/96` refused. 8 (Low): postal PIN wordings are addresses; a bare PIN and number is still
+  refused. 10 (Low): the Postgres cache key names the ISO week; installed versions are printed.
+
+**Checked, and how:** `npm run check` passed locally (Vitest 476 passed, 1 allowed pgvector skip; Jest 99; build,
+audit). `npm run e2e` passed locally (35 passed, Chromium). Every new or retargeted mutation was run locally against
+its tests and caught, and all 29 scorecard and 36 SSRF and guard mutations were re-run after the CI failure below.
+A full local `npm run mutate` was not run (about 275 full Vitest and Jest runs); CI ran all of it in eight shards.
+CI run 47183935773 on `ca26eae`: all twelve jobs green, 275 of 275 mutations, scorecard job green.
+
+**Scorecard:** recomputed from run 47183935773's reports with `--ci 47183935773 --write wave-2b`. **The score did
+not change: 100 / 100**, 33 measured metrics, no failing gate. What changed is the evidence behind it: Vitest 478
+tests (was 435), Jest 99 (was 89), mutations 275 of 275 (was 242 of 242), and every test file is now required in
+each report, with no rounding up. The matrix score is unchanged at 46.
+
+**Went wrong:** CI run 47180266272 on `8977eea` failed: shard 8 found the mutation `if (CI && SCOPE === 'full')` →
+`if (CI)` surviving. Its old killing test let `GITHUB_RUN_ID` supply the run, which fix 5 removed, and I had only
+run the new mutations locally. A test now passes `--ci` itself (`ca26eae`). The removal of the outbox's `who === null`
+check became an equivalent mutation (a null owner never matches an item) and was dropped. `install-postgres.sh` was
+left out of the first commit and committed on its own.
+
+**Open:** kept captures have no time limit; if the account was deleted on another device they can never be sent,
+and removing them then needs a product decision (a discard control or an age limit). iOS shares still in the App
+Group at expiry carry no user id and are deleted as before. Nothing was run on a phone. Next: the rest of Wave 5.
+Files changed for a second-model audit: `scripts/check-steps.ts`, `scripts/check.ts`, `scripts/score-rules.ts`,
+`scripts/wave-score.ts`, `scripts/test/score-rules.test.ts`, `scripts/test/wave-score.test.ts`, `vitest.config.ts`,
+`scripts/ci/install-postgres.sh`, `.github/workflows/ci.yml`, `apps/api/src/infrastructure/adapters/http/safeFetch.ts`,
+`apps/api/test/ssrf.test.ts`, `packages/shared/src/privacy/sensitiveCategoryGuard.ts`,
+`packages/shared/test/multilingual.test.ts`, `apps/mobile/src/session.ts`, `apps/mobile/src/offline/{db,index,outbox}.ts`,
+`apps/mobile/App.tsx`, `apps/mobile/test/{session,offline,app}.test.ts(x)`, `db/test/mutate.ts`,
+`docs/adr/0010-wave-2b-review-fixes.md`, `docs/adr/0011-expired-sessions-keep-captures.md`, `docs/adr/README.md`,
+`docs/scorecards/wave-2b.md`, `docs/DOMAIN_MASTERY_MATRIX.md`, `PROJECT_REPORT.md`.
