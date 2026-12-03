@@ -1,24 +1,30 @@
 # Echo project report
 
-Date: 2026-12-02. Branch: `feat/echo-foundation-wave-1`. **Not ready to launch.**
-Wave 1, sprint 1 and Wave 1.5 pass locally and in CI. Wave 2A (hexagonal architecture, ports, storage, telemetry) is green in CI (run 46966458323, 166 of 166 mutations). Waves 2B to 6 follow.
+Date: 2026-12-03. Branch: `feat/echo-foundation-wave-1`. **Not ready to launch.**
+Wave 1, sprint 1 and Wave 1.5 pass locally and in CI. Wave 2A (hexagonal architecture, ports, storage, telemetry) is green in CI (run 46966458323, 166 of 166 mutations). Wave 2B (web hardening, WebKit, the phone's native layer) is green in CI (run 47113903676 on `8fc0bab`, 189 of 189 mutations). Next: the launch-critical half of Wave 5, then Wave 6.
+
+The computed scorecard for Wave 2B is `docs/scorecards/wave-2b.md` (from that run's measured results; nothing typed in).
 
 ## What was verified
 
 | Check | Result |
 |---|---|
-| Unit, property, database, API, architecture and port-contract tests (real Postgres 17 and PGlite) | 256 of 256 locally, 1 skipped (pgvector, required in CI) |
-| Mobile unit, component and production-bundle tests (Jest) | 23 of 23 locally |
-| Browser tests in Chrome: passkeys, consent, drag, share target, threads, telemetry senders, block, report, recovery, moderation, sign-up messages | 30 of 30 locally |
-| axe WCAG 2.2 AA, light and dark, 320 px wide | No violations on the screens tested |
+| Unit, property, database, API, architecture, continuity and port-contract tests (real Postgres 17 and PGlite) | 265 of 265 in CI run 47113903676 (pgvector included); locally 264, 1 skipped |
+| Mobile unit, component, offline-store, config-plugin and production-bundle tests (Jest) | 74 of 74 in CI run 47113903676 |
+| Browser tests: passkeys, consent, drag, share target, threads, telemetry senders, block, report, recovery, moderation, offline shell, nonce, keyboard, Web Vitals | 46 passed, 1 skipped (screenshot-only) in CI across Chromium, Firefox and WebKit |
+| Native config (`scripts/native-check.ts`: expo prebuild, restricted permissions, share targets, SQLCipher) | 16 of 16 in CI; no Xcode or Gradle compile yet |
+| Continuity gate (every person table: forced RLS, export, deletion, retention, test) | 25 of 25 tables |
+| axe WCAG 2.2 AA, light and dark, 320 px wide | 61 of 61 scans clean in Chromium, Firefox and WebKit |
 | Hand-written mutations | Wave 2A: 146 of 165 in the full run; the 19 misses targeted code that migration 0007 or the module split had replaced. Retargeted at the live code, all were caught on a filtered re-run (26 of 26) |
 | GitHub Actions, run 46774812632 (before the phone app) | All three jobs passed: checks (112 tests), browser (14 passed in Chromium and Firefox, 1 screenshot-only test skipped), mutations (74 of 74) |
 | GitHub Actions, run 46875783023 (phone app) | Checks and mutations passed. Browser job failed: a race in the phone telemetry test |
+| GitHub Actions, run 47113903676 (Wave 2B) | All nine jobs passed: check, native config, browser (three engines), four mutation shards (189 of 189), scorecard |
 | GitHub Actions, run 46966458323 (Wave 2A) | All jobs passed: 257 tests including pgvector, 30 browser tests, 166 of 166 mutations in four shards |
 | GitHub Actions, runs 46927197331, 46932709730, 46935626073 (sprint 1 to Wave 1.5) | All jobs passed |
 | GitHub Actions, run 46879044727 (test fix and matrix) | **All three jobs passed**: checks (138 and 19 tests, matrix scores match), browser (22 passed in Chromium and Firefox), mutations (86 of 86) |
 | Typecheck, lint, `npm audit`, SBOM | Clean |
-| Web app JavaScript, gzip | 12.5 KB (budget 15) |
+| Web app JavaScript, gzip | 12.6 KB (budget 15) |
+| Core Web Vitals, Fast 3G and 4x slower CPU, in CI | LCP 368 ms, INP 32 ms, CLS 0 |
 | Ingest throughput (`scripts/bench-ingest.ts`, Apple M2) | 38,315 events/s durable; 138,100/s with fsync off |
 | Query plans at scale (`db/test/plans.test.ts`) | Eight hot queries, tens of thousands of rows: no large sequential scan, each under 50 ms |
 | Local page load | LCP about 44 ms, CLS 0, on one laptop with no network |
@@ -30,22 +36,25 @@ The first CI run found one surviving mutation: a lock test depended on timing. T
 
 ## Phone apps (Expo)
 
-`apps/mobile` is one Expo codebase for iOS and Android; `apps/web` stays separate (9.1 KB). Both use the
-shared contract and OKLCH tokens in `packages/shared` (ADR 0004).
+`apps/mobile` is one Expo codebase for iOS and Android; `apps/web` stays separate (12.6 KB). Both use the
+shared contract and OKLCH tokens in `packages/shared` (ADR 0004). Wave 2B added the native layer (ADR 0009):
+`app.config.ts` and `eas.json`; an encrypted SQLite offline store with an outbox that replays with idempotency
+keys; a Swift share extension and a Kotlin share receiver (config plugins); biometric step-up before export and
+deletion; the 9 PM local reminder and push token registration; a FlashList feed; start-up marks; and seven
+Maestro flows in `apps/mobile/.maestro`.
 
-- 19 mobile unit and component tests, including a check that the production bundle has no development sign-in.
-- 7 phone flow tests on the Expo web build against the real API, with accessibility checks.
-- Block, Mute and Report work on phone and web, backed by the database.
+- 74 phone tests (Jest), 11 phone flow tests on the Expo web build against the real API, with accessibility checks.
+- CI runs `expo prebuild` and checks the generated projects: no restricted Android permission, both share targets,
+  SQLCipher on. Nothing is compiled yet (needs EAS or a Mac with Xcode).
 
-It has run on the product owner's iPhone in Expo Go (work log 12 and 13): sign-up, sheets and handle messages
-were tried there and three bugs found and fixed. No development build exists yet, so the keychain, haptics and
-native gestures are untested on a device. Passkeys, the share sheet and notifications need a development build
-and a real domain.
+It has run on the product owner's iPhone in Expo Go (work log 12 and 13). Every native feature above needs a
+development build, and none has run on a device: they stay partial in the matrix until the Maestro flows pass on
+the owner's iPhone and Android phone. Push also needs an EAS project id (an Expo account).
 
 ## Not verified
 
 - The extension has not been loaded in a browser. Installed Chrome no longer accepts command-line extensions. Its logic is tested; its selectors on Spotify and Netflix are guesses.
-- Firefox runs only in CI. Safari is untested: WebKit needs a TLS test host.
+- Firefox and WebKit run only in CI (WebKit through a TLS test host). Real Safari on an iPhone is untested.
 - OAuth was tested against a local provider, not Google or Apple.
 - Passkeys were tested with Chrome's virtual authenticator, not a phone.
 - Actions are pinned to commits, but there is no secret scanner in CI.
@@ -91,7 +100,7 @@ One reviewer, the author. This is not the independent multi-agent audit.
 ## Domain mastery matrix
 
 `docs/DOMAIN_MASTERY_MATRIX.md` is now the authoritative list: 15 domains, 227 controls, scored by a script
-from the rows. **Platform score 41 of 100** (81 verified, 26 partial, 104 not started, 16 blocked externally). CI run 46966458323 verified the 24 Wave 2A controls.
+from the rows. **Platform score 45 of 100** (90 verified, 27 partial, 94 not started, 16 blocked externally). CI run 47113903676 verified 11 more controls in Wave 2B; the phone controls stay partial until they run on a device.
 It is lower than the 37 below because it covers more ground, not because anything regressed. The table below is
 kept for history and will be retired once the matrix has been through a sprint.
 
@@ -130,8 +139,8 @@ Missing: hosting, domain, OAuth provider, backups, monitoring, legal review, sto
 
 ## Decisions
 
-Indexed in `docs/adr/README.md`: 0001 to 0008. 0008 records the Wave 2A platform choices and measurements.
+Indexed in `docs/adr/README.md`: 0001 to 0009. 0009 records Wave 2B: the computed scorecard, the continuity gate, WebKit over TLS and the phone's native layer.
 
 ## Run it
 
-`npm ci`, then `ECHO_DEV_AUTH=1 npm run dev` and open http://localhost:3000. Checks: `npm run check`, `npm run e2e`, `npm run mutate`. Postgres 17 is required; set `PG_BIN` if it is not the Homebrew one.
+`npm ci`, then `ECHO_DEV_AUTH=1 npm run dev` and open http://localhost:3000. Checks: `npm run check` (ends with the scorecard), `npm run e2e`, `npm run mutate`, `node scripts/native-check.ts`. Postgres 17 is required; set `PG_BIN` if it is not the Homebrew one.

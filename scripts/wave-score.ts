@@ -161,7 +161,7 @@ if (axe.length) {
   add({ cat: 'Accessibility', name: `axe WCAG 2.2 AA scans (${engines})`, value: `${clean} of ${axe.length} scans with no violation`, target: 'all clean', score: pct(clean, axe.length), gate: true, pass: clean === axe.length, source: 'reports/axe.jsonl' });
 } else none('Accessibility', 'axe WCAG 2.2 AA scans', 'run npm run e2e', 'all clean');
 named('Accessibility', 'Keyboard-only flows', /keyboard only/i, pwTests, 'reports/playwright.json', 'run npm run e2e');
-named('Accessibility', 'Phone text at 200% size and dark mode', /200%|font scale|fontScale/i, mobile, 'reports/jest.json', 'run npm run check');
+named('Accessibility', 'Phone text at 200% size and dark mode', /200%|200 percent|font scale|fontScale/i, mobile, 'reports/jest.json', 'run npm run check');
 none('Accessibility', 'VoiceOver and TalkBack', 'needs a person with a real screen reader');
 
 // Reliability

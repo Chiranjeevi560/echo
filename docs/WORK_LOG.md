@@ -548,3 +548,17 @@ it. Cause: the test destroyed the client socket and at once ran a second worker,
 (and frees its row lock) a moment later, so `SKIP LOCKED` rightly skipped the row. The same flake likely failed
 shard 1 in run 46995386938. Fix: the test waits until the dead session is gone from `pg_stat_activity`, as a
 restarted worker would; 3 of 3 locally.
+
+**CI update (run 47113903676 on `8fc0bab`, green):** all nine jobs passed: check, native config, browser
+(Chromium, Firefox, WebKit), four mutation shards (189 of 189), scorecard. Eleven controls moved to `VERIFIED_100`
+with this run: D02-11, D03-02, D03-04, D03-06, D03-07, D03-08, D03-13, D11-07, D11-08, D11-09, D11-12. Score 45 of
+100 (was 41 before the wave), from `npm run matrix -- --write`. The scorecard from this run's results reads 100 in
+all nine categories (31 measured metrics, 7 not measured). It had one defect of mine: the 200% text metric read
+"not measured" because its name pattern missed the tests' wording; fixed, and the published scorecard is
+regenerated from the next green run.
+
+**Wave 2B exit gates (self-graded, against the scorecard):** continuity: 25 of 25 person tables pass the catalog
+gate, local data wiped on sign-out, Ghost Mode drops shares; performance: 8 hot queries at tens of thousands of
+rows under 50 ms, INP 32 ms throttled, outbox p95 write under 16 ms (Node SQLite); security: three Medium findings
+fixed, exploit tests green; mutations 189 of 189; clean code: 0 lint findings, 0 TODOs, ADR 0009. Open and not
+measurable here: native compile, real-device speed, screen readers, the Maestro flows.
