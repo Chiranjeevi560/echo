@@ -1,2 +1,4 @@
 import { defineConfig } from 'vitest/config';
-export default defineConfig({ test: { include: ['**/*.test.ts'], exclude: ['**/node_modules/**', '**/dist/**', 'apps/mobile/**'], hookTimeout: 60_000 } });
+// The scorecard expects a result for every file these patterns find (scripts/check-steps.ts, testFiles).
+import { VITEST_EXCLUDE, VITEST_INCLUDE } from './scripts/check-steps.ts';
+export default defineConfig({ test: { include: VITEST_INCLUDE, exclude: VITEST_EXCLUDE, hookTimeout: 60_000 } });

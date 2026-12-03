@@ -12,7 +12,7 @@ const A = 'packages/shared/src/math/anomalyCusumEwma.ts', C = 'packages/shared/s
   OB = 'apps/mobile/src/offline/outbox.ts', CI_ = 'apps/mobile/src/offline/cipher.ts', SI = 'apps/mobile/src/shareInbox.ts', SC = 'apps/mobile/src/screens.tsx',
   NO = 'apps/mobile/src/notifications.ts', AC = 'apps/mobile/app.config.ts', WS = 'apps/mobile/plugins/withShare.ts', UI = 'apps/mobile/src/ui.tsx', BIO = 'apps/mobile/src/biometric.ts', APPX = 'apps/mobile/App.tsx',
   PS = 'db/migrations/0008_push_session.sql', LDB = 'apps/mobile/src/offline/db.ts', SE = 'apps/mobile/src/session.ts',
-  SSRF = 'apps/api/src/infrastructure/adapters/http/safeFetch.ts', SR = 'scripts/score-rules.ts', WSC = 'scripts/wave-score.ts', RP = 'scripts/report.ts', GS = 'e2e/global-setup.ts';
+  SSRF = 'apps/api/src/infrastructure/adapters/http/safeFetch.ts', SR = 'scripts/score-rules.ts', WSC = 'scripts/wave-score.ts', RP = 'scripts/report.ts', GS = 'e2e/global-setup.ts', CS = 'scripts/check-steps.ts';
 const M: [string, string, string][] = [
   [A, 'Math.max(0.25, 0.25 * mean)', '1e-4'], [A, 'cusumPos: fired ? 0 : pos', 'cusumPos: pos'], [A, 's.sampleCount >= p.warmup', 'true'], [A, 'const clipped = warm ?', 'const clipped = !warm ?'],
   [C, 'age < 0 ||', ''], [C, '`${c.userId}:${c.localDay}`', '`${c.userId}`'], [C, 'if (!held || better(c, held)) daily', 'daily'],
@@ -138,7 +138,7 @@ const M: [string, string, string][] = [
   [WSC, "if (j.fingerprint !== FP) return refuse(", 'if (false) return refuse('], [WSC, "if (CI && SCOPE === 'full') {", 'if (CI) {'],
   [SR, "const crashed = f.status === 'failed' && !tests.some((t) => t.status === 'failed');", 'const crashed = false;'],
   [SR, '&& group.every((m) => m.defined === d) && total === d)', ')'], [SR, 'const full = reports.find((m) => !m.shard && m.total === m.defined);', 'const full = reports.find((m) => !m.shard);'],
-  [SR, 'const sameCode = r.headSha === head ||', 'const sameCode = true ||'], [SR, 'pass: sameCode && green.length === jobs.length', 'pass: sameCode'],
+  [SR, 'const sameCode = r.headSha === head ||', 'const sameCode = true ||'], [SR, 'const pass = sameCode && !finishedRed && green.length === jobs.length;', 'const pass = sameCode && !finishedRed;'],
   [SR, 'export const ATTACK = /\\b(IDOR', 'export const ATTACK = /(IDOR'], [SR, '|| GENERATED.includes(p)) continue;', "|| ['ios', 'android'].includes(e.name)) continue;"],
   [RP, "const SOURCE = ['--', '.', ':(exclude)reports'];", "const SOURCE = ['--', '.', ':(exclude)docs', ':(exclude)*.md', ':(exclude)reports'];"],
   // The feed reads by author through UNIQUE (user_id, publish_day) (plan gate, CI run 47129976674).
@@ -153,6 +153,16 @@ const M: [string, string, string][] = [
   [SSRF, "if (url.protocol !== 'https:' || url.username", 'if (url.username'], [SSRF, "if (!types.test(contentType)) throw new SafeFetchRefused('BAD_TYPE');", ''],
   [SSRF, "if (res.body.length > limits.maxBytes) throw new SafeFetchRefused('TOO_LARGE');", ''],
   [GS, "if (FILTERS.test(a) || !a.startsWith('-')) return true;", 'if (FILTERS.test(a)) return true;'], [GS, '    if (VALUED.has(a)) k++;\n', ''],
+  // Review of the Wave 2B fixes: complete Vitest and Jest reports (1), no environment bypass (5), no rounding up (6),
+  // the scorecard's own files scanned (11).
+  [WSC, '  if (gaps.length) add(', '  if (false) add('], [WSC, "if ((check.outputs ?? {})[name] !== digest(f)) return refuse(", 'if (false) return refuse('],
+  [SR, 'return expected.filter((e) => !got.some((g) => g === e || g.endsWith(`/${e}`)));', 'return expected.filter((e) => !got.some((g) => g.endsWith(e)));'],
+  [CS, "globSync('apps/mobile/test/**/*.test.{ts,tsx}'", "globSync('apps/mobile/test/**/*.test.ts'"],
+  [SR, "(r.event === 'pull_request' && mergeOf !== undefined && r.headSha === mergeOf)", '(mergeOf !== undefined && r.headSha === mergeOf)'],
+  [SR, 'const pass = sameCode && !finishedRed &&', 'const pass = sameCode &&'],
+  [SR, "return tree === git('rev-parse', 'HEAD^{tree}') ? parents[1] : undefined;", 'return parents[1];'],
+  [SR, 'return failing || scores.some((s) => s < 100) ? Math.min(m, 99.9) : m;', 'return m;'], [SR, 'Math.floor(10 * x + 1e-9) / 10', 'Math.round(10 * x) / 10'],
+  [WSC, '? { ...m, score: Math.min(m.score, 99.9) } : m', '? m : m'], [SR, '      else if (file.test(e.name)) n +=', "      else if (file.test(e.name) && !p.startsWith('scripts/')) n +="],
 ];
 // Vitest leaves apps/mobile out (vitest.config.ts) and no Vitest test imports it, so a mutation inside the phone app
 // can only be caught by the phone's Jest suite; skipping Vitest for those saves minutes without losing a catch.

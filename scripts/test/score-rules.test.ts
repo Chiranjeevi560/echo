@@ -5,7 +5,9 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ATTACK, ciJobs, ciMetric, completeMutationSet, countIn, jestLike } from '../score-rules.ts';
+import fc from 'fast-check';
+import { ATTACK, ciJobs, ciMetric, completeMutationSet, countIn, floor1, headline, jestLike, MARKERS, mergeOf, pct, uncovered } from '../score-rules.ts';
+import { testFiles } from '../check-steps.ts';
 import { fingerprintOf } from '../report.ts';
 import { isFiltered } from '../../e2e/global-setup.ts';
 
@@ -62,10 +64,87 @@ describe('finding 3: --ci must name a run for this commit with every job', () =>
     const m = ciMetric('1', run('abc', jobs.filter((j) => j !== 'native config')), 'abc', jobs);
     expect(m.pass).toBe(false); expect(m.value).toMatch(/not in the run: native config/);
   });
-  it('the run for this commit with every job green passes; the run computing the card counts as this commit', () => {
+  it('the run for this commit with every job green passes', () => {
     expect(ciMetric('1', run('abc', jobs), 'abc', jobs)).toMatchObject({ score: 100, pass: true });
-    expect(ciMetric('7', run('pr-head', jobs), 'merge-commit', jobs, '7')).toMatchObject({ pass: true });
   });
+  // Review of the fixes, finding 5: GITHUB_RUN_ID used to make any run count as this code.
+  it('a pull_request run counts only when HEAD is the clean merge of the head it names (from git, not the environment)', () => {
+    const pr = { ...run('pr-head', jobs), event: 'pull_request' };
+    expect(ciMetric('7', pr, 'merge-commit', jobs, 'pr-head')).toMatchObject({ pass: true });
+    expect(ciMetric('7', pr, 'merge-commit', jobs)).toMatchObject({ pass: false, score: 0 }); // HEAD is not such a merge
+    expect(ciMetric('7', pr, 'merge-commit', jobs, 'other-head')).toMatchObject({ pass: false });
+    expect(ciMetric('7', run('pr-head', jobs), 'merge-commit', jobs, 'pr-head')).toMatchObject({ pass: false }); // a push run is for its own commit only
+  });
+  it('a finished run that ended red fails, even with every expected job green (the reviewer\'s cafc2ab run: completed, failure)', () => {
+    const m = ciMetric('47133150531', { ...run('abc', jobs), conclusion: 'failure' }, 'abc', jobs);
+    expect(m).toMatchObject({ pass: false }); expect(m.score).toBeLessThan(100); expect(m.value).toMatch(/RUN FINISHED RED/);
+    expect(ciMetric('1', { ...run('abc', jobs), status: 'in_progress', conclusion: '' }, 'abc', jobs)).toMatchObject({ pass: true }); // the run computing its own card
+  });
+});
+
+describe('finding 5: which commit HEAD merges, read from git', () => {
+  const repo = () => {
+    const root = mkdtempSync(join(tmpdir(), 'merge-'));
+    const git = (...a: string[]) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...a], { cwd: root, encoding: 'utf8' }).trim();
+    git('init', '-q', '-b', 'main'); writeFileSync(join(root, 'a'), '1'); git('add', '.'); git('commit', '-qm', 'base');
+    git('checkout', '-qb', 'pr'); writeFileSync(join(root, 'b'), '2'); git('add', '.'); git('commit', '-qm', 'pr'); const head = git('rev-parse', 'HEAD');
+    git('checkout', '-q', 'main'); writeFileSync(join(root, 'c'), '3'); git('add', '.'); git('commit', '-qm', 'main moves on');
+    return { root, git, head };
+  };
+  it('a clean merge names its second parent; a plain commit names nothing', () => {
+    const { root, git, head } = repo();
+    try {
+      expect(mergeOf(root)).toBeUndefined();
+      git('merge', '-q', '--no-ff', '--no-edit', 'pr'); expect(mergeOf(root)).toBe(head);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+  it('a merge with edits made inside it names nothing (its code is not what the run tested)', () => {
+    const { root, git } = repo();
+    try {
+      git('merge', '-q', '--no-ff', '--no-commit', 'pr'); writeFileSync(join(root, 'a'), 'edited in the merge'); git('add', '.'); git('commit', '-qm', 'evil merge');
+      expect(mergeOf(root)).toBeUndefined();
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+});
+
+describe('finding 6: scores are never rounded up, and never 100 with a gate failing', () => {
+  it('the reviewer\'s numbers: 99.96 shows as 99.9; one failure in 330 tests is not 100', () => {
+    expect(floor1(99.96)).toBe(99.9); expect(pct(329, 330)).toBe(99.6); expect(pct(9999, 10000)).toBe(99.9); expect(pct(3, 3)).toBe(100);
+    expect(headline([99.9, 100, 100, 100, 100, 100, 100, 100, 100], false)).toBe(99.9);
+    expect(headline([100, 100], true)).toBe(99.9); expect(headline([100, 100], false)).toBe(100);
+  });
+  it('property: a headline is never above the true mean, and is 100 only when every score is 100 and nothing fails', () => {
+    fc.assert(fc.property(fc.array(fc.double({ min: 0, max: 100, noNaN: true }), { minLength: 1, maxLength: 40 }), fc.boolean(), (xs, failing) => {
+      const h = headline(xs, failing), mean = xs.reduce((a, b) => a + b, 0) / xs.length;
+      return h <= mean + 1e-9 && (h === 100) === (!failing && xs.every((x) => x === 100));
+    }));
+    fc.assert(fc.property(fc.nat(100000), fc.nat(100000), (n, extra) => { const d = n + extra; const p = pct(n, d); return d === 0 ? p === 0 : p <= 100 * n / d + 1e-9 && (p === 100) === (extra === 0); }));
+  });
+});
+
+describe('finding 1: every test file must have a result', () => {
+  it('finds the files each runner runs (the phone\'s .tsx tests included)', () => {
+    const v = testFiles('vitest'), j = testFiles('jest');
+    expect(v).toContain('apps/api/test/ssrf.test.ts'); expect(v).toContain('scripts/test/wave-score.test.ts'); expect(v.some((f) => f.startsWith('apps/mobile/'))).toBe(false);
+    expect(j).toContain('apps/mobile/test/app.test.tsx'); expect(j).toContain('apps/mobile/test/session.test.ts');
+  });
+  it('a report missing a file is incomplete; a CI path (/home/runner/...) still matches', () => {
+    const want = ['db/test/rls.test.ts', 'apps/api/test/ssrf.test.ts'];
+    expect(uncovered({ testResults: [{ name: '/home/runner/work/echo/echo/db/test/rls.test.ts' }] }, want)).toEqual(['apps/api/test/ssrf.test.ts']);
+    expect(uncovered({ testResults: [{ name: '/x/db/test/rls.test.ts' }, { name: '/x/apps/api/test/ssrf.test.ts' }] }, want)).toEqual([]);
+    expect(uncovered({ testResults: [{ name: '/x/adb/test/rls.test.ts' }] }, ['db/test/rls.test.ts'])).toEqual(['db/test/rls.test.ts']); // whole path parts only
+  });
+});
+
+describe('review of the fixes, finding 11: the scorecard\'s own files are scanned for left-in markers', () => {
+  it('a marker in scripts/wave-score.ts or score-rules.ts is counted', () => {
+    const root = mkdtempSync(join(tmpdir(), 'marker-')), word = ['TO', 'DO'].join('');
+    try {
+      mkdirSync(join(root, 'scripts')); writeFileSync(join(root, 'scripts/wave-score.ts'), `// ${word} one`); writeFileSync(join(root, 'scripts/score-rules.ts'), `// ${word} two`);
+      expect(countIn(['scripts'], MARKERS, /\.ts$/, root)).toBe(2);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+  it('this repository has none, these files included', () => expect(countIn(['apps', 'packages', 'db', 'scripts', 'e2e'], MARKERS, /\.(ts|tsx|sql|swift|kt|kts|java|m|mm|js|mjs)$/)).toBe(0));
 });
 
 describe('finding 8: attack tests are matched by whole words', () => {

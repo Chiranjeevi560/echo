@@ -692,3 +692,26 @@ skip-rule bug, which the stricter scorer itself exposed.
 D14-01 to D14-07, store listings D15-01, D15-02 and D15-05, observability D13-04 and D13-05), then Wave 6. The owner
 runs the Android development build (`docs/runbooks/android-dev-build.md`). The shard-baseline flake seen once in
 run 47127469788 has not recurred; the runner now prints the failing baseline's output if it does.
+
+## 21. Independent review of the Wave 2B fixes and Wave 5 part 1, 2026-12-03
+
+**Asked:** review `18b1115..1784d3a` (the Wave 2B review fixes, migration 0008, `safeFetch`, the multi-language
+guard, the feed query, CI and scorecard changes); check that `scripts/wave-score.ts` cannot report more than the
+evidence supports and that each fix closes its finding. No fixes; findings in `docs/reviews/wave-2b-fixes.md`.
+
+**Done:** all 17 Wave 2B findings checked: 16 closed, 1 mostly closed (`--ci` can be bypassed with
+`GITHUB_RUN_ID`). 11 new findings (4 Medium, 7 Low). Medium: a cut-down `vitest.json` or `jest.json` still scores
+100; the SSRF guard's real connector is untested (removing the DNS pin and the timeout leaves 52 of 52 passing);
+its time limit is only an idle timeout; an expired session silently deletes the person's own unsent captures.
+Migration 0008 and the feed rewrite held up.
+
+**Checked, and how:** a scratch worktree at `07da551` with the reports from CI run 47136139649 rebuilds the published
+card exactly; each scorecard experiment changed one report from there. The phone outbox was re-run under Node's
+SQLite. `ssrf.test.ts` was run against an edited copy of `safeFetch.ts` in the worktree; the idle-timeout behaviour
+was shown with the same `request` options against a local drip server. Full suites were not run; nothing was run
+on a phone.
+
+**Went wrong:** nothing of note; the scratch worktree needed a temporary `node_modules` link to run one test file,
+removed afterwards.
+
+**Open:** every finding in `docs/reviews/wave-2b-fixes.md`; none is fixed.

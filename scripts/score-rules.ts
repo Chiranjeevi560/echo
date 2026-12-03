@@ -1,13 +1,23 @@
 /* The scorecard's rules that decide whether evidence is complete, kept apart from scripts/wave-score.ts (which runs
    on import) so each can be tested on its own (scripts/test/score-rules.test.ts). Each answers one finding of the
    Wave 2B review. */
+import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 type Json = ReturnType<typeof JSON.parse>;
 export type T = { name: string; status: 'passed' | 'failed' | 'skipped'; engine?: string; file: string };
 export type M = { cat: string; name: string; value: string; target: string; score: number | null; gate?: boolean; pass?: boolean; source: string };
-export const pct = (n: number, d: number): number => d ? Math.round(1000 * n / d) / 10 : 0;
+/** One decimal, never rounded up (review of the fixes, finding 6): 99.96 shows as 99.9. The 1e-9 absorbs float error
+    (100 * 29 / 100 is 28.999…), so pct and headline also refuse 100 outright unless every part is whole. */
+export const floor1 = (x: number): number => Math.floor(10 * x + 1e-9) / 10;
+export const pct = (n: number, d: number): number => d ? (n < d ? Math.min(99.9, floor1(100 * n / d)) : floor1(100 * n / d)) : 0;
+/** A category's or the card's headline: the mean of its scores, never rounded up, and never 100 while any gate in it
+    fails (finding 6: one crashed file among 330 tests made the total round to 100 with a gate failing). */
+export function headline(scores: number[], failing: boolean): number {
+  const m = floor1(scores.reduce((a, b) => a + b, 0) / scores.length);
+  return failing || scores.some((s) => s < 100) ? Math.min(m, 99.9) : m;
+}
 
 /** Flattened results from a Jest or Vitest JSON report. A file that fails without a failing test (it threw at
     import, or in beforeAll so its tests show as skipped) counts as one failed test named after the file (finding 4). */
@@ -20,6 +30,13 @@ export function jestLike(j: Json | null, cwd = process.cwd()): T[] {
     const crashed = f.status === 'failed' && !tests.some((t) => t.status === 'failed');
     return crashed ? [...tests, { name: `${file} failed outside any test: ${String(f.message ?? '').split('\n')[0]!.slice(0, 120)}`, file, status: 'failed' } as T] : tests;
   });
+}
+
+/** Test files with no result in a Vitest or Jest report (review of the fixes, finding 1). Matched by path suffix, so
+    a report written on another machine (CI's /home/runner/...) still matches its files here. */
+export function uncovered(j: Json | null, expected: string[]): string[] {
+  const got = ((j?.testResults ?? []) as Json[]).map((f) => String(f.name).split('\\').join('/'));
+  return expected.filter((e) => !got.some((g) => g === e || g.endsWith(`/${e}`)));
 }
 
 /** The mutation reports that make one complete run, or why there is none (finding 6): a full run that ran every
@@ -50,16 +67,33 @@ export function ciJobs(yml: string): string[] {
 }
 const nextJob = (jobs: string, t: string): number => { const i = jobs.indexOf(`\n  ${t}:`); const m = /\n {2}[a-z][\w-]*:\s*\n/g; m.lastIndex = i + 1; const r = m.exec(jobs); return r ? r.index : jobs.length; };
 
-/** The CI metric (finding 3): green only if the run is for the commit being scored (or is the very run computing
-    this card) and every job ci.yml defines is in it and passed. */
-export function ciMetric(id: string, r: Json, head: string, jobs: string[], thisRun?: string): M {
+/** The CI metric (finding 3): green only if the run is for the code being scored and every job ci.yml defines is in
+    it and passed, and a finished run finished green. The code is the same when the run's commit is HEAD, or, for a
+    pull_request run (GitHub tests the merge of the pull request into its base, and names the pull request's head),
+    when HEAD is a clean merge whose second parent is that head (`mergeOf`, from git, see wave-score.ts). No
+    environment variable can stand in for this (review of the fixes, finding 5: GITHUB_RUN_ID did). */
+export function ciMetric(id: string, r: Json, head: string, jobs: string[], mergeOf?: string): M {
   const others = (r.jobs as Json[]).filter((j) => j.name !== 'scorecard');
   const green = jobs.filter((j) => others.some((o) => o.name === j && o.conclusion === 'success'));
   const lacking = jobs.filter((j) => !others.some((o) => o.name === j));
-  const sameCode = r.headSha === head || (thisRun !== undefined && thisRun === id);
+  const sameCode = r.headSha === head || (r.event === 'pull_request' && mergeOf !== undefined && r.headSha === mergeOf);
+  const finishedRed = r.status === 'completed' && r.conclusion !== 'success';
+  const pass = sameCode && !finishedRed && green.length === jobs.length;
   const score = sameCode ? pct(green.length, jobs.length) : 0;
-  const value = `${sameCode ? '' : `WRONG COMMIT: run is for ${String(r.headSha).slice(0, 7)}, code is ${head.slice(0, 7)}; `}${green.length} of ${jobs.length} expected jobs green${lacking.length ? `; not in the run: ${lacking.join(', ')}` : ''} (${r.status}${r.conclusion ? `, ${r.conclusion}` : ''})`;
-  return { cat: 'Reliability', name: `GitHub Actions run ${id}`, value, target: 'all green, same commit', score, gate: true, pass: sameCode && green.length === jobs.length, source: 'gh run view' };
+  const value = `${sameCode ? '' : `WRONG COMMIT: run is for ${String(r.headSha).slice(0, 7)}, code is ${head.slice(0, 7)}; `}${finishedRed ? 'RUN FINISHED RED; ' : ''}${green.length} of ${jobs.length} expected jobs green${lacking.length ? `; not in the run: ${lacking.join(', ')}` : ''} (${r.status}${r.conclusion ? `, ${r.conclusion}` : ''})`;
+  return { cat: 'Reliability', name: `GitHub Actions run ${id}`, value, target: 'all green, same commit', score: pass ? score : Math.min(score, 99.9), gate: true, pass, source: 'gh run view' };
+}
+
+/** For a pull_request run: the pull request head that HEAD merges, if HEAD is exactly the clean merge of its two
+    parents (its tree is what git merge-tree makes of them, so nothing was edited in the merge). Else undefined. */
+export function mergeOf(cwd = '.'): string | undefined {
+  const git = (...a: string[]) => execFileSync('git', a, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  try {
+    const parents = git('rev-parse', 'HEAD^@').split('\n').filter(Boolean);
+    if (parents.length !== 2) return undefined;
+    const tree = git('merge-tree', '--write-tree', parents[0]!, parents[1]!).split('\n')[0];
+    return tree === git('rev-parse', 'HEAD^{tree}') ? parents[1] : undefined;
+  } catch { return undefined; } // a conflicted merge, a shallow clone or no git: only an exact commit match counts
 }
 
 /** Test names that say they attack something (finding 8): whole words only, so "block", "clock" and "unlock" are
@@ -69,6 +103,10 @@ export const ATTACK = /\b(IDOR|forg(e|ed|es|ery|ing)|cross-origin|inject(s|ed|io
 /** Generated native folders (expo prebuild), skipped by their exact path. Hand-written Swift and Kotlin live in
     apps/mobile/plugins/ios and plugins/android and are read (finding 7). */
 export const GENERATED = ['apps/mobile/ios', 'apps/mobile/android'];
+/** The left-in-code markers, spelled in pieces so no file here holds the words themselves; every file is scanned,
+    the scorecard's own included (review of the fixes, finding 11: these two files used to be skipped). */
+export const MARKER_WORDS = [['TO', 'DO'], ['FIX', 'ME'], ['X', 'XX']].map((w) => w.join(''));
+export const MARKERS = new RegExp(`\\b(${MARKER_WORDS.join('|')})\\b`, 'g');
 /** Counts matches of re in files under dirs (paths relative to root). */
 export function countIn(dirs: string[], re: RegExp, file: RegExp, root = '.'): number {
   let n = 0;
@@ -77,7 +115,7 @@ export function countIn(dirs: string[], re: RegExp, file: RegExp, root = '.'): n
       const p = rel ? `${rel}/${e.name}` : e.name;
       if (['node_modules', 'dist', 'dist-web', '.expo'].includes(e.name) || GENERATED.includes(p)) continue;
       if (e.isDirectory()) visit(p);
-      else if (file.test(e.name) && p !== 'scripts/score-rules.ts' && p !== 'scripts/wave-score.ts') n += (readFileSync(join(root, p), 'utf8').match(re) ?? []).length;
+      else if (file.test(e.name)) n += (readFileSync(join(root, p), 'utf8').match(re) ?? []).length;
     }
   };
   for (const d of dirs) if (existsSync(join(root, d))) visit(d);

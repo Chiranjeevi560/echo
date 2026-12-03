@@ -10,16 +10,17 @@
    node scripts/wave-score.ts --write <wave>        also write docs/scorecards/<wave>.md
    node scripts/wave-score.ts --gate                exit 1 if any gate fails, a missing expected report included
    node scripts/wave-score.ts --scope check         expect only what npm run check writes; the total is then partial
-   node scripts/wave-score.ts --ci <run id>         read that GitHub Actions run with gh (GITHUB_RUN_ID in CI); it must
-                                                    be for the commit being scored and include every job in ci.yml */
+   node scripts/wave-score.ts --ci <run id>         read that GitHub Actions run with gh; it must be for the code being
+                                                    scored (checked with git, never taken from the environment) and
+                                                    include every job in ci.yml, all green */
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fingerprint, REPORTS } from './report.ts';
-import { CHECK_REPORTS, STEPS } from './check-steps.ts';
-import { ATTACK, ciJobs, ciMetric, completeMutationSet, countIn, jestLike, pct, type M, type T } from './score-rules.ts';
+import { CHECK_REPORTS, digest, STEPS, testFiles } from './check-steps.ts';
+import { ATTACK, ciJobs, ciMetric, completeMutationSet, countIn, headline, MARKER_WORDS, MARKERS, mergeOf, jestLike, pct, uncovered, type M, type T } from './score-rules.ts';
 
 const arg = (k: string) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : undefined; };
-const WAVE = arg('--write'), GATE = process.argv.includes('--gate'), CI = arg('--ci') ?? process.env.GITHUB_RUN_ID;
+const WAVE = arg('--write'), GATE = process.argv.includes('--gate'), CI = arg('--ci');
 const SCOPE = arg('--scope') === 'check' ? 'check' : 'full';
 if (WAVE && SCOPE !== 'full') throw new Error('a published card is always scored in full scope');
 /** Is this report part of what this run must have produced? */
@@ -50,6 +51,8 @@ function fromCheck(name: string): Json | null {
   const f = `${REPORTS}/${name}.json`;
   if (!existsSync(f)) return refuse(name, missing, f);
   if (!check) return refuse(name, stale, `${f} (its check run is missing or was on other code)`);
+  // Review of the fixes, finding 1: the check run recorded each output's SHA-256; a file rewritten since is not its.
+  if ((check.outputs ?? {})[name] !== digest(f)) return refuse(name, stale, `${f} (not the file its check run wrote: changed since, or not recorded)`);
   return readJson(f, name);
 }
 const axeLines = (() => {
@@ -88,7 +91,8 @@ const all = [...back, ...mobile, ...pwTests];
 
 /* Metrics. score: 0..100, or null when the thing was not measured. gate: a measured failure fails --gate. */
 const metrics: M[] = [];
-const add = (m: M) => metrics.push(m);
+// A metric that did not pass never shows 100 (review of the fixes, finding 6).
+const add = (m: M) => metrics.push(m.pass === false && m.score !== null ? { ...m, score: Math.min(m.score, 99.9) } : m);
 /** Something no tool here can measure (a phone in the hand, a screen reader). Listed, never scored. */
 const none = (cat: string, name: string, reason: string, target = '') => add({ cat, name, value: `not measured: ${reason}`, target, score: null, source: '' });
 /** A metric whose report should exist and does not (or cannot be used): 0 and a failing gate, unless this run's
@@ -109,8 +113,15 @@ const named = (cat: string, name: string, re: RegExp, ts: T[] | null, source: st
 };
 
 // Correctness
-suite('Correctness', 'Backend, database, API and property tests (Vitest, Postgres 17)', vitest ? back : null, 'reports/vitest.json', 'vitest', 'run npm run check');
-suite('Correctness', 'Phone unit and component tests (Jest)', jest ? mobile : null, 'reports/jest.json', 'jest', 'run npm run check');
+/* Review of the fixes, finding 1: a Vitest or Jest report must have results for every test file its runner finds,
+   as the browser run must for every spec; a report cut down to a few files is incomplete, not a pass. */
+const whole = (cat: string, name: string, j: Json | null, runner: 'vitest' | 'jest', ts: T[], source: string) => {
+  const gaps = j ? uncovered(j, testFiles(runner)) : [];
+  if (gaps.length) add({ cat, name, value: `incomplete report: no results for ${gaps.length} test file${gaps.length > 1 ? 's' : ''} (${gaps.slice(0, 6).join(', ')}${gaps.length > 6 ? ', …' : ''})`, target: 'all pass', score: 0, gate: true, pass: false, source });
+  else suite(cat, name, j ? ts : null, source, runner, 'run npm run check');
+};
+whole('Correctness', 'Backend, database, API and property tests (Vitest, Postgres 17)', vitest, 'vitest', back, 'reports/vitest.json');
+whole('Correctness', 'Phone unit and component tests (Jest)', jest, 'jest', mobile, 'reports/jest.json');
 // A browser run must cover every spec file on every engine it was asked for; anything less is incomplete.
 const pwGaps = (() => {
   if (!pw || !pwRun) return [] as string[];
@@ -232,11 +243,13 @@ if (check) {
 } else absent('Reliability', 'Check steps', 'check', 'run npm run check', 'all ok');
 named('Reliability', 'Idempotency, outbox, offline replay, timeouts and retries', /idempot|outbox|replay|offline|timeout|retry|retries|shutdown|reconnect/i, vitest && jest ? all : null, 'test reports', vitest ? 'jest' : 'vitest', 'run npm run check');
 /* Review finding 3: the run must be for the commit being scored and must include every job ci.yml defines. */
-const HEAD = (() => { try { return execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(); } catch { return 'unknown'; } })();
+const git = (...a: string[]) => execFileSync('git', a, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+const HEAD = (() => { try { return git('rev-parse', 'HEAD'); } catch { return 'unknown'; } })();
+const MERGE_OF = mergeOf();
 if (CI && SCOPE === 'full') {
   try {
-    const r = JSON.parse(execFileSync('gh', ['run', 'view', CI, '--json', 'conclusion,status,jobs,headSha'], { encoding: 'utf8' })) as Json;
-    add(ciMetric(CI, r, HEAD, ciJobs(readFileSync('.github/workflows/ci.yml', 'utf8')), process.env.GITHUB_RUN_ID));
+    const r = JSON.parse(execFileSync('gh', ['run', 'view', CI, '--json', 'conclusion,status,jobs,headSha,event'], { encoding: 'utf8' })) as Json;
+    add(ciMetric(CI, r, HEAD, ciJobs(readFileSync('.github/workflows/ci.yml', 'utf8')), MERGE_OF));
   } catch (e) { add({ cat: 'Reliability', name: `GitHub Actions run ${CI}`, value: `MISSING: gh could not read it (${(e as Error).message.split('\n')[0]})`, target: 'all green', score: 0, gate: true, pass: false, source: 'gh run view' }); }
 } else if (SCOPE === 'full') add({ cat: 'Reliability', name: 'GitHub Actions run', value: 'MISSING: pass --ci <run id> (a published card names the run it came from)', target: 'all green', score: 0, gate: WAVE !== undefined, pass: false, source: '' });
 else add({ cat: 'Reliability', name: 'GitHub Actions run', value: `outside this run (scope ${SCOPE})`, target: 'all green', score: null, source: '' });
@@ -271,20 +284,21 @@ if (eslint && eslintMobile) {
   add({ cat: 'Code health', name: 'Lint errors and warnings', value: `${e} errors, ${w} warnings`, target: '0 errors', score: e ? 0 : Math.max(0, 100 - 2 * w), gate: true, pass: e === 0, source: 'reports/eslint*.json' });
 }
 {
-  const todo = countIn(['apps', 'packages', 'db', 'scripts', 'e2e'], /\b(TODO|FIXME|XXX)\b/g, /\.(ts|tsx|sql|swift|kt|kts|java|m|mm|js|mjs)$/);
-  add({ cat: 'Code health', name: 'TODO, FIXME or XXX left in code', value: String(todo), target: '0', score: todo ? 0 : 100, gate: true, pass: todo === 0, source: 'source scan' });
+  const todo = countIn(['apps', 'packages', 'db', 'scripts', 'e2e'], MARKERS, /\.(ts|tsx|sql|swift|kt|kts|java|m|mm|js|mjs)$/);
+  add({ cat: 'Code health', name: `${MARKER_WORDS.join(', ')} left in code`, value: String(todo), target: '0', score: todo ? 0 : 100, gate: true, pass: todo === 0, source: 'source scan' });
 }
 none('Code health', 'How the app feels in the hand', 'judged by a person on a device');
 
 
 /* Scores: a category is the mean of its measured metrics; the total is the mean of measured categories. */
 const CATS = ['Correctness', 'Test strength', 'Security', 'Privacy', 'Performance', 'Accessibility', 'Reliability', 'Integration', 'Code health'];
-const catScore = (c: string) => { const s = metrics.filter((m) => m.cat === c && m.score !== null).map((m) => m.score!); return s.length ? Math.round(10 * s.reduce((a, b) => a + b, 0) / s.length) / 10 : null; };
+const failed = metrics.filter((m) => m.gate && m.pass === false);
+// Never rounded up, and never 100 while a gate in it fails (review of the fixes, finding 6).
+const catScore = (c: string) => { const s = metrics.filter((m) => m.cat === c && m.score !== null).map((m) => m.score!); return s.length ? headline(s, failed.some((m) => m.cat === c)) : null; };
 const scored = CATS.map(catScore).filter((x): x is number => x !== null);
 // Only a full-scope card has a total; in full scope every category has a score, since a missing report scores 0.
-const total = SCOPE === 'full' && scored.length === CATS.length ? Math.round(10 * scored.reduce((a, b) => a + b, 0) / scored.length) / 10 : null;
+const total = SCOPE === 'full' && scored.length === CATS.length ? headline(scored, failed.length > 0) : null;
 const measured = metrics.filter((m) => m.score !== null).length, unmeasured = metrics.filter((m) => m.value.startsWith('not measured')).length;
-const failed = metrics.filter((m) => m.gate && m.pass === false);
 const head = HEAD.slice(0, 7);
 const dirty = (() => { try { return execFileSync('git', ['status', '--porcelain'], { encoding: 'utf8' }).trim() !== ''; } catch { return false; } })();
 

@@ -16,9 +16,13 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with: { node-version: 24, cache: npm }
       # Postgres 17 from PGDG: the .deb files are cached, so a warm run skips the repository setup and apt-get update.
+      # The key names the ISO week, so the cache is rebuilt from PGDG at least weekly and minor and security releases
+      # of Postgres 17 and pgvector arrive within a week (review of the fixes, finding 10). The install prints both.
+      - id: week
+        run: echo "week=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: pg
-        with: { path: ~/pg-debs, key: "pg17-pgvector-${{ runner.os }}-ubuntu-24.04-v1" }
+        with: { path: ~/pg-debs, key: "pg17-pgvector-${{ runner.os }}-ubuntu-24.04-${{ steps.week.outputs.week }}" }
       - name: Install Postgres 17
         run: bash scripts/ci/install-postgres.sh
       # npm packages: node_modules is cached by lockfile, so a warm run skips npm ci entirely (scripts never run).
@@ -61,9 +65,13 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with: { node-version: 24, cache: npm }
       # Postgres 17 from PGDG: the .deb files are cached, so a warm run skips the repository setup and apt-get update.
+      # The key names the ISO week, so the cache is rebuilt from PGDG at least weekly and minor and security releases
+      # of Postgres 17 and pgvector arrive within a week (review of the fixes, finding 10). The install prints both.
+      - id: week
+        run: echo "week=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: pg
-        with: { path: ~/pg-debs, key: "pg17-pgvector-${{ runner.os }}-ubuntu-24.04-v1" }
+        with: { path: ~/pg-debs, key: "pg17-pgvector-${{ runner.os }}-ubuntu-24.04-${{ steps.week.outputs.week }}" }
       - name: Install Postgres 17
         run: bash scripts/ci/install-postgres.sh
       # npm packages: node_modules is cached by lockfile, so a warm run skips npm ci entirely (scripts never run).
@@ -88,8 +96,10 @@ jobs:
     timeout-minutes: 10
     permissions: { contents: read, actions: read }
     steps:
+      # Full history: for a pull_request run the scorer checks with git that HEAD is the clean merge of the pull
+      # request head the run names (scripts/score-rules.ts, ciMetric).
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with: { persist-credentials: false }
+        with: { persist-credentials: false, fetch-depth: 0 }
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with: { node-version: 24 }
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

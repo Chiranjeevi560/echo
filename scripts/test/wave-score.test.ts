@@ -7,15 +7,16 @@ import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fingerprint } from '../report.ts';
-import { STEPS } from '../check-steps.ts';
+import { digest, STEPS, testFiles, TOOL_OUTPUTS } from '../check-steps.ts';
 
 type Edit = (dir: string, fp: string) => void;
 function build(dir: string, fp: string): void {
   const put = (name: string, data: object, stamp = true) => writeFileSync(join(dir, `${name}.json`), JSON.stringify(stamp ? { fingerprint: fp, ...data } : data));
   const t = (fullName: string) => ({ fullName, status: 'passed' });
-  put('check', { steps: STEPS.map(([step]) => ({ step, ok: true, ms: 1 })), complete: true });
-  put('vitest', { testResults: [{ name: `${process.cwd()}/apps/api/test/ports.test.ts`, status: 'passed', assertionResults: [t('IDOR: someone else\'s draft is not found'), t('Ghost Mode records nothing'), t('idempotency keys replay the first response'), t('contract: memory push')] }] }, false);
-  put('jest', { testResults: [{ name: `${process.cwd()}/apps/mobile/test/a.test.ts`, status: 'passed', assertionResults: [t('text at 200% size'), t('outbox replays offline')] }] }, false);
+  // Every test file each runner finds has a result (review of the fixes, finding 1); the first carries the named tests.
+  const files = (runner: 'vitest' | 'jest', first: object[]) => testFiles(runner).map((f, i) => ({ name: `${process.cwd()}/${f}`, status: 'passed', assertionResults: i ? [t(`${f} works`)] : first }));
+  put('vitest', { testResults: files('vitest', [t('IDOR: someone else\'s draft is not found'), t('Ghost Mode records nothing'), t('idempotency keys replay the first response'), t('contract: memory push')]) }, false);
+  put('jest', { testResults: files('jest', [t('text at 200% size'), t('outbox replays offline')]) }, false);
   put('eslint', [] as unknown as object, false); writeFileSync(join(dir, 'eslint.json'), '[]'); writeFileSync(join(dir, 'eslint-mobile.json'), '[]');
   put('audit', { metadata: { vulnerabilities: {} } }, false);
   put('plans', { queries: [{ ms: 3, largeSeqScans: [], jit: false }], budgetMs: 50, rows: { captures: 10000 } });
@@ -30,12 +31,23 @@ function build(dir: string, fp: string): void {
   put('native', { prebuild: true, checks: ['a', 'b'], problems: [] });
   put('mutation-1-of-2', { total: 5, caught: 5, survivors: [], filtered: false, shard: [1, 2], defined: 10 });
   put('mutation-2-of-2', { total: 5, caught: 5, survivors: [], filtered: false, shard: [2, 2], defined: 10 });
+  stampCheck(dir, fp);
 }
-function score(edit?: Edit, args: string[] = [], env: Record<string, string> = {}): { code: number; card: string } {
+/** check.json as a real check run writes it: its steps (every one ok, unless an edit changed them) and the SHA-256
+    of each tool output now in the folder. */
+function stampCheck(dir: string, fp: string): void {
+  const f = join(dir, 'check.json'), was = (() => { try { return JSON.parse(readFileSync(f, 'utf8')); } catch { return null; } })();
+  const outputs = Object.fromEntries(TOOL_OUTPUTS.map((n) => [n, digest(join(dir, `${n}.json`))]).filter(([, d]) => d !== null));
+  writeFileSync(f, JSON.stringify({ fingerprint: fp, steps: STEPS.map(([step]) => ({ step, ok: true, ms: 1 })), complete: true, ...was, outputs }));
+}
+/** Scores the built folder after one edit. The edit stands for what a real check run produced, so check.json is
+    stamped again afterwards, unless `restamp` is false (an edit made after the run, which must not count). */
+function score(edit?: Edit, args: string[] = [], env: Record<string, string> = {}, restamp = true): { code: number; card: string } {
   const dir = mkdtempSync(join(tmpdir(), 'score-')), fp = fingerprint();
   try {
     build(dir, fp); edit?.(dir, fp);
-    const r = spawnSync('node', ['scripts/wave-score.ts', '--gate', ...args], { env: { ...process.env, ECHO_REPORTS_DIR: dir, GITHUB_RUN_ID: '', ...env }, encoding: 'utf8' });
+    if (restamp) stampCheck(dir, fp);
+    const r = spawnSync('node', ['scripts/wave-score.ts', '--gate', ...args], { env: { ...process.env, ECHO_REPORTS_DIR: dir, ...env }, encoding: 'utf8' });
     return { code: r.status ?? 1, card: readFileSync(join(dir, 'scorecard.md'), 'utf8') };
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
@@ -76,6 +88,46 @@ describe('the scorecard fails closed', () => {
   it('npm run check inside a CI job (GITHUB_RUN_ID set) does not read the run: that belongs to the full card', () => {
     const { code, card } = score(undefined, ['--scope', 'check'], { GITHUB_RUN_ID: '1', GH_TOKEN: 'none' });
     expect(card).toMatch(/GitHub Actions run \| outside this run/); expect(code).toBe(0);
+  }, 30_000);
+  it('GITHUB_RUN_ID never chooses or vouches for a run: only --ci names one (review of the fixes, finding 5)', () => {
+    const { card } = score(undefined, [], { GITHUB_RUN_ID: '47133150531', GH_TOKEN: 'none' });
+    expect(card).toMatch(/\| GitHub Actions run \| MISSING: pass --ci/); expect(card).toMatch(/CI run: none given/);
+  }, 30_000);
+});
+
+/* Review of the fixes (docs/reviews/wave-2b-fixes.md), findings 1 and 6, with the reviewer's own experiments. */
+describe('cut-down and rewritten test reports', () => {
+  const keep = (name: string, n: number): Edit => set(name, (j) => { j.testResults = (j.testResults as object[]).slice(0, n); });
+  it('a vitest.json cut down to 4 of its files fails as incomplete, naming what is missing', () => {
+    const { code, card } = score(keep('vitest', 4));
+    expect(code).toBe(1); expect(card).toMatch(/Backend, database, API and property tests \(Vitest, Postgres 17\) \| incomplete report: no results for \d+ test files/);
+  }, 30_000);
+  it('a jest.json cut down to 2 of its files fails as incomplete', () => {
+    const { code, card } = score(keep('jest', 2));
+    expect(code).toBe(1); expect(card).toMatch(/Phone unit and component tests \(Jest\) \| incomplete report/);
+  }, 30_000);
+  it('a vitest.json written after its check run (a one-file run over the top) is not counted', () => {
+    const { code, card } = score(keep('vitest', 1), [], {}, false);
+    expect(code).toBe(1); expect(card).toMatch(/vitest\.json \(not the file its check run wrote/);
+  }, 30_000);
+  it('an eslint.json written after its check run is not counted either', () => {
+    const { code, card } = score((d) => writeFileSync(join(d, 'eslint.json'), '[ ]'), [], {}, false);
+    expect(code).toBe(1); expect(card).toMatch(/eslint\.json \(not the file its check run wrote/);
+  }, 30_000);
+  it('a metric that did not pass never shows 100 (a check that says every step ran ok but did not complete)', () => {
+    const { code, card } = score(set('check', (j) => { j.complete = false; }));
+    expect(code).toBe(1); expect(card).toMatch(/\| Check steps [^\n]*\| 99\.9 ✗ \|/);
+  }, 30_000);
+  it('one crashed file among 330 tests: the gate fails and no headline reads 100', () => {
+    const many: Edit = set('vitest', (j) => {
+      const r = j.testResults as { assertionResults: object[] }[];
+      for (let i = 0; i < 330; i++) r[0]!.assertionResults.push({ fullName: `case ${i}`, status: 'passed' });
+      r.push({ name: 'x.test.ts', status: 'failed', message: 'boom', assertionResults: [] } as never);
+    });
+    const { code, card } = score(many);
+    expect(code).toBe(1);
+    expect(card).not.toMatch(/\*\*Overall 100 /); expect(card).toMatch(/\*\*Overall (99\.9|\d\d(\.\d)?) \/ 100\*\*/);
+    expect(card).toMatch(/\| Correctness \| (99\.9|\d\d(\.\d)?) \|/);
   }, 30_000);
   it('a tenth check step cannot lift a score past 100 (finding 10)', () => {
     const { card } = score(set('check', (j) => { (j.steps as object[]).push({ step: 'extra', ok: true, ms: 1 }); }));
