@@ -1,11 +1,17 @@
 /* SSRF defence (D08-13): every private, local, metadata and embedded-IPv4 form is refused; DNS answers are checked
    in full and the connection is pinned to the checked address; redirects are checked again; limits hold. */
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import fc from 'fast-check';
-import { isPublicAddress, safeFetch, SafeFetchRefused, type Connect } from '../src/infrastructure/adapters/http/safeFetch.ts';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { createServer, type Server } from 'node:https';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { httpsConnector, isPublicAddress, safeFetch, SafeFetchRefused, type Connect } from '../src/infrastructure/adapters/http/safeFetch.ts';
 
 const PRIVATE = ['127.0.0.1', '127.255.255.254', '10.1.2.3', '172.16.0.1', '172.31.255.255', '192.168.1.1', '169.254.169.254', '100.64.0.1', '0.0.0.0', '224.0.0.1', '255.255.255.255',
-  '192.0.2.1', '198.18.0.1', '::1', '::', '::ffff:127.0.0.1', '::ffff:169.254.169.254', '64:ff9b::a9fe:a9fe', '2002:7f00:1::', '2001::1', 'fc00::1', 'fd00:ec2::254', 'fe80::1', 'ff02::1', 'not-an-ip', ''];
+  '192.0.2.1', '198.18.0.1', '::1', '::', '::ffff:127.0.0.1', '::ffff:169.254.169.254', '64:ff9b::a9fe:a9fe', '::ffff:0:7f00:1', '::ffff:0:a9fe:a9fe', '2002:7f00:1::', '2001::1', 'fc00::1', 'fd00:ec2::254', 'fe80::1', 'ff02::1', 'not-an-ip', ''];
 const PUBLIC = ['93.184.216.34', '8.8.8.8', '1.1.1.1', '172.15.255.255', '172.32.0.0', '2606:4700:4700::1111', '2a00:1450:4001:80b::200e'];
 const ok: Connect = async () => ({ status: 200, headers: { 'content-type': 'text/html' }, body: Buffer.from('<title>x</title>') });
 const refused = async (p: Promise<unknown>, reason: string) => { await expect(p).rejects.toBeInstanceOf(SafeFetchRefused); await expect(p).rejects.toThrow(reason); };
@@ -59,7 +65,71 @@ describe('safeFetch', () => {
     await refused(safeFetch('https://a.example/', { resolve, maxBytes: 10, connect: async () => ({ status: 200, headers: { 'content-type': 'text/html' }, body: Buffer.alloc(11) }) }), 'TOO_LARGE');
     await refused(safeFetch('https://a.example/', { resolve, connect: async () => ({ status: 500, headers: {}, body: Buffer.alloc(0) }) }), 'FAILED');
   });
-  it('the real transport refuses a local server without connecting (timeout and size limits wired)', async () => {
+  it('the real transport refuses a local server without connecting', async () => {
     await refused(safeFetch('https://localhost/'), 'PRIVATE_ADDRESS');
+  });
+  // Review of the fixes, finding 3: one limit for the whole fetch, lookups and redirects included.
+  it('the time limit covers the whole fetch: slow hops add up, and a lookup that never answers is cut off', async () => {
+    const resolve = async () => ['93.184.216.34'];
+    const slowHop: Connect = (u) => new Promise((r) => setTimeout(() => r({ status: 302, headers: { location: `/n${u.pathname.length}` }, body: Buffer.alloc(0) }), 150));
+    let t = Date.now();
+    await refused(safeFetch('https://a.example/', { resolve, timeoutMs: 400, connect: slowHop }), 'TIMEOUT'); // 4 hops of 150 ms > 400 ms
+    expect(Date.now() - t).toBeLessThan(560);
+    t = Date.now();
+    await refused(safeFetch('https://a.example/', { timeoutMs: 200, resolve: () => new Promise(() => undefined), connect: ok }), 'TIMEOUT');
+    expect(Date.now() - t).toBeLessThan(360);
+    t = Date.now(); // a connector that ignores its limit is still cut off
+    await refused(safeFetch('https://a.example/', { resolve, timeoutMs: 200, connect: () => new Promise(() => undefined) }), 'TIMEOUT');
+    expect(Date.now() - t).toBeLessThan(360);
+  });
+});
+
+/* Review of the fixes, finding 2: the real connector, on a real socket. A local TLS server stands in for a site; its
+   certificate is for rebind.test, a name no DNS server answers (RFC 6761), so a request can only reach it if the
+   connector connects to the address it was handed rather than looking the name up again. */
+describe('the real connector (httpsConnector) against a local TLS server', () => {
+  let dir = '', server: Server, connect: Connect;
+  const seen: { host: string | undefined; sni: string | undefined }[] = [];
+  beforeAll(async () => {
+    dir = mkdtempSync(join(tmpdir(), 'tls-'));
+    execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', join(dir, 'k.pem'), '-out', join(dir, 'c.pem'), '-days', '1',
+      '-subj', '/CN=rebind.test', '-addext', 'subjectAltName=DNS:rebind.test'], { stdio: 'ignore' });
+    const cert = readFileSync(join(dir, 'c.pem'), 'utf8');
+    server = createServer({ key: readFileSync(join(dir, 'k.pem')), cert }, (req, res) => {
+      seen.push({ host: req.headers.host, sni: (req.socket as { servername?: string }).servername });
+      if (req.url === '/big') { res.writeHead(200, { 'content-type': 'text/html' }); res.end(Buffer.alloc(64 * 1024, 'a')); return; }
+      if (req.url === '/silent') return; // never answers
+      if (req.url === '/drip') { // one byte every 100 ms, forever: never idle long enough for an idle timeout
+        res.writeHead(200, { 'content-type': 'text/html' });
+        const every = setInterval(() => res.write('a'), 100); res.on('close', () => clearInterval(every)); return;
+      }
+      res.writeHead(200, { 'content-type': 'text/html' }); res.end('<title>pinned</title>');
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    connect = httpsConnector({ port: (server.address() as AddressInfo).port, ca: cert });
+  });
+  afterAll(async () => { server.closeAllConnections(); await new Promise((r) => server.close(r)); rmSync(dir, { recursive: true, force: true }); });
+  const limits = { timeoutMs: 2000, maxBytes: 16 * 1024 };
+
+  it('DNS rebinding: connects to the checked address, with the name still sent for TLS and Host', async () => {
+    const r = await connect(new URL('https://rebind.test/page?q=1'), '127.0.0.1', limits);
+    expect(r.status).toBe(200); expect(r.body.toString()).toBe('<title>pinned</title>');
+    expect(seen.at(-1)).toEqual({ host: `rebind.test:${(server.address() as AddressInfo).port}`, sni: 'rebind.test' }); // no port on 443
+  });
+  it('stops reading at the size limit', async () => {
+    await refused(connect(new URL('https://rebind.test/big'), '127.0.0.1', limits), 'TOO_LARGE');
+  });
+  it('a server that never answers is cut off at the limit', async () => {
+    const t = Date.now();
+    await refused(connect(new URL('https://rebind.test/silent'), '127.0.0.1', { ...limits, timeoutMs: 300 }), 'TIMEOUT');
+    expect(Date.now() - t).toBeLessThan(800);
+  });
+  it('a server that drips one byte at a time is cut off at the total limit, not kept alive by each byte (finding 3)', async () => {
+    const t = Date.now();
+    await refused(connect(new URL('https://rebind.test/drip'), '127.0.0.1', { ...limits, timeoutMs: 600 }), 'TIMEOUT');
+    expect(Date.now() - t).toBeLessThan(1200);
+  });
+  it('the certificate is still checked against the name: the wrong name fails', async () => {
+    await expect(connect(new URL('https://other.test/'), '127.0.0.1', limits)).rejects.toThrow(/Hostname\/IP does not match/);
   });
 });

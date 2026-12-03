@@ -149,9 +149,9 @@ const M: [string, string, string][] = [
   // Wave 5: SSRF guard (D08-13).
   [SSRF, "['169.254.0.0', 16], ", ''], [SSRF, "['fc00::', 7], ", ''], [SSRF, "['64:ff9b::', 96], ", ''],
   [SSRF, 'if (!addresses.every(isPublicAddress))', 'if (!isPublicAddress(addresses[0]!))'],
-  [SSRF, 'res = await connect(url, addresses[0]!, limits);', 'res = await connect(url, isIP(host) ? host : (await resolve(host))[0]!, limits);'],
+  [SSRF, 'connect(url, addresses[0]!, {', 'connect(url, isIP(host) ? host : (await resolve(host))[0]!, {'],
   [SSRF, "if (url.protocol !== 'https:' || url.username", 'if (url.username'], [SSRF, "if (!types.test(contentType)) throw new SafeFetchRefused('BAD_TYPE');", ''],
-  [SSRF, "if (res.body.length > limits.maxBytes) throw new SafeFetchRefused('TOO_LARGE');", ''],
+  [SSRF, "if (res.body.length > maxBytes) throw new SafeFetchRefused('TOO_LARGE');", ''],
   [GS, "if (FILTERS.test(a) || !a.startsWith('-')) return true;", 'if (FILTERS.test(a)) return true;'], [GS, '    if (VALUED.has(a)) k++;\n', ''],
   // Review of the Wave 2B fixes: complete Vitest and Jest reports (1), no environment bypass (5), no rounding up (6),
   // the scorecard's own files scanned (11).
@@ -162,7 +162,13 @@ const M: [string, string, string][] = [
   [SR, 'const pass = sameCode && !finishedRed &&', 'const pass = sameCode &&'],
   [SR, "return tree === git('rev-parse', 'HEAD^{tree}') ? parents[1] : undefined;", 'return parents[1];'],
   [SR, 'return failing || scores.some((s) => s < 100) ? Math.min(m, 99.9) : m;', 'return m;'], [SR, 'Math.floor(10 * x + 1e-9) / 10', 'Math.round(10 * x) / 10'],
-  [WSC, '? { ...m, score: Math.min(m.score, 99.9) } : m', '? m : m'], [SR, '      else if (file.test(e.name)) n +=', "      else if (file.test(e.name) && !p.startsWith('scripts/')) n +="],
+  [WSC, '? { ...m, score: Math.min(m.score, 99.9) } : m', '? m : m'],
+  // Review of the Wave 2B fixes: the real connector (2), one total time limit (3), the IPv4-translated form (7).
+  [SSRF, "      lookup: (_h, o, cb) => (o.all ? (cb as unknown as (e: null, a: { address: string; family: number }[]) => void)(null, [{ address, family }]) : cb(null, address, family)) }, (res) => {", '      }, (res) => {'],
+  [SSRF, "    const deadline = setTimeout(() => req.destroy(new SafeFetchRefused('TIMEOUT')), timeoutMs);", '    const deadline = setTimeout(() => undefined, 0);'],
+  [SSRF, "if (n > maxBytes) { req.destroy(new SafeFetchRefused('TOO_LARGE')); return; }", ''],
+  [SSRF, 'await before(deadline, resolve(host))', 'await resolve(host)'], [SSRF, 'res = await before(deadline, connect(url,', 'res = await (async (x: ReturnType<Connect>) => x)(connect(url,'],
+  [SSRF, "['::ffff:0:0:0', 96], ", ''], [SR, '      else if (file.test(e.name)) n +=', "      else if (file.test(e.name) && !p.startsWith('scripts/')) n +="],
 ];
 // Vitest leaves apps/mobile out (vitest.config.ts) and no Vitest test imports it, so a mutation inside the phone app
 // can only be caught by the phone's Jest suite; skipping Vitest for those saves minutes without losing a catch.
