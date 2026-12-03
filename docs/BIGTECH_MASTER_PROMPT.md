@@ -92,7 +92,7 @@ thing within 72 hours their cards stack into a **Friend Collision**.
 Computed by `npm run matrix -- --write`: **43 / 100** over 246 controls (93 verified, 26 partial, 111 not started,
 16 external). It was 46 over 227 until the crosswalk (Part 13) added 19 controls for brief items nothing tracked;
 the drop is the scoreboard becoming complete, not lost work. The domain table below is the pre-crosswalk snapshot. This is *coverage of the whole plan*, not quality. Quality per wave is the wave scorecard
-(Wave 2B: 100 on CI run 47199487626, for what CI measures; see Part 13 for which rows that proves). Re-run the matrix for the current number; this table is a snapshot.
+(Wave 2B: 100 on CI run 47226794192 after the close-out, for what CI measures; see Part 13 for which rows that proves). Re-run the matrix for the current number; this table is a snapshot.
 
 | Domain | Score | Domain | Score |
 |---|---|---|---|

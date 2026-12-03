@@ -909,3 +909,8 @@ Jest 130).
 
 **Open:** "pin no. 482913" with no banking word is still read as a postal code (owner trade-off, D05-04). Nothing
 was run on a real phone. Native compile (D02-02) stays open under row P2.1.
+
+**CI:** run 47226794192 on `9d989c4`: all 12 jobs green (321 of 321 mutations). The Wave 2B card was rebuilt in a
+clean worktree at `9d989c4` from that run's merged `reports-*` artifacts: 100 / 100; 2 of 7 crosswalk rows proven.
+A first rebuild in the working tree scored 7.4 because the local `reports/` folder was not from that run; the
+card refuses evidence measured on other code, as designed. D05-04 evidence now cites this run. Step 1 is closed.
