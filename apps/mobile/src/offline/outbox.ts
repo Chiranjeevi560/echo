@@ -18,12 +18,17 @@ import type { LocalDb } from './db';
 export type Method = 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 /** Sends one request; throws an error with a numeric `status` (0 when the network failed) unless it succeeded. */
 export type Send = (method: Method, path: string, body: unknown, headers: Record<string, string>) => Promise<unknown>;
-export interface Item { id: number; owner: string; idem_key: string; method: Method; path: string; body: string | null; label: string | null; created_at: number; attempts: number; next_at: number; last_error: string | null }
+export interface Item { id: number; owner: string; idem_key: string; method: Method; path: string; body: string | null; label: string | null; created_at: number; attempts: number; next_at: number; last_error: string | null; held_since: number | null }
 export interface ReplayResult { sent: number; waiting: number; rejected: Item[]; expired: Item[]; held: number }
 /** Who is signed in right now, read before every send; null while nobody is. */
 export type Owner = () => string | null;
 
 export const KEY_LIFETIME_MS = 23 * 3600_000;
+/* Captures kept for a person whose session expired (owner decisions, 2026-12-04): they wait at most 30 days from
+   when they started waiting (`held_since`), and the sign-in screen warns once any is within 2 days of removal. Anyone
+   at the sign-in screen may also discard them, after confirming. Neither ever touches the signed-in person's own. */
+export const HELD_LIMIT_MS = 30 * 86_400_000, HELD_WARN_MS = 2 * 86_400_000;
+export interface HeldSummary { count: number; endingSoon: number; nextRemovalAt: number | null }
 const BACKOFF_MAX_MS = 5 * 60_000;
 /** Worth trying again later: no network, timeouts, rate limits, a request still in flight, server errors, signed out. */
 export const retryable = (status: number): boolean => status === 0 || status === 401 || status === 408 || status === 409 || status === 425 || status === 429 || status >= 500;
@@ -42,11 +47,25 @@ export class Outbox {
     return (await this.db.all<Item>('SELECT * FROM outbox WHERE idem_key = ?', [key]))[0]!;
   }
 
-  /** Captures waiting on this phone for people other than `except` (everyone's when null): shown on the sign-in
-      screen, so a person whose session expired knows theirs are kept. */
-  async heldCaptures(except: string | null): Promise<number> {
-    const r = await this.db.all<{ n: number }>("SELECT count(*) AS n FROM outbox WHERE path = '/v1/capture' AND (? IS NULL OR owner <> ?)", [except, except]);
-    return Number(r[0]?.n ?? 0);
+  /** Removes kept captures that have waited 30 days, other than `except`'s (the signed-in person). Returns how many. */
+  async pruneHeld(except: string | null): Promise<number> {
+    const r = await this.db.run('DELETE FROM outbox WHERE held_since IS NOT NULL AND held_since <= ? AND (? IS NULL OR owner <> ?)', [this.now() - HELD_LIMIT_MS, except, except]);
+    return r.changes;
+  }
+
+  /** Captures waiting on this phone for people other than `except` (everyone's when null), after removing any past
+      30 days: how many, how many are removed within 2 days, and when the next goes. For the sign-in screen. */
+  async heldCaptures(except: string | null): Promise<HeldSummary> {
+    await this.pruneHeld(except);
+    const r = (await this.db.all<{ n: number; soon: number; first: number | null }>(
+      "SELECT count(*) AS n, count(CASE WHEN held_since <= ? THEN 1 END) AS soon, min(held_since) AS first FROM outbox WHERE path = '/v1/capture' AND (? IS NULL OR owner <> ?)",
+      [this.now() - HELD_LIMIT_MS + HELD_WARN_MS, except, except]))[0];
+    return { count: Number(r?.n ?? 0), endingSoon: Number(r?.soon ?? 0), nextRemovalAt: r?.first == null ? null : Number(r.first) + HELD_LIMIT_MS };
+  }
+
+  /** The Discard button: removes every capture kept for someone other than `except`. Returns how many. */
+  async discardHeld(except: string | null): Promise<number> {
+    return (await this.db.run("DELETE FROM outbox WHERE path = '/v1/capture' AND (? IS NULL OR owner <> ?)", [except, except])).changes;
   }
 
   /** What is waiting: one person's items, or every item when no owner is given (tests and the wipe check). */
@@ -62,12 +81,18 @@ export class Outbox {
 
   private async drain(send: Send, owner: Owner): Promise<ReplayResult> {
     const out: ReplayResult = { sent: 0, waiting: 0, rejected: [], expired: [], held: 0 };
+    await this.pruneHeld(owner());
     for (const item of await this.pending()) {
       // Checked per item, in the same tick as the send reads its token: a sign-out or a new sign-in mid-drain stops
       // the old person's items from going out under anyone else's session.
       const who = owner();
       if (who === null) break;
-      if (item.owner !== who) { out.held++; continue; } // someone else's: kept for them, never sent under this session
+      if (item.owner !== who) { // someone else's: kept for them, never sent under this session
+        if (item.held_since === null) await this.db.run('UPDATE outbox SET held_since = ? WHERE id = ?', [this.now(), item.id]); // a wipe that never ran
+        out.held++; continue;
+      }
+      // Its owner is back: it is no longer waiting for them, so the 30-day limit no longer applies.
+      if (item.held_since !== null) await this.db.run('UPDATE outbox SET held_since = NULL WHERE id = ?', [item.id]);
       const now = this.now();
       if (item.attempts > 0 && now - item.created_at > KEY_LIFETIME_MS) {
         await this.db.run('DELETE FROM outbox WHERE id = ?', [item.id]); out.expired.push(item); continue;

@@ -773,3 +773,32 @@ Files changed for a second-model audit: `scripts/check-steps.ts`, `scripts/check
 `apps/mobile/App.tsx`, `apps/mobile/test/{session,offline,app}.test.ts(x)`, `db/test/mutate.ts`,
 `docs/adr/0010-wave-2b-review-fixes.md`, `docs/adr/0011-expired-sessions-keep-captures.md`, `docs/adr/README.md`,
 `docs/scorecards/wave-2b.md`, `docs/DOMAIN_MASTERY_MATRIX.md`, `PROJECT_REPORT.md`.
+
+## 23. Waiting captures: a 30-day limit and a Discard button (owner decisions), 2026-12-04
+
+**Asked:** the owner decided both open options from entry 22: a Discard button beside the waiting-captures notice
+on the sign-in screen, with a confirm step, and automatic removal of waiting captures after 30 days, with the
+sign-in screen saying when any will be removed within 2 days. Test both, add mutations, push and confirm CI green.
+Leave iOS shares that arrive without a user id as they are, and record that here as a known limit.
+
+**Done** (ADR 0011, section 1): the outbox gains `held_since` (store schema 3, added in place so schema-2 waiting
+captures survive the upgrade). It is set when an expiry keeps a capture, or when a replay first skips one if that
+wipe never ran, and cleared once the owner is back. `pruneHeld` removes captures that have waited 30 days, at the
+sign-in screen and before each replay; `heldCaptures` returns the count, how many go within 2 days, and when the next
+goes; `discardHeld` removes them all. None of these touches the signed-in person's own captures. The sign-in notice
+shows the 2-day warning and a Discard button; Discard first asks ("will never be sent, and this cannot be undone")
+with Keep and Discard, then confirms how many were discarded.
+
+**Checked, and how:** offline tests on Node SQLite (the 28-, 30-day boundaries to the millisecond, the owner coming
+back after 40 days still getting theirs sent, the crash path, Discard sparing the signed-in person, the schema-2
+upgrade); app tests for the warning and the confirm step (Keep changes nothing). Phone suite 109 passed. 12 new and
+2 retargeted mutations; all 48 session, store and app mutations run locally and caught. `npm run check` passed
+(Vitest 477 passed, 1 allowed pgvector skip); `npm run e2e` passed (35, Chromium). CI: see below.
+
+**Went wrong:** the first local mutation pass left three survivors: the tests read the limits from the same
+constants the mutations changed, and no test had the signed-in person's own capture older than 30 days. The tests
+now use literal days and that case.
+
+**Open / known limit (owner decision):** iOS shares still in the App Group when a session ends carry no user id and
+are deleted, not kept; they are normally moved into the outbox each time the app opens while signed in. Nothing was
+run on a phone.

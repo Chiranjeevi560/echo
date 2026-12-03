@@ -3,7 +3,7 @@
 import * as Crypto from 'expo-crypto';
 import { api, ApiError } from '../api';
 import { FULL_WIPE, readSnapshot, saveSnapshot, wipe, type LocalDb, type WipeScope } from './db';
-import { Outbox, type Method, type ReplayResult } from './outbox';
+import { Outbox, type HeldSummary, type Method, type ReplayResult } from './outbox';
 import { openOfflineDb } from './sqlite';
 
 let opening: Promise<{ db: LocalDb; outbox: Outbox } | null> | null = null;
@@ -61,4 +61,6 @@ export async function loadWithSnapshot<T>(name: string, load: () => Promise<T>):
 /** Ending a session: see wipe() in db.ts for what goes and what an expired session keeps (one transaction). */
 export async function wipeOffline(scope: WipeScope = FULL_WIPE): Promise<void> { const o = await offline(); if (o) await wipe(o.db, scope); }
 /** Captures kept on this phone for someone other than the signed-in person (for the sign-in screen). */
-export async function heldCaptures(): Promise<number> { const o = await offline(); return o ? o.outbox.heldCaptures(owner()) : 0; }
+export async function heldCaptures(): Promise<HeldSummary> { const o = await offline(); return o ? o.outbox.heldCaptures(owner()) : { count: 0, endingSoon: 0, nextRemovalAt: null }; }
+/** Discards them (the sign-in screen's Discard, after its confirm step). */
+export async function discardHeldCaptures(): Promise<number> { const o = await offline(); return o ? o.outbox.discardHeld(owner()) : 0; }

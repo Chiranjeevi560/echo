@@ -28,11 +28,15 @@ Now (`apps/mobile/src/session.ts`, `src/offline/db.ts`, `src/offline/outbox.ts`)
 - **Telling them.** The sign-in screen shows how many captures are waiting and that they go only to the person who
   saved them, never their titles (the phone may be shared). Once that person is back, the Log screen lists them under
   "Waiting to send" as before.
-- **Not covered.** iOS shares still in the App Group when the session ends carry no user id and are deleted as
-  before; shares are normally moved into the outbox each time the app opens while signed in. Kept captures have no
-  time limit: they wait until their owner signs in, as unsent items always have. If the account was deleted on
-  another device they can never be sent; removing them then needs a product decision (a "discard" control or an age
-  limit), recorded as open.
+- **30 days, then removed; Discard any time (owner decisions, 2026-12-04).** Kept captures wait at most 30 days
+  from when they started waiting (`held_since`, set when the expiry keeps them, or when a replay first skips them
+  if that wipe never ran), and are removed at the next sign-in screen or replay after that. From 28 days the sign-in
+  screen says how many will be removed within 2 days. Its Discard button removes all waiting captures after a
+  confirm step that says they will never be sent and it cannot be undone. Once the owner signs in again their
+  captures are no longer waiting (`held_since` is cleared) and neither rule touches them, nor the signed-in person's
+  own captures at any time. Store schema 3 adds the column in place, so captures waiting under schema 2 are kept.
+- **Known limit, by owner decision.** iOS shares still in the App Group when the session ends carry no user id and
+  are deleted as before; shares are normally moved into the outbox each time the app opens while signed in.
 
 ## 2. A wipe that keeps failing no longer signs everyone out (finding 9)
 

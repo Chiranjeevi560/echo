@@ -169,7 +169,7 @@ const M: [string, string, string][] = [
   [SSRF, "['::ffff:0:0:0', 96], ", ''],
   // Owner decision, 2026-12-04 (finding 4): an expired session's captures wait for the same person; the two-stage
   // marker never signs out a newer session (finding 9).
-  [OB, 'if (item.owner !== who) { out.held++; continue; }', 'if (item.owner !== who) { out.held++; }'],
+  [OB, '        out.held++; continue;\n', '        out.held++;\n'],
   [OB, '        if (status === 401) break; // signed out: refused before anything was applied; not an attempt\n', ''],
   [LDB, " AND NOT (? = 1 AND path = '/v1/capture')\", [scope.owner, scope.owner, scope.keepCaptures ? 1 : 0]", "\", [scope.owner, scope.owner]"],
   [LDB, '"DELETE FROM outbox WHERE (? IS NULL OR owner = ?) AND', '"DELETE FROM outbox WHERE (1 OR ? IS NULL OR owner = ?) AND'],
@@ -178,7 +178,18 @@ const M: [string, string, string][] = [
   [SE, "  await mark({ how, who, stage: 'DATA' });", ''], [SE, "  if (p.stage === 'TOKEN') {", '  if (true) {'],
   [SE, 'try { await wipeData(p.how, p.who); await mark(null); } catch { /* retried at the next start */ }', 'await wipeData(p.how, p.who); await mark(null);'],
   [SE, "  return { how: 'SIGN_OUT', who: null, stage: 'TOKEN' };\n  })();", "  return { how: 'EXPIRED', who: null, stage: 'TOKEN' };\n  })();"],
-  [APPX, 'await rememberOwner(m.userId); ', ''], [APPX, '  if (!n) return null;\n', ''],
+  [APPX, 'await rememberOwner(m.userId); ', ''], [APPX, '  if (!h.count) return null;\n', ''],
+  // Owner decisions, 2026-12-04: waiting captures go after 30 days (warned in the last 2), Discard asks first, and
+  // neither touches the signed-in person's own.
+  [OB, 'HELD_LIMIT_MS = 30 * 86_400_000', 'HELD_LIMIT_MS = 31 * 86_400_000'], [OB, 'HELD_WARN_MS = 2 * 86_400_000', 'HELD_WARN_MS = 3 * 86_400_000'],
+  [OB, '    await this.pruneHeld(owner());\n', ''], [OB, '    await this.pruneHeld(except);\n', ''],
+  [OB, "held_since <= ? AND (? IS NULL OR owner <> ?)', [this.now() - HELD_LIMIT_MS, except, except]", "held_since <= ?', [this.now() - HELD_LIMIT_MS]"],
+  [OB, "\"DELETE FROM outbox WHERE path = '/v1/capture' AND (? IS NULL OR owner <> ?)\", [except, except]", "\"DELETE FROM outbox WHERE path = '/v1/capture'\", []"],
+  [OB, "if (item.held_since !== null) await this.db.run('UPDATE outbox SET held_since = NULL WHERE id = ?', [item.id]);", ''],
+  [OB, "if (item.held_since === null) await this.db.run('UPDATE outbox SET held_since = ? WHERE id = ?', [this.now(), item.id]);", ''],
+  [LDB, "    if (scope.keepCaptures) await q.run('UPDATE outbox SET held_since = ? WHERE held_since IS NULL AND (? IS NULL OR owner = ?)', [now, scope.owner, scope.owner]);\n", ''],
+  [LDB, "if (v === 2) await q.exec('ALTER TABLE outbox ADD COLUMN held_since INTEGER');", "if (false) await q.exec('');"],
+  [APPX, 'onPress={() => setConfirming(true)} />}', 'onPress={() => void discardHeldCaptures()} />}'], [APPX, '{h.endingSoon > 0 && <T', '{false && <T'],
   // Finding 8: postal PIN wordings are addresses; a bare PIN and number stays a credential.
   [G, '(?<!(?:postal|area|zip)[\\\\s-]+)pin', 'pin'], [G, '|\\\\s*(?:no\\\\.?|number)\\\\s*[:#-]?\\\\s*${POSTAL_CODE}', ''],
   [G, '|\\\\s*[:#-]?\\\\s*[1-9]\\\\p{Nd}{2}\\\\s\\\\p{Nd}{3}(?!\\\\p{Nd}))`;', ')`;'], [G, "const POSTAL_CODE = '[1-9]", "const POSTAL_CODE = '[0-9]?"],

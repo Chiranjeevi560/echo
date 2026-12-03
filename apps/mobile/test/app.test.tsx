@@ -10,7 +10,7 @@ jest.mock('react-native-safe-area-context', () => require('react-native-safe-are
 jest.mock('../src/notifications', () => ({ registerPushToken: jest.fn().mockResolvedValue('NO_PROJECT'), unregisterPushToken: jest.fn(), reminderIsOn: jest.fn().mockResolvedValue(false), setReminder: jest.fn() }));
 jest.mock('../src/shareInbox', () => ({ ...jest.requireActual('../src/shareInbox'), drainSharedFiles: jest.fn().mockResolvedValue(0) }));
 jest.mock('../src/session', () => ({ endSession: jest.fn().mockResolvedValue(undefined), finishPendingWipe: jest.fn().mockResolvedValue(false), rememberOwner: jest.fn().mockResolvedValue(undefined) }));
-jest.mock('../src/offline', () => ({ heldCaptures: jest.fn().mockResolvedValue(0), setOwner: jest.fn(), owner: jest.fn(() => '1'), offline: jest.fn().mockResolvedValue(null), onReplay: jest.fn(() => () => undefined), queue: jest.fn().mockResolvedValue('QUEUED'), replay: jest.fn().mockResolvedValue(null), wipeOffline: jest.fn(), loadWithSnapshot: jest.fn(async (_n: string, l: () => Promise<unknown>) => ({ data: await l(), savedAt: null })) }));
+jest.mock('../src/offline', () => ({ heldCaptures: jest.fn().mockResolvedValue({ count: 0, endingSoon: 0, nextRemovalAt: null }), discardHeldCaptures: jest.fn().mockResolvedValue(0), setOwner: jest.fn(), owner: jest.fn(() => '1'), offline: jest.fn().mockResolvedValue(null), onReplay: jest.fn(() => () => undefined), queue: jest.fn().mockResolvedValue('QUEUED'), replay: jest.fn().mockResolvedValue(null), wipeOffline: jest.fn(), loadWithSnapshot: jest.fn(async (_n: string, l: () => Promise<unknown>) => ({ data: await l(), savedAt: null })) }));
 const mockMe = { userId: 7, handle: 'chiru', privacy: { taste: true, ads: false, partner: false, sensitive: false, ghost: false }, gpc: false, needsChoice: false, needsTerms: false };
 jest.mock('../src/api', () => ({
   api: jest.fn(async (_m: string, path: string) => (path === '/v1/me' ? mockMe : path === '/v1/drafts' ? { open: false, posted: false, drafts: [] } : {})),
@@ -18,14 +18,14 @@ jest.mock('../src/api', () => ({
   saveToken: jest.fn(), setTelemetry: jest.fn(), track: jest.fn(), withStepUp: (f: () => unknown) => f(), API_URL: '',
 }));
 /* eslint-disable @typescript-eslint/no-require-imports */
-const { heldCaptures, queue, setOwner } = require('../src/offline') as { heldCaptures: jest.Mock; queue: jest.Mock; setOwner: jest.Mock };
+const { discardHeldCaptures, heldCaptures, queue, setOwner } = require('../src/offline') as { discardHeldCaptures: jest.Mock; heldCaptures: jest.Mock; queue: jest.Mock; setOwner: jest.Mock };
 const { endSession, finishPendingWipe, rememberOwner } = require('../src/session') as { endSession: jest.Mock; finishPendingWipe: jest.Mock; rememberOwner: jest.Mock };
 const { api, ApiError } = require('../src/api') as { api: jest.Mock; ApiError: new (s: number, c: string) => Error };
 /* eslint-enable @typescript-eslint/no-require-imports */
 const LINK = 'echo://share?text=Lofi%20set%20https%3A%2F%2Fyoutu.be%2Fabc&title=Lofi%20set';
 let urlHandler: ((e: { url: string }) => void) | null = null;
 beforeEach(() => {
-  jest.clearAllMocks(); mockMe.privacy.ghost = false;
+  jest.clearAllMocks(); mockMe.privacy.ghost = false; heldCaptures.mockResolvedValue({ count: 0, endingSoon: 0, nextRemovalAt: null });
   jest.spyOn(Linking, 'getInitialURL').mockResolvedValue(LINK);
   jest.spyOn(Linking, 'addEventListener').mockImplementation(((_t: string, h: (e: { url: string }) => void) => { urlHandler = h; return { remove: () => undefined }; }) as never);
 });
@@ -77,12 +77,37 @@ describe('a session that ends with a 401', () => {
   // Owner decision, 2026-12-04 (review of the fixes, finding 4): the person is told their captures are waiting.
   it('after an expiry, the sign-in screen says how many captures are waiting and that they go only to their owner', async () => {
     (Linking.getInitialURL as jest.Mock).mockResolvedValue(null);
-    heldCaptures.mockResolvedValue(2);
+    heldCaptures.mockResolvedValue({ count: 2, endingSoon: 0, nextRemovalAt: 1 });
     api.mockImplementationOnce(async () => { throw new ApiError(401, 'SIGN_IN'); });
     await render(<App />);
     expect((await screen.findByTestId('held'))).toBeTruthy();
     expect(screen.getByText(/2 captures saved offline are waiting on this phone\. They will be sent when the person who saved them signs in again, and never to another account\./)).toBeTruthy();
-    heldCaptures.mockResolvedValue(0);
+    expect(screen.queryByTestId('held-soon')).toBeNull(); // none within 2 days of removal
+  });
+  // Owner decisions, 2026-12-04: a warning in the last 2 of the 30 days, and Discard with a confirm step.
+  it('warns when any waiting capture will be removed within 2 days', async () => {
+    (Linking.getInitialURL as jest.Mock).mockResolvedValue(null);
+    heldCaptures.mockResolvedValue({ count: 3, endingSoon: 1, nextRemovalAt: 1 });
+    api.mockImplementationOnce(async () => { throw new ApiError(401, 'SIGN_IN'); });
+    await render(<App />);
+    expect(await screen.findByText('1 of them will be removed within 2 days unless that person signs in. Captures wait at most 30 days.')).toBeTruthy();
+  });
+  it('Discard asks first: Keep changes nothing; confirming discards them and the notice goes', async () => {
+    (Linking.getInitialURL as jest.Mock).mockResolvedValue(null);
+    heldCaptures.mockResolvedValue({ count: 2, endingSoon: 0, nextRemovalAt: 1 }); discardHeldCaptures.mockResolvedValue(2);
+    api.mockImplementationOnce(async () => { throw new ApiError(401, 'SIGN_IN'); });
+    await render(<App />);
+    await fireEvent.press(await screen.findByTestId('held-discard'));
+    expect(screen.getByText('Discard these 2 captures? They will never be sent, and this cannot be undone.')).toBeTruthy();
+    expect(discardHeldCaptures).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByTestId('held-keep'));
+    expect(screen.queryByTestId('held-discard-confirm')).toBeNull(); expect(discardHeldCaptures).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByTestId('held-discard'));
+    heldCaptures.mockResolvedValue({ count: 0, endingSoon: 0, nextRemovalAt: null });
+    await fireEvent.press(screen.getByTestId('held-discard-confirm'));
+    await waitFor(() => expect(discardHeldCaptures).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText('2 captures discarded')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByTestId('held')).toBeNull());
   });
   it('with nothing waiting, the sign-in screen says nothing about it', async () => {
     (Linking.getInitialURL as jest.Mock).mockResolvedValue(null);

@@ -8,7 +8,7 @@ import * as Haptics from 'expo-haptics';
 import { api, ApiError, explain, flush, loadToken, newSession, setTelemetry, track } from './src/api';
 import { Friends, Log, PURPOSES, saveCapture, Tonight, You, type Ctx, type Me, type Privacy } from './src/screens';
 import { registerPushToken } from './src/notifications';
-import { heldCaptures, replay, setOwner } from './src/offline';
+import { discardHeldCaptures, heldCaptures, replay, setOwner } from './src/offline';
 import { endSession, finishPendingWipe, rememberOwner } from './src/session';
 import { mark, useMarkFirstFrame } from './src/perf';
 import { drainSharedFiles, shareFromLink } from './src/shareInbox';
@@ -140,14 +140,28 @@ function SignIn({ onDone, run }: { onDone: () => Promise<void>; run: Ctx['run'] 
 }
 
 /* After a session expires, the person's unsent captures stay on the phone for them (src/session.ts). This says so,
-   with a count only: what they are stays private to the person who made them. */
+   with counts only: what they are stays private to the person who made them. They wait at most 30 days; once any
+   will go within 2 days, it says so. Discard removes them all, after a confirm step (owner decisions, 2026-12-04). */
+const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 function Held() {
-  const [n, setN] = useState(0);
-  useEffect(() => { let live = true; void heldCaptures().then((x) => { if (live) setN(x); }).catch(() => undefined); return () => { live = false; }; }, []);
-  if (!n) return null;
+  const [h, setH] = useState({ count: 0, endingSoon: 0 }), [confirming, setConfirming] = useState(false), toast = useToast();
+  const read = useCallback(() => heldCaptures().then(setH).catch(() => undefined), []);
+  useEffect(() => { void read(); }, [read]);
+  if (!h.count) return null;
+  const n = h.count;
   return (
-    <View testID="held" accessibilityLiveRegion="polite" style={{ paddingHorizontal: 20, paddingTop: 8 }}>
-      <T>{`${n === 1 ? '1 capture' : `${n} captures`} saved offline ${n === 1 ? 'is' : 'are'} waiting on this phone. ${n === 1 ? 'It' : 'They'} will be sent when the person who saved ${n === 1 ? 'it' : 'them'} signs in again, and never to another account.`}</T>
+    <View testID="held" accessibilityLiveRegion="polite" style={{ paddingHorizontal: 20, paddingTop: 8, gap: 8 }}>
+      <T>{`${plural(n, '1 capture', `${n} captures`)} saved offline ${plural(n, 'is', 'are')} waiting on this phone. ${plural(n, 'It', 'They')} will be sent when the person who saved ${plural(n, 'it', 'them')} signs in again, and never to another account.`}</T>
+      {h.endingSoon > 0 && <T testID="held-soon">{`${plural(h.endingSoon, '1 of them', `${h.endingSoon} of them`)} will be removed within 2 days unless that person signs in. Captures wait at most 30 days.`}</T>}
+      {confirming ? (
+        <View style={{ gap: 8 }}>
+          <T>{`Discard ${plural(n, 'this capture', `these ${n} captures`)}? ${plural(n, 'It', 'They')} will never be sent, and this cannot be undone.`}</T>
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <View style={{ flex: 1 }}><Btn quiet testID="held-keep" label="Keep" onPress={() => setConfirming(false)} /></View>
+            <View style={{ flex: 1 }}><Btn danger testID="held-discard-confirm" label="Discard" onPress={() => void discardHeldCaptures().then((k) => { setConfirming(false); toast(`${plural(k, '1 capture', `${k} captures`)} discarded`); return read(); }).catch(() => toast('Could not discard them. Try again.'))} /></View>
+          </View>
+        </View>
+      ) : <Btn small quiet testID="held-discard" label="Discard" a11y={`Discard ${plural(n, 'the waiting capture', `the ${n} waiting captures`)}`} onPress={() => setConfirming(true)} />}
     </View>
   );
 }
