@@ -142,7 +142,7 @@ const M: [string, string, string][] = [
   // The feed reads by author through UNIQUE (user_id, publish_day) (plan gate, CI run 47129976674).
   [O, 'FROM (SELECT app.uid() AS author UNION SELECT i.owner_id FROM app.inner_circle i WHERE i.member_id = app.uid()) a\n      JOIN app.published_cards p ON p.user_id = a.author AND', 'FROM app.published_cards p JOIN (SELECT 1) a ON'],
   // Wave 5: multi-language secrets and special categories (E-7, D10-10, D05-04).
-  [G, ' || SECRET_NEAR.test(t)', ''], [G, 'luhn(asciiDigits(t))', 'luhn(t)'], [G, ' || SPECIAL_WORD.test(t)', ''], [G, "'pin(?!\\\\s?code)'", "'pin'"],
+  [G, ' || SECRET_NEAR.test(t)', ''], [G, 'luhn(asciiDigits(t))', 'luhn(t)'], [G, ' || SPECIAL_WORD.test(t)', ''], [G, "pin(?![\\\\s_.-]?code|", "pin(?!"],
   [G, '|${NUMBER}[^\\\\p{Nd}]{0,24}(?:${SECRET_WORD.source})`', '`'],
   // Wave 5: SSRF guard (D08-13).
   [SSRF, "['169.254.0.0', 16], ", ''], [SSRF, "['fc00::', 7], ", ''], [SSRF, "['64:ff9b::', 96], ", ''],
@@ -178,7 +178,11 @@ const M: [string, string, string][] = [
   [SE, "  await mark({ how, who, stage: 'DATA' });", ''], [SE, "  if (p.stage === 'TOKEN') {", '  if (true) {'],
   [SE, 'try { await wipeData(p.how, p.who); await mark(null); } catch { /* retried at the next start */ }', 'await wipeData(p.how, p.who); await mark(null);'],
   [SE, "  return { how: 'SIGN_OUT', who: null, stage: 'TOKEN' };\n  })();", "  return { how: 'EXPIRED', who: null, stage: 'TOKEN' };\n  })();"],
-  [APPX, 'await rememberOwner(m.userId); ', ''], [APPX, '  if (!n) return null;\n', ''], [SR, '      else if (file.test(e.name)) n +=', "      else if (file.test(e.name) && !p.startsWith('scripts/')) n +="],
+  [APPX, 'await rememberOwner(m.userId); ', ''], [APPX, '  if (!n) return null;\n', ''],
+  // Finding 8: postal PIN wordings are addresses; a bare PIN and number stays a credential.
+  [G, '(?<!(?:postal|area|zip)[\\\\s-]+)pin', 'pin'], [G, '|\\\\s*(?:no\\\\.?|number)\\\\s*[:#-]?\\\\s*${POSTAL_CODE}', ''],
+  [G, '|\\\\s*[:#-]?\\\\s*[1-9]\\\\p{Nd}{2}\\\\s\\\\p{Nd}{3}(?!\\\\p{Nd}))`;', ')`;'], [G, "const POSTAL_CODE = '[1-9]", "const POSTAL_CODE = '[0-9]?"],
+  [G, "'पिन(?![\\\\s-]?(?:", "'पिन(?!\\\\s?(?:"], [SR, '      else if (file.test(e.name)) n +=', "      else if (file.test(e.name) && !p.startsWith('scripts/')) n +="],
 ];
 // Vitest leaves apps/mobile out (vitest.config.ts) and no Vitest test imports it, so a mutation inside the phone app
 // can only be caught by the phone's Jest suite; skipping Vitest for those saves minutes without losing a catch.

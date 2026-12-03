@@ -65,3 +65,10 @@ touches the token. The marker written by the previous version (`'1'`) is finishe
   Node asks the lookup for every address (`all: true`), and the old callback threw `Invalid IP address: undefined`
   on every real fetch. It failed closed (nothing was fetched) and no production code calls `safeFetch` yet.
 - `::ffff:0:0:0/96` (IPv4-translated, such as `::ffff:0:7f00:1` for 127.0.0.1) is refused.
+
+## 5. Postal PIN codes are not credentials (finding 8)
+
+"PIN" is also India's postal code. The credential word `pin` no longer matches in "pin code" written with a hyphen,
+underscore or dot, after "postal", "area" or "zip", in "pin no." or "pin number" before a six-digit postal code
+(first digit 1 to 9), or before a postal code written 3 + 3 ("500 001"). A bare PIN with a number ("PIN 4821",
+"PIN: 482913") is still refused: it fails safe. The Indian-script forms accept a hyphen before "code" as well.

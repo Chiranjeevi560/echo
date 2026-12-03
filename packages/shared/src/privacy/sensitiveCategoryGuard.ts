@@ -26,12 +26,18 @@ const SPECIAL =
    Arabic-Indic and others) are read as digits for codes and card numbers. */
 const START = '(?<![\\p{L}\\p{M}\\p{N}])', END = '(?![\\p{L}\\p{M}\\p{N}])';
 const words = (indic: string[], latin: string[]) => new RegExp(`${START}(?:${indic.join('|')})|${START}(?:${latin.join('|')})${END}`, 'iu');
+/* "PIN" is also India's postal code (review of the fixes, finding 8). These are read as addresses, not credentials:
+   "pin code", "pincode", "pin-code", "pin_code" and "pin.code"; "postal pin", "area pin" and "zip pin"; "pin no." or
+   "pin number" before a six-digit postal code; and a six-digit postal code written 3 + 3 ("500 001"), which a
+   secret PIN never is. "PIN 4821" and "PIN: 482913" stay credentials: a bare PIN and number is refused (fail safe). */
+const POSTAL_CODE = '[1-9]\\p{Nd}{2}(?:\\p{Nd}{3}|\\s\\p{Nd}{3})(?!\\p{Nd})';
+const PIN = `(?<!(?:postal|area|zip)[\\s-]+)pin(?![\\s_.-]?code|\\s*(?:no\\.?|number)\\s*[:#-]?\\s*${POSTAL_CODE}|\\s*[:#-]?\\s*[1-9]\\p{Nd}{2}\\s\\p{Nd}{3}(?!\\p{Nd}))`;
 // Password, one-time code, verification code and PIN in Hindi and Marathi, Bengali, Telugu, Tamil, Kannada, Malayalam, Spanish, Portuguese, French and German.
 const SECRET_WORD = words(
-  ['पासवर्ड', 'ओटीपी', 'ओ\\.टी\\.पी', 'सत्यापन कोड', 'पिन(?!\\s?(?:कोड|কোড|కోడ్|ಕೋಡ್))', 'गुप्त कोड', 'पासकोड', 'পাসওয়ার্ড', 'ওটিপি', 'যাচাইকরণ কোড', 'পিন(?!\\s?(?:कोड|কোড|కోడ్|ಕೋಡ್))',
-    'పాస్వర్డ్', 'ఓటీపీ', 'ఓటిపి', 'ధృవీకరణ కోడ్', 'పిన్(?!\\s?(?:कोड|কোড|కోడ్|ಕೋಡ್))', 'கடவுச்சொல்', 'ஓடிபி', 'ஓ\\.டி\\.பி', 'சரிபார்ப்பு குறியீடு', 'பின் எண்',
-    'ಪಾಸ್ವರ್ಡ್', 'ಒಟಿಪಿ', 'ಓಟಿಪಿ', 'ಪರಿಶೀಲನಾ ಕೋಡ್', 'ಪಿನ್(?!\\s?(?:कोड|কোড|కోడ్|ಕೋಡ್))', 'പാസ്‌വേഡ്', 'പാസ്വേഡ്', 'ഒടിപി'],
-  ['otp', 'pin(?!\\s?code)', 'password', 'passcode', 'cvv', 'contraseña', 'clave', 'código de verificación', 'senha', 'código de verificação', 'mot de passe',
+  ['पासवर्ड', 'ओटीपी', 'ओ\\.टी\\.पी', 'सत्यापन कोड', 'पिन(?![\\s-]?(?:कोड|কোড|కోడ్|ಕೋಡ್))', 'गुप्त कोड', 'पासकोड', 'পাসওয়ার্ড', 'ওটিপি', 'যাচাইকরণ কোড', 'পিন(?![\\s-]?(?:कोड|কোড|కోడ్|ಕೋಡ್))',
+    'పాస్వర్డ్', 'ఓటీపీ', 'ఓటిపి', 'ధృవీకరణ కోడ్', 'పిన్(?![\\s-]?(?:कोड|কোড|కోడ్|ಕೋಡ್))', 'கடவுச்சொல்', 'ஓடிபி', 'ஓ\\.டி\\.பி', 'சரிபார்ப்பு குறியீடு', 'பின் எண்',
+    'ಪಾಸ್ವರ್ಡ್', 'ಒಟಿಪಿ', 'ಓಟಿಪಿ', 'ಪರಿಶೀಲನಾ ಕೋಡ್', 'ಪಿನ್(?![\\s-]?(?:कोड|কোড|కోడ్|ಕೋಡ್))', 'പാസ്‌വേഡ്', 'പാസ്വേഡ്', 'ഒടിപി'],
+  ['otp', PIN, 'password', 'passcode', 'cvv', 'contraseña', 'clave', 'código de verificación', 'senha', 'código de verificação', 'mot de passe',
     'code de vérification', 'passwort', 'kennwort', 'bestätigungscode']);
 const NUMBER = '\\p{Nd}{3,}';
 const SECRET_NEAR = new RegExp(`(?:${SECRET_WORD.source})[^\\p{Nd}]{0,24}${NUMBER}|${NUMBER}[^\\p{Nd}]{0,24}(?:${SECRET_WORD.source})`, 'iu');
