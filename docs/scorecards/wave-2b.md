@@ -1,8 +1,8 @@
 # Quality scorecard: wave-2b
 
-Computed by `scripts/wave-score.ts` from results measured on this code; nothing here is typed in. Commit `8fc0bab`, source fingerprint `537b05d55432af9b`, 2026-12-03 13:32 UTC. CI run: 47113903676.
+Computed by `scripts/wave-score.ts` from results measured on this code; nothing here is typed in. Commit `b75eb85`, source fingerprint `c2bf4aa959c9a984`, 2026-12-03 13:49 UTC. CI run: 47116991629.
 
-**Overall 100 / 100** (9 of 9 categories, 31 scored metrics, 7 not measured). No measured gate is failing.
+**Overall 100 / 100** (9 of 9 categories, 32 scored metrics, 6 not measured). No measured gate is failing.
 
 | Category | Score |
 |---|---|
@@ -56,9 +56,9 @@ Computed by `scripts/wave-score.ts` from results measured on this code; nothing 
 
 | Metric | Measured | Target | Score | Source |
 |---|---|---|---|---|
-| Hot query plans at scale (5000 users, 20000 cards, 40000 captures, 20000 messages, 40000 events) | 8 of 8 under 50 ms with no large sequential scan; slowest 19.33 ms | all under 50 ms | 100 | reports/plans.json |
+| Hot query plans at scale (5000 users, 20000 cards, 40000 captures, 20000 messages, 40000 events) | 8 of 8 under 50 ms with no large sequential scan; slowest 19.14 ms | all under 50 ms | 100 | reports/plans.json |
 | Web bundle, gzip | app.js 12.63 KB of 15, app.css 2.43 KB of 8, content.js 2.19 KB of 5 | within budget | 100 | reports/bundle.json |
-| Core Web Vitals, Fast 3G, 4x slower CPU | LCP 368 ms, INP 32 ms, CLS 0 | LCP < 1800, INP < 100, CLS < 0.05 | 100 | reports/vitals.json |
+| Core Web Vitals, Fast 3G, 4x slower CPU | LCP 360 ms, INP 32 ms, CLS 0 | LCP < 1800, INP < 100, CLS < 0.05 | 100 | reports/vitals.json |
 | Event ingest throughput | not measured: run node scripts/bench-ingest.ts |  | — |  |
 | Speed on a real phone (cold start, scroll smoothness) | not measured: needs a device; Maestro flows are written for the owner's phones |  | — |  |
 
@@ -68,7 +68,7 @@ Computed by `scripts/wave-score.ts` from results measured on this code; nothing 
 |---|---|---|---|---|
 | axe WCAG 2.2 AA scans (chromium, firefox, webkit) | 61 of 61 scans with no violation | all clean | 100 | reports/axe.jsonl |
 | Keyboard-only flows | 1 passed, 0 failed | all pass | 100 | reports/playwright.json |
-| Phone text at 200% size and dark mode | not measured: run npm run check | all pass | — |  |
+| Phone text at 200% size and dark mode | 3 passed, 0 failed | all pass | 100 | reports/jest.json |
 | VoiceOver and TalkBack | not measured: needs a person with a real screen reader |  | — |  |
 
 ## Reliability
@@ -77,7 +77,7 @@ Computed by `scripts/wave-score.ts` from results measured on this code; nothing 
 |---|---|---|---|---|
 | Check steps (matrix, OpenAPI, typecheck, lint, tests, build, audit) | matrix ok, openapi ok, typecheck ok, lint ok, lint-mobile ok, test ok, test-mobile ok, build ok, audit ok | all ok | 100 | reports/check.json |
 | Idempotency, outbox, offline replay, timeouts and retries | 45 passed, 0 failed | all pass | 100 | test reports |
-| GitHub Actions run 47113903676 | 7 of 7 jobs green (completed, success) | all green | 100 | gh run view |
+| GitHub Actions run 47116991629 | 7 of 7 jobs green (completed, success) | all green | 100 | gh run view |
 
 ## Integration
 

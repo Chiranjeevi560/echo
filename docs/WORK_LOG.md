@@ -562,3 +562,5 @@ gate, local data wiped on sign-out, Ghost Mode drops shares; performance: 8 hot 
 rows under 50 ms, INP 32 ms throttled, outbox p95 write under 16 ms (Node SQLite); security: three Medium findings
 fixed, exploit tests green; mutations 189 of 189; clean code: 0 lint findings, 0 TODOs, ADR 0009. Open and not
 measurable here: native compile, real-device speed, screen readers, the Maestro flows.
+
+**Final:** run 47116991629 on `b75eb85` green (all nine jobs). `docs/scorecards/wave-2b.md` regenerated from it: 100 in all nine categories, 32 measured metrics, 6 not measured (real-device speed, screen readers, native compile, Maestro flows, ingest benchmark, feel in the hand).
