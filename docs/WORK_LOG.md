@@ -678,3 +678,17 @@ shards green. The scorecard job read 98.6 with one gate failing: "Skipped tests 
 `web.spec.ts`. Fixed, and the synthetic baseline in `scripts/test/wave-score.test.ts` now includes that skip.
 Three controls moved to `VERIFIED_100` with this run's green test jobs: D08-13 (SSRF), D10-10 and D05-04
 (multi-language). Matrix score 46 (was 45), from `npm run matrix -- --write`.
+
+**Final (run 47136139649 on `07da551`, green, all 12 jobs including the scorecard):** `docs/scorecards/wave-2b.md`
+regenerated from that run's reports with `--write wave-2b --ci 47136139649` on the same commit: **100 / 100**, 33
+scored metrics, 6 not measured (ingest benchmark, real-phone speed, screen readers, native compile, Maestro flows,
+feel in the hand). **Did the score change?** The number did not (100 before, 100 now), but it now means more: it is
+computed by a scorer that fails closed. Before, deleting any failing report also gave 100. Now every expected
+report is present and current, all 242 mutations are accounted for (8 shards that add up), and the CI run is checked
+against this commit and the full job list. In between, run 47133150531's card read 98.6 because of my
+skip-rule bug, which the stricter scorer itself exposed.
+
+**Open:** Wave 5's remaining launch-critical items (legal workflows D09-12 to D09-15, SEO and public `/c/{id}` pages
+D14-01 to D14-07, store listings D15-01, D15-02 and D15-05, observability D13-04 and D13-05), then Wave 6. The owner
+runs the Android development build (`docs/runbooks/android-dev-build.md`). The shard-baseline flake seen once in
+run 47127469788 has not recurred; the runner now prints the failing baseline's output if it does.

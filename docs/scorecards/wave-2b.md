@@ -1,8 +1,8 @@
 # Quality scorecard: wave-2b
 
-Computed by `scripts/wave-score.ts` from results measured on this code; nothing here is typed in. Commit `b75eb85`, source fingerprint `c2bf4aa959c9a984`, 2026-12-03 13:49 UTC. CI run: 47116991629.
+Computed by `scripts/wave-score.ts` from results measured on this code; nothing here is typed in. Commit `07da551`, source fingerprint `c29e1d73f64d14df`, 2026-12-03 15:28 UTC. CI run: 47136139649.
 
-**Overall 100 / 100** (9 of 9 categories, 32 scored metrics, 6 not measured). No measured gate is failing.
+**Overall 100 / 100** (9 of 9 categories, 33 scored metrics, 6 not measured). No measured gate is failing.
 
 | Category | Score |
 |---|---|
@@ -20,17 +20,17 @@ Computed by `scripts/wave-score.ts` from results measured on this code; nothing 
 
 | Metric | Measured | Target | Score | Source |
 |---|---|---|---|---|
-| Backend, database, API and property tests (Vitest, Postgres 17) | 265 passed, 0 failed | all pass | 100 | reports/vitest.json |
-| Phone unit and component tests (Jest) | 74 passed, 0 failed | all pass | 100 | reports/jest.json |
+| Backend, database, API and property tests (Vitest, Postgres 17) | 435 passed, 0 failed | all pass | 100 | reports/vitest.json |
+| Phone unit and component tests (Jest) | 89 passed, 0 failed | all pass | 100 | reports/jest.json |
 | Browser tests (Playwright) | 46 passed, 0 failed, 1 skipped | all pass | 100 | reports/playwright.json |
 
 ## Test strength
 
 | Metric | Measured | Target | Score | Source |
 |---|---|---|---|---|
-| Mutation kill rate (deliberate breakages caught) | 189 of 189 (100%) | 100% | 100 | reports/mutation-*-of-4.json |
+| Mutation kill rate (deliberate breakages caught) | 242 of 242 (100%) in 8 shards | 100% | 100 | reports/mutation-*-of-8.json |
 | Skipped tests without a stated reason | 1 skipped, 0 without a reason | 0 | 100 | test reports |
-| Property-based tests (fast-check assertions) | 6 | informational | — | test files |
+| Property-based tests (fast-check assertions) | 8 | informational | — | test files |
 
 ## Security
 
@@ -38,7 +38,7 @@ Computed by `scripts/wave-score.ts` from results measured on this code; nothing 
 |---|---|---|---|---|
 | Known high or critical vulnerabilities (npm audit) | 0 (20 moderate, 0 low) | 0 high or critical | 100 | reports/audit.json |
 | Architecture and commercial-firewall lint violations | 0 | 0 | 100 | reports/eslint*.json |
-| Exploit tests: IDOR, forgery, injection, SSRF, replay, races, escalation | 46 passed, 0 failed | all pass | 100 | test reports |
+| Tests named for an attack (IDOR, forgery, injection, SSRF, replayed requests, races, escalation) | 78 passed, 0 failed | all pass | 100 | test reports |
 | Person tables with row-level security forced | 25 of 25 | all | 100 | reports/continuity.json |
 
 ## Privacy
@@ -48,17 +48,18 @@ Computed by `scripts/wave-score.ts` from results measured on this code; nothing 
 | Person tables in the export (app.export_me) | 25 of 25 | all | 100 | reports/continuity.json |
 | Person tables erased or unlinked on account deletion | 25 of 25 | all | 100 | reports/continuity.json |
 | Person tables with a retention rule (age job or stated reason) | 25 of 25 | all | 100 | reports/continuity.json |
-| Person tables named by an isolation or deletion test | 25 of 25 | all | 100 | reports/continuity.json |
+| Person tables named by the isolation and erasure suite (rls.test.ts) | 25 of 25 | all | 100 | reports/continuity.json |
+| Tables that hold a person's key briefly (rate limits, sign-in ceremonies): unreadable by people, aged out, tested | 2 of 2 | all, and no table unclassified | 100 | reports/continuity.json |
 | Tables kept after deletion by design (reason in continuity.test.ts) | audit_chain | informational | — | reports/continuity.json |
-| Consent, Ghost Mode, Sec-GPC, block and mute tests | 53 passed, 0 failed | all pass | 100 | test reports |
+| Consent, Ghost Mode, Sec-GPC, block, mute, export and erasure tests | 85 passed, 0 failed | all pass | 100 | test reports |
 
 ## Performance
 
 | Metric | Measured | Target | Score | Source |
 |---|---|---|---|---|
-| Hot query plans at scale (5000 users, 20000 cards, 40000 captures, 20000 messages, 40000 events) | 8 of 8 under 50 ms with no large sequential scan; slowest 19.14 ms | all under 50 ms | 100 | reports/plans.json |
-| Web bundle, gzip | app.js 12.63 KB of 15, app.css 2.43 KB of 8, content.js 2.19 KB of 5 | within budget | 100 | reports/bundle.json |
-| Core Web Vitals, Fast 3G, 4x slower CPU | LCP 360 ms, INP 32 ms, CLS 0 | LCP < 1800, INP < 100, CLS < 0.05 | 100 | reports/vitals.json |
+| Hot query plans at scale (5000 users, 20000 cards, 40000 captures, 20000 messages, 40000 events) | 8 of 8 under 50 ms with no large sequential scan; slowest 3.43 ms | all under 50 ms | 100 | reports/plans.json |
+| Web bundle, gzip | app.js 14.25 KB of 15, app.css 2.43 KB of 8, content.js 3.79 KB of 5 | within budget | 100 | reports/bundle.json |
+| Core Web Vitals, Fast 3G, 4x slower CPU | LCP 360 ms, INP 40 ms, CLS 0 | LCP < 1800, INP < 100, CLS < 0.05 | 100 | reports/vitals.json |
 | Event ingest throughput | not measured: run node scripts/bench-ingest.ts |  | — |  |
 | Speed on a real phone (cold start, scroll smoothness) | not measured: needs a device; Maestro flows are written for the owner's phones |  | — |  |
 
@@ -75,9 +76,9 @@ Computed by `scripts/wave-score.ts` from results measured on this code; nothing 
 
 | Metric | Measured | Target | Score | Source |
 |---|---|---|---|---|
-| Check steps (matrix, OpenAPI, typecheck, lint, tests, build, audit) | matrix ok, openapi ok, typecheck ok, lint ok, lint-mobile ok, test ok, test-mobile ok, build ok, audit ok | all ok | 100 | reports/check.json |
-| Idempotency, outbox, offline replay, timeouts and retries | 45 passed, 0 failed | all pass | 100 | test reports |
-| GitHub Actions run 47116991629 | 7 of 7 jobs green (completed, success) | all green | 100 | gh run view |
+| Check steps (matrix, OpenAPI, typecheck, lint, tests, build, audit) | 9 of 9 ok: matrix ok, openapi ok, typecheck ok, lint ok, lint-mobile ok, test ok, test-mobile ok, build ok, audit ok | all ok | 100 | reports/check.json |
+| Idempotency, outbox, offline replay, timeouts and retries | 61 passed, 0 failed | all pass | 100 | test reports |
+| GitHub Actions run 47136139649 | 11 of 11 expected jobs green (completed, success) | all green, same commit | 100 | gh run view |
 
 ## Integration
 
