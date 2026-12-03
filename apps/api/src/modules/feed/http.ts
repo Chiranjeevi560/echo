@@ -8,6 +8,12 @@ import { body, HttpError, session, type Deps } from '../../infrastructure/http/c
 import { FEED_PAGE, idParam, runner, self } from '../../infrastructure/http/kit.ts';
 
 /** Drafts, publishing, the friends feed and collision threads. */
+/** The feed's cards, read by author (the viewer and the circles they are in) through UNIQUE (user_id, publish_day);
+    db/test/plans.test.ts measures this exact text at scale. */
+export const FEED_SQL = `SELECT p.*, p.publish_day::text AS day, (SELECT e.domain FROM app.cultural_entities e WHERE e.entity_id = p.entity_id) AS domain FROM (SELECT app.uid() AS author UNION SELECT i.owner_id FROM app.inner_circle i WHERE i.member_id = app.uid()) a
+      JOIN app.published_cards p ON p.user_id = a.author AND p.created_at > app.clock() - interval '72 hours'
+      WHERE NOT EXISTS (SELECT 1 FROM app.mutes m WHERE m.muter_id = app.uid() AND m.muted_id = p.user_id) ORDER BY p.created_at DESC, p.card_id DESC LIMIT 2000`;
+
 export function feedRoutes(app: FastifyInstance, { now = () => new Date(), ...deps }: Deps): void {
   const run = runner({ now, ...deps });
   const db = deps.db;
@@ -35,8 +41,7 @@ export function feedRoutes(app: FastifyInstance, { now = () => new Date(), ...de
   }));
   app.get<{ Querystring: { limit: number; cursor?: string } }>('/v1/feed', { schema: { querystring: FEED_PAGE } }, async (req) => { const at = now(); return run(req, async (c, uid) => {
     // The 72-hour window and the circle cap (25 people, one card a day) bound this; the LIMIT is a backstop.
-    const r = await c.query(`SELECT p.*, p.publish_day::text AS day, (SELECT e.domain FROM app.cultural_entities e WHERE e.entity_id = p.entity_id) AS domain FROM app.published_cards p WHERE p.created_at > app.clock() - interval '72 hours'
-      AND NOT EXISTS (SELECT 1 FROM app.mutes m WHERE m.muter_id = app.uid() AND m.muted_id = p.user_id) ORDER BY p.created_at DESC, p.card_id DESC LIMIT 2000`);
+    const r = await c.query(FEED_SQL);
     const names = new Map<number, string>((await c.query('SELECT * FROM app.people()')).rows.map((x) => [Number(x.user_id), x.handle as string]));
     const cards = new Map(r.rows.map((x) => [Number(x.card_id), x]));
     const input: FriendCard[] = r.rows.map((x) => ({ cardId: Number(x.card_id), userId: Number(x.user_id), entityId: Number(x.entity_id), localDay: x.day, anomalyScore: x.anomaly_score, createdAtMs: x.created_at.getTime() }));

@@ -40,7 +40,7 @@ const M: [string, string, string][] = [
   [F, 'IF m IS NULL OR app.is_blocked(app.uid(), m) THEN', 'IF m IS NULL THEN'], [F, "DELETE FROM app.inner_circle WHERE (owner_id = app.uid() AND member_id = p_user) OR (owner_id = p_user AND member_id = app.uid());\n  DELETE FROM app.mutes", 'DELETE FROM app.mutes'],
   [F, 'AND (p.user_id = app.uid() OR EXISTS (SELECT 1 FROM app.inner_circle i WHERE i.owner_id = p.user_id AND i.member_id = app.uid()))', ''], [F, 'IF target IS NULL OR target = app.uid() THEN', 'IF target IS NULL THEN'],
   [F, 'CREATE POLICY own ON app.mutes FOR SELECT TO echo_authenticated USING (muter_id = app.uid());', 'CREATE POLICY own ON app.mutes FOR SELECT TO echo_authenticated USING (true);'], [F, 'reporter_id bigint REFERENCES app.users ON DELETE SET NULL', 'reporter_id bigint REFERENCES app.users ON DELETE CASCADE'],
-  [O, 'AND NOT EXISTS (SELECT 1 FROM app.mutes m WHERE m.muter_id = app.uid() AND m.muted_id = p.user_id) ORDER BY', 'ORDER BY'], [O, 'AND NOT EXISTS (SELECT 1 FROM app.mutes m WHERE m.muter_id = app.uid() AND m.muted_id = t.user_id) ORDER BY', 'ORDER BY'],
+  [O, 'WHERE NOT EXISTS (SELECT 1 FROM app.mutes m WHERE m.muter_id = app.uid() AND m.muted_id = p.user_id) ORDER BY', 'ORDER BY'], [O, 'AND NOT EXISTS (SELECT 1 FROM app.mutes m WHERE m.muter_id = app.uid() AND m.muted_id = t.user_id) ORDER BY', 'ORDER BY'],
   [D, "if (env.NODE_ENV !== 'development') throw", "if (false) throw"], [D, "if (new URL(origin).hostname !== 'localhost') throw", 'if (false) throw'],
   [K, ".replace(/https?:\\/\\/\\S+/g, ' ')", ''], [K, "if (!/^https:\\/\\//.test(url)) return null;", ''],
   // Sprint 1 (ADR 0005): terms, recovery codes, moderation, retention jobs, export, operations.
@@ -141,6 +141,8 @@ const M: [string, string, string][] = [
   [SR, 'const sameCode = r.headSha === head ||', 'const sameCode = true ||'], [SR, 'pass: sameCode && green.length === jobs.length', 'pass: sameCode'],
   [SR, 'export const ATTACK = /\\b(IDOR', 'export const ATTACK = /(IDOR'], [SR, '|| GENERATED.includes(p)) continue;', "|| ['ios', 'android'].includes(e.name)) continue;"],
   [RP, "const SOURCE = ['--', '.', ':(exclude)reports'];", "const SOURCE = ['--', '.', ':(exclude)docs', ':(exclude)*.md', ':(exclude)reports'];"],
+  // The feed reads by author through UNIQUE (user_id, publish_day) (plan gate, CI run 47129976674).
+  [O, 'FROM (SELECT app.uid() AS author UNION SELECT i.owner_id FROM app.inner_circle i WHERE i.member_id = app.uid()) a\n      JOIN app.published_cards p ON p.user_id = a.author AND', 'FROM app.published_cards p JOIN (SELECT 1) a ON'],
   // Wave 5: multi-language secrets and special categories (E-7, D10-10, D05-04).
   [G, ' || SECRET_NEAR.test(t)', ''], [G, 'luhn(asciiDigits(t))', 'luhn(t)'], [G, ' || SPECIAL_WORD.test(t)', ''], [G, "'pin(?!\\\\s?code)'", "'pin'"],
   [G, '|${NUMBER}[^\\\\p{Nd}]{0,24}(?:${SECRET_WORD.source})`', '`'],

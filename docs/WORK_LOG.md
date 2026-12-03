@@ -656,3 +656,18 @@ and runs the EAS build (`docs/runbooks/android-dev-build.md`).
 NAT64/6to4 IPv6, DNS rebinding pinned, redirects re-checked, limits; 8 mutations) and the multi-language secret and
 special-category guard (E-7, D10-10, D05-04: Hindi, Marathi, Bengali, Telugu, Tamil, Kannada, Malayalam, Spanish,
 Portuguese, French, German, native digits; postal "PIN code" not flagged; 5 mutations). All 14 caught.
+
+**CI update (run 47129976674 on `4672ff7`):** browser and native config passed; *check* failed one plan test: the
+feed query took 59 ms in CI (budget 50; 45 ms in the run before, 17 ms here). Real: it read every card of the last
+72 hours (15,337 pages at test scale) and filtered by row-level security before sorting. Fix: the feed now starts
+from the viewer and the circles they are in and reads cards through the existing `UNIQUE (user_id, publish_day)`
+index (0.6 ms, 330 pages; same rows, since RLS already limited cards to those authors). I first added an index in a
+migration 0009, then removed it: the mutation that dropped it survived because the unique index already serves.
+Two gaps in the gate itself, both fixed: the plan test measured a copy of the feed SQL, so it now imports the
+route's `FEED_SQL`; and time alone passes on a fast laptop, so each hot query now also has a page budget (2,000
+shared buffers), which is the same on any machine. The mutation restoring the old query is caught.
+
+**Rest of run 47129976674:** shards 1, 2, 3, 5, 6, 7 and 8 passed (the two retargeted mutations caught); browser and
+native config passed. Shard 4: one survivor, 0007's one-time `event_ids` backfill. The upgrade test only upgraded
+into the newest migration, so once 0008 existed nothing ran 0007's data step. The upgrade suite now runs for each
+migration with a data step (0007) and for the newest; the mutation is caught. No baseline flake this run.

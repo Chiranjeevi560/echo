@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type pg from 'pg';
+import { FEED_SQL } from '../../apps/api/src/modules/feed/http.ts';
 import { asUser } from '../../apps/api/src/infrastructure/adapters/postgres/database.ts';
 import { startPg } from './pg.ts';
 import { reporting, writeReport } from '../../scripts/report.ts';
@@ -26,7 +27,7 @@ beforeAll(async () => {
 }, 180_000);
 afterAll(async () => { await owner?.end(); await api?.end(); db?.stop(); });
 
-type Node = { 'Node Type': string; 'Relation Name'?: string; 'Actual Rows': number; 'Actual Loops': number; 'Rows Removed by Filter'?: number; Plans?: Node[] };
+type Node = { 'Node Type': string; 'Relation Name'?: string; 'Actual Rows': number; 'Actual Loops': number; 'Rows Removed by Filter'?: number; Plans?: Node[]; 'Shared Hit Blocks'?: number; 'Shared Read Blocks'?: number };
 /** Sequential scans that read more than 1,000 rows. A scan of an empty month or a small lookup table is cheap and
  *  allowed; reading a big table front to back is not. */
 const read = (n: Node) => (n['Actual Rows'] + (n['Rows Removed by Filter'] ?? 0)) * n['Actual Loops'];
@@ -34,7 +35,12 @@ const scans = (n: Node): string[] => [...(n['Node Type'] === 'Seq Scan' && read(
 const plan = async (sql: string, params: unknown[] = []) => asUser(api, me, async (c) =>
   (await c.query(`EXPLAIN (ANALYZE, BUFFERS, SETTINGS, FORMAT JSON) ${sql}`, params)).rows[0]['QUERY PLAN'][0] as { Plan: Node; 'Execution Time': number }, new Date());
 
-const measured: { query: string; ms: number; largeSeqScans: string[]; jit: boolean }[] = [];
+const measured: { query: string; ms: number; largeSeqScans: string[]; jit: boolean; blocks: number }[] = [];
+/* Pages a query touches: the same on any machine, unlike its time, so a plan that reads far more than it needs fails
+   here even where a fast laptop keeps it under 50 ms (the feed read 15,337 pages and passed locally at 17 ms, then
+   took 59 ms in CI). */
+const BLOCK_BUDGET = 2000;
+const blocks = (n: Node): number => Number(n['Shared Hit Blocks'] ?? 0) + Number(n['Shared Read Blocks'] ?? 0);
 // Registered after the pool-closing afterAll, so it runs first (hooks run in stack order).
 afterAll(async () => {
   if (!reporting() || !measured.length) return;
@@ -45,8 +51,7 @@ afterAll(async () => {
 
 describe('query plans at scale', () => {
   const hot: [string, string, unknown[]][] = [
-    ['feed', `SELECT p.*, p.publish_day::text AS day, (SELECT e.domain FROM app.cultural_entities e WHERE e.entity_id = p.entity_id) AS domain FROM app.published_cards p WHERE p.created_at > app.clock() - interval '72 hours'
-      AND NOT EXISTS (SELECT 1 FROM app.mutes m WHERE m.muter_id = app.uid() AND m.muted_id = p.user_id) ORDER BY p.created_at DESC, p.card_id DESC LIMIT 2000`, []],
+    ['feed', FEED_SQL, []],
     ['today count', `SELECT count(*)::int n FROM app.captures WHERE user_id = app.uid() AND entity_id = $1 AND (captured_at AT TIME ZONE 'Asia/Kolkata')::date = (app.clock() AT TIME ZONE 'Asia/Kolkata')::date`, [7]],
     ['log', 'SELECT c.capture_id, c.title FROM app.captures c JOIN app.cultural_entities e USING (entity_id) WHERE c.user_id = app.uid() ORDER BY capture_id DESC LIMIT 50', []],
     ['thread', `SELECT * FROM app.thread_messages t WHERE entity_id = $1 AND NOT EXISTS (SELECT 1 FROM app.mutes m WHERE m.muter_id = app.uid() AND m.muted_id = t.user_id) ORDER BY message_id DESC LIMIT 100`, [500]],
@@ -55,12 +60,13 @@ describe('query plans at scale', () => {
     ['circle', 'SELECT * FROM app.people()', []],
     ['sessions', 'SELECT * FROM app.my_sessions(20)', []],
   ];
-  it.each(hot)('%s: no sequential scan of a large table, under 50 ms', async (name, sql, params) => {
+  it.each(hot)('%s: no sequential scan of a large table, under 50 ms and 2,000 pages', async (name, sql, params) => {
     const p = await plan(sql, params);
-    measured.push({ query: name, ms: Math.round(p['Execution Time'] * 100) / 100, largeSeqScans: scans(p.Plan), jit: JSON.stringify(p).includes('"JIT"') });
+    measured.push({ query: name, ms: Math.round(p['Execution Time'] * 100) / 100, largeSeqScans: scans(p.Plan), jit: JSON.stringify(p).includes('"JIT"'), blocks: blocks(p.Plan) });
     const why = JSON.stringify(p).slice(0, 4000); // the plan itself, so a CI failure shows its cause
     expect(scans(p.Plan), why).toEqual([]);
     expect(p['Execution Time'], why).toBeLessThan(50);
+    expect(blocks(p.Plan), why).toBeLessThan(BLOCK_BUDGET);
     expect(JSON.stringify(p), 'JIT must be off for the API role').not.toContain('"JIT"');
   });
   it('the gate itself catches a sequential scan', async () => {
