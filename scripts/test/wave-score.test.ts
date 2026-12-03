@@ -89,6 +89,10 @@ describe('the scorecard fails closed', () => {
     const { code, card } = score(undefined, ['--scope', 'check'], { GITHUB_RUN_ID: '1', GH_TOKEN: 'none' });
     expect(card).toMatch(/GitHub Actions run \| outside this run/); expect(code).toBe(0);
   }, 30_000);
+  it('a check-scope run given --ci still leaves the run to the full card (it reads nothing from GitHub)', () => {
+    const { code, card } = score(undefined, ['--scope', 'check', '--ci', '1'], { GH_TOKEN: 'none' });
+    expect(card).toMatch(/GitHub Actions run \| outside this run/); expect(code).toBe(0);
+  }, 30_000);
   it('GITHUB_RUN_ID never chooses or vouches for a run: only --ci names one (review of the fixes, finding 5)', () => {
     const { card } = score(undefined, [], { GITHUB_RUN_ID: '47133150531', GH_TOKEN: 'none' });
     expect(card).toMatch(/\| GitHub Actions run \| MISSING: pass --ci/); expect(card).toMatch(/CI run: none given/);
