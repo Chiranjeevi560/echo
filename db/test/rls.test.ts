@@ -524,9 +524,13 @@ describe('wave 2A: outbox and push', () => {
     await add(a, b); await reg(b, token('crash'));
     await publish(a, (await draft(a))!);
     const one = db.pool('echo_api', 1), c = await one.connect();
+    const pid = (await c.query('SELECT pg_backend_pid() p')).rows[0].p as number;
     await c.query('BEGIN'); await c.query('SELECT * FROM app.claim_outbox(10)');
     c.release(new Error('process died')); // the connection is destroyed before COMMIT
     await one.end();
+    // Postgres ends the dead session (and frees its row locks) a moment after the socket closes; until then
+    // SKIP LOCKED rightly skips the row. Wait for the session to be gone, as a restarted worker would find it.
+    await expect.poll(async () => (await owner.query('SELECT 1 FROM pg_stat_activity WHERE pid=$1', [pid])).rowCount, { timeout: 10_000 }).toBe(0);
     const push = memoryPush();
     expect(await deliverOutbox(api, push)).toBe(1);
     expect(push.sent.map((x) => x.token)).toEqual([token('crash')]);

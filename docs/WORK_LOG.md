@@ -540,3 +540,11 @@ sharing the lists as JSON (which Expo's ESM config loader needs imported `with {
 
 **Open:** native compile (Xcode, Gradle) and every phone control until the owner runs the Maestro flows; push
 needs an EAS project id; WebKit is not available locally (Playwright's WebKit is not installed here).
+
+**CI update (run 47004564152 on `64b0e4e`):** check, native config, browser (Chromium, Firefox, WebKit), mutation
+shards 1, 3 and 4 and the scorecard job passed. Shard 2 failed before mutating anything: its baseline run failed
+the Wave 2A test "survives a crash mid-delivery" (0 delivered, 1 expected). The runner's new baseline output showed
+it. Cause: the test destroyed the client socket and at once ran a second worker, but Postgres ends the dead session
+(and frees its row lock) a moment later, so `SKIP LOCKED` rightly skipped the row. The same flake likely failed
+shard 1 in run 46995386938. Fix: the test waits until the dead session is gone from `pg_stat_activity`, as a
+restarted worker would; 3 of 3 locally.
