@@ -26,21 +26,21 @@ sprint (see `CLAUDE.md`). First audit: 2026-12-02, at commit `9c737b4` plus the 
 | Domain | Controls | Verified | Partial | Not started | External | Score |
 |---|---|---|---|---|---|---|
 | D01 Product core and architecture | 13 | 13 | 0 | 0 | 0 | 100 |
-| D02 Native mobile craft and OS integration | 20 | 2 | 14 | 3 | 1 | 38 |
-| D03 Web, edge and browser extension | 14 | 10 | 1 | 1 | 2 | 74 |
-| D04 Data platform and storage | 13 | 12 | 0 | 1 | 0 | 92 |
+| D02 Native mobile craft and OS integration | 22 | 2 | 14 | 5 | 1 | 35 |
+| D03 Web, edge and browser extension | 16 | 10 | 1 | 3 | 2 | 65 |
+| D04 Data platform and storage | 14 | 12 | 0 | 2 | 0 | 86 |
 | D05 Telemetry, identity graph and feature store | 13 | 9 | 0 | 4 | 0 | 69 |
-| D06 ML, taste graph, ranking and experimentation | 16 | 3 | 0 | 13 | 0 | 19 |
-| D07 Advertising and commercial intelligence | 19 | 3 | 0 | 15 | 1 | 16 |
-| D08 Security and cryptography | 19 | 12 | 1 | 3 | 3 | 65 |
-| D09 Privacy engineering and legal compliance | 18 | 7 | 3 | 6 | 2 | 46 |
-| D10 Trust, safety and integrity | 15 | 8 | 1 | 5 | 1 | 56 |
-| D11 CI/CD, supply chain and quality | 16 | 10 | 2 | 3 | 1 | 68 |
-| D12 Reliability and disaster recovery | 13 | 2 | 1 | 8 | 2 | 18 |
-| D13 Observability and dashboards | 10 | 2 | 1 | 7 | 0 | 24 |
+| D06 ML, taste graph, ranking and experimentation | 17 | 3 | 0 | 14 | 0 | 18 |
+| D07 Advertising and commercial intelligence | 20 | 3 | 0 | 16 | 1 | 15 |
+| D08 Security and cryptography | 22 | 12 | 1 | 6 | 3 | 56 |
+| D09 Privacy engineering and legal compliance | 19 | 7 | 3 | 7 | 2 | 43 |
+| D10 Trust, safety and integrity | 16 | 8 | 1 | 6 | 1 | 53 |
+| D11 CI/CD, supply chain and quality | 19 | 10 | 2 | 6 | 1 | 57 |
+| D12 Reliability and disaster recovery | 14 | 2 | 1 | 9 | 2 | 17 |
+| D13 Observability and dashboards | 11 | 2 | 1 | 8 | 0 | 22 |
 | D14 Discovery, growth, SEO, GEO and ASO | 14 | 0 | 0 | 14 | 0 | 0 |
-| D15 Store release, FinOps, i18n and readiness | 14 | 0 | 1 | 10 | 3 | 3 |
-| **All** | 227 | 93 | 25 | 93 | 16 | **46** |
+| D15 Store release, FinOps, i18n and readiness | 16 | 0 | 2 | 11 | 3 | 5 |
+| **All** | 246 | 93 | 26 | 111 | 16 | **43** |
 <!-- scores:end -->
 
 ## Owner decisions
@@ -92,6 +92,8 @@ notification access versus automatic capture (ADR 0007).
 | D02-18 | Screen readers | VoiceOver and TalkBack pass through every flow in order | PARTIAL | P2 | Labels exist and axe passes on the web build; no real screen reader |
 | D02-19 | Fast cold start | Under 600 ms to first frame on a mid-range Android phone | PARTIAL | P3 | JavaScript start to first frame and to feed are marked (`src/perf.ts`), shown in development builds; Maestro 06 records a cold start; not measured on a mid-range Android phone |
 | D02-20 | Current Play target API level | Android build targets the level Play requires at submission | NOT_STARTED | P2 | Check at submission |
+| D02-21 | Platform UI craft | iOS: Liquid Glass only on the floating control layer with Reduce Transparency, Increase Contrast and Reduce Motion fallbacks; Android: edge-to-edge insets and Predictive Back on every stack, sheet and drawer; checked on native builds | NOT_STARTED | P3 | Added from `docs/BIGTECH_MASTER_PROMPT.md` (crosswalk 2026-12-04). Gap: nothing built. |
+| D02-22 | OS surfaces and native vitals | Widget, 9 PM Live Activity and App Intents on iOS; MetricKit on iOS and JankStats, Baseline Profiles and Macrobenchmark on Android report launch, hang and frame metrics against budgets | NOT_STARTED | P3 | Added from `docs/BIGTECH_MASTER_PROMPT.md` (crosswalk 2026-12-04). Gap: nothing built. |
 
 ## D03 — Web, edge and browser extension
 
@@ -111,6 +113,8 @@ notification access versus automatic capture (ADR 0007).
 | D03-12 | Extension data never feeds ads | API and database refuse ad use of extension events | VERIFIED_100 | P1 | `apps/api/test/api.test.ts`, `db/test/rls.test.ts` |
 | D03-13 | Keyboard-only use | Every web flow completes with the keyboard alone in e2e | VERIFIED_100 | P2 | CI run 47113903676 on `8fc0bab`, all eight jobs green. Keyboard-only e2e through consent, delete, publish, thread reply and block |
 | D03-14 | Extension store listing | Chrome Web Store listing with Limited Use disclosure | EXTERNAL_BLOCKED | P2 | Needs a developer account |
+| D03-15 | Design fidelity to the prototype | Web and phone screens match `prototype/echo.html` (owner decision) in light and dark, compared by screenshot tests in CI with a fixed tolerance | NOT_STARTED | P2 | Added from `docs/BIGTECH_MASTER_PROMPT.md` (crosswalk 2026-12-04). Gap: Wave 2C. |
+| D03-16 | Designed screen states and inline validation | Every screen has loading, empty, offline, error and permission-denied states; every input shows what is wrong and how to fix it beside the field while typing; every sheet has a visible close and honours system back; tested in both apps | NOT_STARTED | P2 | Added from `docs/BIGTECH_MASTER_PROMPT.md` (crosswalk 2026-12-04). Gap: Wave 2C. |
 
 ## D04 — Data platform and storage
 
@@ -129,6 +133,7 @@ notification access versus automatic capture (ADR 0007).
 | D04-11 | Pooler-safe context | Only `SET LOCAL` state; tests pass behind PgBouncer in transaction mode | VERIFIED_100 | P1 | CI run 46966458323 on `d5b3f33`, all jobs green. Only transaction-local settings; a one-connection pool test shows nothing leaks after commit or rollback |
 | D04-12 | Query timeouts | `statement_timeout` per role; a slow query is cancelled in a test | VERIFIED_100 | P1 | CI run 46966458323 on `d5b3f33`, all jobs green. 3 s per-person `statement_timeout`, 15 s for the API role; a 5 s query is cancelled and maps to 503 |
 | D04-13 | Read-replica seam | Read-only queries can be routed to a replica by configuration | VERIFIED_100 | P3 | CI run 46966458323 on `d5b3f33`, all jobs green. `READ_DATABASE_URL` routes read-only per-person work to a replica; tested with a second pool, and writes refused there |
+| D04-14 | Data classification and retention per table | Every table is labelled public, personal or sensitive with its retention and export or erasure path; a test fails if a table has no label | NOT_STARTED | P2 | Added from `docs/BIGTECH_MASTER_PROMPT.md` (crosswalk 2026-12-04). Gap: nothing built. |
 
 ## D05 — Telemetry, identity graph and feature store
 
@@ -168,6 +173,7 @@ notification access versus automatic capture (ADR 0007).
 | D06-14 | Variance reduction and sequential tests | CUPED and always-valid mSPRT keep false positives at or under 5 percent under peeking, by simulation | NOT_STARTED | P3 | None |
 | D06-15 | Uplift for notifications | X-learner suppresses nudges with negative lift | NOT_STARTED | P3 | None |
 | D06-16 | AutoTuner | Walk-forward ASHA or TPE with no look-ahead | NOT_STARTED | P3 | None |
+| D06-17 | Model governance | Every model has a model card, a kill switch flag, training-serving skew checks and a "Why am I seeing this?" explanation | NOT_STARTED | P3 | Added from `docs/BIGTECH_MASTER_PROMPT.md` (crosswalk 2026-12-04). Gap: Wave 3. |
 
 ## D07 — Advertising and commercial intelligence
 
@@ -194,6 +200,7 @@ All of D07 sits behind the ADR 0003 limits: consent, GPC, no sensitive, health o
 | D07-17 | Affiliate links | `rel="sponsored noopener noreferrer"` and a visible disclosure | NOT_STARTED | P2 | None |
 | D07-18 | Money ledger | Double-entry ledger for spend and commissions; balances always sum to zero | NOT_STARTED | P2 | None |
 | D07-19 | Culture Radar B2B API | Read-only, versioned, cohorts of at least 25, differential privacy (D09-17) | NOT_STARTED | P3 | None |
+| D07-20 | Ad review and ad transparency | No ad runs before advertiser verification and review; "Why this ad?" and "Hide ad" work; sensitive categories can never be targeted (test) | NOT_STARTED | P3 | Added from `docs/BIGTECH_MASTER_PROMPT.md` (crosswalk 2026-12-04). Gap: Wave 4. |
 
 ## D08 — Security and cryptography
 
@@ -218,6 +225,9 @@ All of D07 sits behind the ADR 0003 limits: consent, GPC, no sensitive, health o
 | D08-17 | OWASP ASVS 5.0 level 2 | Every requirement mapped to a test or a written exception | NOT_STARTED | P3 | None |
 | D08-18 | OWASP MASVS L1 for the phone app | Every requirement mapped to a test or a written exception | NOT_STARTED | P3 | None |
 | D08-19 | Independent security audit | Ten-phase multi-agent audit ends with no critical or high findings | NOT_STARTED | P4 | Only a self-review so far |
+| D08-20 | Access Transparency for staff | Every staff read of a person's data in `/ops` or `/owner` writes a record the person can see; the most sensitive actions need a second staff approval; tests prove both | NOT_STARTED | P2 | Added from `docs/BIGTECH_MASTER_PROMPT.md` (crosswalk 2026-12-04). Gap: nothing built. |
+| D08-21 | Audit chain anchored outside the database | A signed daily hash of the audit chain is published to a write-once store behind a port; a test shows a rewritten chain no longer matches its anchor | NOT_STARTED | P3 | Added from `docs/BIGTECH_MASTER_PROMPT.md` (crosswalk 2026-12-04). Gap: chain exists (D08-14), anchor does not. |
+| D08-22 | Envelope encryption through a KMS port | Sensitive tokens and exports are encrypted with data keys wrapped by a key-management port (local fake now); rotation runbook and test | NOT_STARTED | P3 | Added from `docs/BIGTECH_MASTER_PROMPT.md` (crosswalk 2026-12-04). Gap: nothing built. |
 
 ## D09 — Privacy engineering and legal compliance
 
@@ -241,6 +251,7 @@ All of D07 sits behind the ADR 0003 limits: consent, GPC, no sensitive, health o
 | D09-16 | Inactivity erasure | Accounts inactive for 3 years are erased after notice | NOT_STARTED | P3 | None |
 | D09-17 | Differential privacy | HMAC-seeded Laplace noise, cohort floors, Rényi budget ledger; averaging attack test | NOT_STARTED | P3 | None |
 | D09-18 | Counsel review | Lawyer approves consent text, privacy policy and terms | EXTERNAL_BLOCKED | P2 | Needs a lawyer |
+| D09-19 | Breach notification workflow | A breach record drives notices to people and a report to the Data Protection Board within 72 h (CERT-In 6 h for cyber incidents), with a test of the clock and a runbook | NOT_STARTED | P2 | Added from `docs/BIGTECH_MASTER_PROMPT.md` (crosswalk 2026-12-04). Gap: nothing built; counsel confirms timings (D09-18). |
 
 ## D10 — Trust, safety and integrity
 
@@ -261,6 +272,7 @@ All of D07 sits behind the ADR 0003 limits: consent, GPC, no sensitive, health o
 | D10-13 | Image deduplication | 64-bit dHash or pHash | NOT_STARTED | P3 | No media uploads exist |
 | D10-14 | CSAM scanning | PhotoDNA or equivalent before any media upload | EXTERNAL_BLOCKED | P3 | Needs approval; no uploads exist |
 | D10-15 | Twin anti-stalking | 30-day cooldown; no re-match after a block | NOT_STARTED | P2 | None |
+| D10-16 | Account integrity | Reserved handles, Unicode lookalike-handle check, rate-limited sign-up and impersonation reports, each with a negative test | NOT_STARTED | P2 | Added from `docs/BIGTECH_MASTER_PROMPT.md` (crosswalk 2026-12-04). Gap: nothing built. |
 
 ## D11 — CI/CD, supply chain and quality
 
@@ -282,6 +294,9 @@ All of D07 sits behind the ADR 0003 limits: consent, GPC, no sensitive, health o
 | D11-14 | Secret and licence scanning | Full-history secret scan and licence allowlist in CI | NOT_STARTED | P1 | None |
 | D11-15 | Vulnerability gate | `npm audit` fails on high severity | VERIFIED_100 | P1 | `ci.yml` |
 | D11-16 | Progressive rollout | Rings of 1, 5, 25 and 100 percent with automatic rollback on SLO breach | NOT_STARTED | P2 | None |
+| D11-17 | Fuzzing | Fuzz targets for every parser (share payloads, URLs, event JSON) run for a fixed time in CI | NOT_STARTED | P4 | Added from `docs/BIGTECH_MASTER_PROMPT.md` (crosswalk 2026-12-04). Gap: nothing built. |
+| D11-18 | Real-device test matrix | A written device matrix (low-end Android, oldest supported iPhone, tablet, RTL and Indic locales, largest text) and a record per release of what ran on which device | NOT_STARTED | P2 | Added from `docs/BIGTECH_MASTER_PROMPT.md` (crosswalk 2026-12-04). Gap: only ad hoc checks on the owner's phones. |
+| D11-19 | Repository governance | Branch protection on `main` (CI required, no force push), CODEOWNERS for migrations and security code, automated dependency updates | NOT_STARTED | P2 | Added from `docs/BIGTECH_MASTER_PROMPT.md` (crosswalk 2026-12-04). Gap: nothing set up. |
 
 ## D12 — Reliability and disaster recovery
 
@@ -300,6 +315,7 @@ All of D07 sits behind the ADR 0003 limits: consent, GPC, no sensitive, health o
 | D12-11 | Load tests | k6 to 10 times target load; capacity ceiling recorded | NOT_STARTED | P3 | None |
 | D12-12 | Runbooks | Failover, key rotation, traffic surge and urgent takedown | NOT_STARTED | P2 | None |
 | D12-13 | Cold-start masking | Free-tier spin-down hidden by edge cache | EXTERNAL_BLOCKED | P2 | Needs hosting |
+| D12-14 | Incident response and on-call | On-call rota and paging, incident roles, status page, blameless postmortem template, tested with one drill | NOT_STARTED | P2 | Added from `docs/BIGTECH_MASTER_PROMPT.md` (crosswalk 2026-12-04). Gap: nothing built. |
 
 ## D13 — Observability and dashboards
 
@@ -315,6 +331,7 @@ All of D07 sits behind the ADR 0003 limits: consent, GPC, no sensitive, health o
 | D13-08 | Owner dashboard | `/owner`: DAU, WAU, MAU, retention, forecasts | NOT_STARTED | P3 | None |
 | D13-09 | Audit chain verification | One call verifies the whole chain | PARTIAL | P2 | Verified in tests; no endpoint |
 | D13-10 | Log retention and access | Retention period and who may read logs, enforced | NOT_STARTED | P2 | None |
+| D13-11 | In-app feedback | A feedback entry in both apps sends app version, OS and a redacted log; test proves no personal data leaves unredacted | NOT_STARTED | P2 | Added from `docs/BIGTECH_MASTER_PROMPT.md` (crosswalk 2026-12-04). Gap: nothing built. |
 
 ## D14 — Discovery, growth, SEO, GEO and ASO
 
@@ -353,6 +370,8 @@ All of D07 sits behind the ADR 0003 limits: consent, GPC, no sensitive, health o
 | D15-12 | Legal entity and officers | Company, Grievance Officer, privacy policy and terms published | EXTERNAL_BLOCKED | P2 | Product owner |
 | D15-13 | SOC 2 and bug bounty | Readiness checklist and programme | EXTERNAL_BLOCKED | P4 | Product owner |
 | D15-14 | AI disclosures | Store disclosure of any AI features and data they use | NOT_STARTED | P3 | No AI features yet |
+| D15-15 | Apple privacy manifest | `PrivacyInfo.xcprivacy` declares collected data, tracking domains and Required Reason APIs, and a CI check keeps it equal to the event catalogue | PARTIAL | P2 | Added from `docs/BIGTECH_MASTER_PROMPT.md` (crosswalk 2026-12-04). Built: `privacyManifests` in `apps/mobile/app.config.ts`. Gap: no check against the event catalogue. |
+| D15-16 | Release policy | The API sends a minimum supported app version and the app shows an update screen below it; kill switches turn features off without a release; over-the-air updates only for JS fixes; phased store rollout | NOT_STARTED | P2 | Added from `docs/BIGTECH_MASTER_PROMPT.md` (crosswalk 2026-12-04). Gap: nothing built (flags exist, D01-11). |
 
 ## Map from the 18-domain roadmap
 

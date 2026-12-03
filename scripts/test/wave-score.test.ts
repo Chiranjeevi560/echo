@@ -133,8 +133,8 @@ describe('cut-down and rewritten test reports', () => {
     expect(card).not.toMatch(/\*\*Overall 100 /); expect(card).toMatch(/\*\*Overall (99\.9|\d\d(\.\d)?) \/ 100\*\*/);
     expect(card).toMatch(/\| Correctness \| (99\.9|\d\d(\.\d)?) \|/);
   }, 30_000);
-  it('a tenth check step cannot lift a score past 100 (finding 10)', () => {
+  it('an extra check step cannot lift a score past 100 (finding 10)', () => {
     const { card } = score(set('check', (j) => { (j.steps as object[]).push({ step: 'extra', ok: true, ms: 1 }); }));
-    expect(card).not.toMatch(/\| 1\d\d\.\d/); expect(card).toMatch(/9 of 9 ok/);
+    expect(card).not.toMatch(/\| 1\d\d\.\d/); expect(card).toMatch(new RegExp(`${STEPS.length} of ${STEPS.length} ok`));
   }, 30_000);
 });

@@ -802,3 +802,45 @@ now use literal days and that case.
 **Open / known limit (owner decision):** iOS shares still in the App Group when a session ends carry no user id and
 are deleted, not kept; they are normally moved into the outbox each time the app opens while signed in. Nothing was
 run on a phone.
+
+## 2026-12-04: Master brief, version 2 (advisor chat)
+
+**Asked:** the owner pasted the full original Big Tech prompts and the outside report, and asked for one complete
+brief, "from the first line of code to delivering to the user", that every new chat understands.
+
+**Done:** rewrote `docs/BIGTECH_MASTER_PROMPT.md` as version 2. It keeps every item of both original prompts and
+adds what they lacked: read order and source precedence; the owner decisions so far; today's computed matrix; a
+13-stage product life (discover, define, design, architect, build, verify, harden, beta, release, operate, learn,
+scale, sunset); content design and clear validation errors; screen states; version gate and kill switches; crash
+reporting and feedback; beta programmes; on-call, incidents, support; backups and restore drills; account
+integrity (reserved and lookalike handles); model cards; ad review; a test catalogue; the non-software checklist;
+roadmap by user count; a list of outside-report claims still to verify; builder and reviewer chat templates.
+`CLAUDE.md` now names the brief as mandatory reading before the matrix.
+
+**Checked:** facts about Echo's current state taken from the repository (matrix table, ADR list, ADR 0007); the
+outside report's stale "missing" items compared against what CI has since verified.
+
+**Open:** not committed, because another builder chat had uncommitted work in the folder; the next builder commits
+it. Mapping every brief item to a matrix control (or an ADR exclusion) is still to do, in Wave 2C's first step.
+Dates and figures marked *verify* are unchecked.
+
+**Addendum (same day):** added Part 13 to the brief: which brief phases Waves 1 to 2B already served, and the
+crosswalk rule (`docs/BRIEF_CROSSWALK.md`, not yet written) that ties every brief item to a matrix control so past
+and future waves are measured against the same list.
+
+## 2026-12-04: Brief crosswalk (advisor chat)
+
+**Asked:** connect the master brief to past and future waves so every chat works from one list.
+
+**Done:** `docs/BRIEF_CROSSWALK.md` maps every item of the brief's Parts 4 to 8 (about 150 rows) to the matrix
+controls that prove it, or to the ADR that defers it, with the owning wave. Status stays only in the matrix. 19 brief
+items had no control, so 19 controls were added: D02-21, D02-22, D03-15, D03-16, D04-14, D06-17, D07-20, D08-20 to
+D08-22, D09-19, D10-16, D11-17 to D11-19, D12-14, D13-11, D15-15 (PARTIAL: the manifest exists in
+`app.config.ts`, not checked against the event catalogue), D15-16. All others NOT_STARTED. Matrix recomputed:
+46 over 227 controls became 43 over 246. New `scripts/crosswalk-check.ts` (with `scripts/test/crosswalk-check.test.ts`)
+runs as a step of `npm run check`. The wave-score test that assumed 9 check steps now reads the step list.
+
+**Checked:** `node scripts/crosswalk-check.ts` ok; `npx vitest run scripts/test` 79 of 79; full `npm run check`
+result in the commit message.
+
+**Open:** none of the 19 new controls is built. Wave 2C owns D03-15, D03-16 and parts of D02-21.

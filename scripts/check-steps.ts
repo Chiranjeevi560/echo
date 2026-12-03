@@ -6,6 +6,7 @@ import { REPORTS } from './report.ts';
 
 export const STEPS: [string, string][] = [
   ['matrix', 'node scripts/matrix-score.ts --check > /dev/null'],
+  ['crosswalk', 'node scripts/crosswalk-check.ts'],
   ['openapi', 'node scripts/openapi.ts --check'],
   ['typecheck', 'npm run typecheck'],
   ['lint', `npx eslint . -f json -o ${REPORTS}/eslint.json || (npx eslint . ; exit 1)`],
