@@ -8,6 +8,7 @@ export const STEPS: [string, string][] = [
   ['matrix', 'node scripts/matrix-score.ts --check > /dev/null'],
   ['crosswalk', 'node scripts/crosswalk-check.ts'],
   ['openapi', 'node scripts/openapi.ts --check'],
+  ['mutations-fresh', 'MUTATE_DRY=1 node db/test/mutate.ts > /dev/null || MUTATE_DRY=1 node db/test/mutate.ts'],
   ['typecheck', 'npm run typecheck'],
   ['lint', `npx eslint . -f json -o ${REPORTS}/eslint.json || (npx eslint . ; exit 1)`],
   ['lint-mobile', `cd apps/mobile && npx eslint . -f json -o ../../${REPORTS}/eslint-mobile.json || (npx eslint . ; exit 1)`],

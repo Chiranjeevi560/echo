@@ -868,3 +868,44 @@ outbox code under Node SQLite; scripts are in the review's appendix.
 worktree (review finding 10); removed the symlink and it ran.
 
 **Open:** Wave 2B does not pass gates 1, 3 and 6 at 95. Nothing fixed or committed. Nothing run on a phone.
+
+## 2026-12-04: Wave 2B close-out
+
+**Asked:** fix every finding of `docs/reviews/wave-2b-final.md`, most severe first. Each fix needs a test that
+fails before it and mutations that prove the test. Make the matrix, the crosswalk and the brief's Part 13 table
+honest. Recompute the matrix and the scorecard, run check and e2e, push, and confirm CI is green.
+
+**Done (ADR 0012, commit `504a839`):**
+- High 1: the phone's 23-hour rule now counts from `reached_at`, the first answer showing the server may have
+  applied the request (408, 409, 5xx). Offline tries, 401, 425 and 429 never start it. A given-up item is shown on
+  the Log screen. Phone store schema 4.
+- Medium 2: a replay with someone signed in clears all of that person's waiting clocks in one statement.
+- Medium 3: the postal "pin code" wordings are an address only before a six-digit code or no number. No postal
+  exemption holds beside a bank, card, UPI, ATM, wallet or payment-app word, in English or the Indic scripts.
+- Medium 4, Lows 5 to 7: the brief's Part 13 table, the crosswalk and the matrix evidence now say "proven" only
+  with a CI test behind it. New control D01-14 covers the request clock. P2.6d and P1.2 are re-mapped. The
+  scorecard prints the wave's crosswalk rows with their computed status. `crosswalk-check` checks stages and
+  numbered build items.
+- Low 8: migration `0009_deleted_sessions.sql` gives a deleted account's tokens a 401 with
+  `reason: ACCOUNT_DELETED`, so the phone ends as `DELETED` and keeps nothing. The table is forced-RLS with no
+  grants, kept 31 days by `PURGE_DELETED_SESSIONS`, and classified in the continuity gate. OpenAPI documents `reason`.
+- Low 9: someone else's capture with no clock starts waiting when the sign-in screen or a replay first sees it.
+- Low 10: the source fingerprint hashes an untracked symlink by its target.
+
+**Checked, and how:** the old code fails the new tests: 19 phone, 10 guard and the EISDIR test. Filtered
+mutation runs caught 65 of 65 (two survivors of the first pass were closed: one dead statement removed, one
+test added), then 33 of 33. `MUTATE_DRY=1`: 317 defined, 0 stale. `npm run check` passed (Vitest 507 passed with
+1 skipped; Jest 130). `npm run e2e`: 35 of 35. CI: see the next lines.
+
+**Went wrong:** the migration first failed on `jobs_name_check` and was fixed by widening the constraint. The app
+test mocks lacked `endingFor` and `ApiError.reason`. "pincode 4821" first passed as ordinary text; the fix was a
+`PIN_CODE` word entry.
+CI run 47223270647 on `504a839` failed: six mutations of `app.run_job` in 0007 survived in five shards, because
+0009 re-creates that function and the old body never runs. The local dry run said "0 stale" (it only checked that
+the text exists). Fixed in the next commit: the six point at 0009; `scripts/mutation-targets.ts` makes the dry run
+report a mutated function body that a later migration re-creates (tested, 4 mutations); the dry run is now the
+`mutations-fresh` step of `npm run check`. Filtered re-run: 14 of 14 caught; check passed (Vitest 510, 1 skipped;
+Jest 130).
+
+**Open:** "pin no. 482913" with no banking word is still read as a postal code (owner trade-off, D05-04). Nothing
+was run on a real phone. Native compile (D02-02) stays open under row P2.1.

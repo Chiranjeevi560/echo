@@ -2,6 +2,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { fingerprint, REPORTS, writeReport } from '../../scripts/report.ts';
+import { shadowedBy } from '../../scripts/mutation-targets.ts';
 const A = 'packages/shared/src/math/anomalyCusumEwma.ts', C = 'packages/shared/src/math/collisionStacker.ts', G = 'packages/shared/src/privacy/sensitiveCategoryGuard.ts',
   Q = 'db/migrations/0001_core.sql', T = 'db/migrations/0002_identity_telemetry.sql', S = 'apps/api/src/infrastructure/http/server.ts', H = 'apps/api/src/modules/identity/auth.ts', O = 'ROUTES', R = 'apps/api/src/infrastructure/adapters/postgres/database.ts', P = 'apps/extension/src/plays.ts',
   F = 'db/migrations/0004_safety.sql', D = 'apps/api/src/domain/devAuth.ts', K = 'apps/mobile/src/capture.ts',
@@ -12,7 +13,7 @@ const A = 'packages/shared/src/math/anomalyCusumEwma.ts', C = 'packages/shared/s
   OB = 'apps/mobile/src/offline/outbox.ts', CI_ = 'apps/mobile/src/offline/cipher.ts', SI = 'apps/mobile/src/shareInbox.ts', SC = 'apps/mobile/src/screens.tsx',
   NO = 'apps/mobile/src/notifications.ts', AC = 'apps/mobile/app.config.ts', WS = 'apps/mobile/plugins/withShare.ts', UI = 'apps/mobile/src/ui.tsx', BIO = 'apps/mobile/src/biometric.ts', APPX = 'apps/mobile/App.tsx',
   PS = 'db/migrations/0008_push_session.sql', LDB = 'apps/mobile/src/offline/db.ts', SE = 'apps/mobile/src/session.ts',
-  SSRF = 'apps/api/src/infrastructure/adapters/http/safeFetch.ts', SR = 'scripts/score-rules.ts', WSC = 'scripts/wave-score.ts', RP = 'scripts/report.ts', GS = 'e2e/global-setup.ts', CS = 'scripts/check-steps.ts', V9 = 'db/migrations/0009_deleted_sessions.sql', CWC = 'scripts/crosswalk-check.ts';
+  SSRF = 'apps/api/src/infrastructure/adapters/http/safeFetch.ts', SR = 'scripts/score-rules.ts', WSC = 'scripts/wave-score.ts', RP = 'scripts/report.ts', GS = 'e2e/global-setup.ts', CS = 'scripts/check-steps.ts', V9 = 'db/migrations/0009_deleted_sessions.sql', CWC = 'scripts/crosswalk-check.ts', MT = 'scripts/mutation-targets.ts';
 const M: [string, string, string][] = [
   [A, 'Math.max(0.25, 0.25 * mean)', '1e-4'], [A, 'cusumPos: fired ? 0 : pos', 'cusumPos: pos'], [A, 's.sampleCount >= p.warmup', 'true'], [A, 'const clipped = warm ?', 'const clipped = !warm ?'],
   [C, 'age < 0 ||', ''], [C, '`${c.userId}:${c.localDay}`', '`${c.userId}`'], [C, 'if (!held || better(c, held)) daily', 'daily'],
@@ -56,9 +57,9 @@ const M: [string, string, string][] = [
   [N, "WHERE report_id = p_report AND status IN ('OPEN', 'REVIEWING') FOR UPDATE", 'WHERE report_id = p_report FOR UPDATE'], [N, "ELSIF p_action <> 'DISMISS' THEN", 'ELSIF false THEN'],
   [N, 'AND kind = r.kind AND coalesce(card_id, message_id, target_user_id) = coalesce(r.card_id, r.message_id, r.target_user_id)', 'AND report_id = p_report'],
   [N, 'FOR UPDATE SKIP LOCKED LIMIT 1', 'LIMIT 1'], [N, 'WHERE next_run <= now() ORDER BY', 'ORDER BY'],
-  [V, "WHERE received_at < now() - interval '13 months' LIMIT lim", 'LIMIT lim'], [V, 'WHERE d.draft_day < (now() AT TIME ZONE u.zone)::date LIMIT lim', 'LIMIT lim'],
-  [V, "FROM app.sessions WHERE expires_at < now() LIMIT lim", 'FROM app.sessions LIMIT lim'], [V, 'CASE WHEN n >= lim THEN now() ELSE now() + every END', 'now() + every'],
-  [V, 'lim constant integer := 10000', 'lim constant integer := 100000'], [N, 'next_run = now() + least(', 'next_run = now() - least('],
+  [V9, "WHERE received_at < now() - interval '13 months' LIMIT lim", 'LIMIT lim'], [V9, 'WHERE d.draft_day < (now() AT TIME ZONE u.zone)::date LIMIT lim', 'LIMIT lim'],
+  [V9, "FROM app.sessions WHERE expires_at < now() LIMIT lim", 'FROM app.sessions LIMIT lim'], [V9, 'CASE WHEN n >= lim THEN now() ELSE now() + every END', 'now() + every'],
+  [V9, 'lim constant integer := 10000', 'lim constant integer := 100000'], [N, 'next_run = now() + least(', 'next_run = now() - least('],
   [V, "'blocks', (SELECT", "'blockz', (SELECT"], [V, 'WHERE r.reporter_id = me.id', 'WHERE r.target_user_id = me.id'],
   [W, "await c.query('ROLLBACK TO SAVEPOINT job');", ''], [W, "await c.query('SELECT app.job_failed($1,$2)', [name, (e as Error).message]);", ''],
   [MAIN, '  await worker?.stop();\n  await app.close();\n', ''], [MAIN, 'process.once(s, () => void shutdown(s))', 'void s'],
@@ -76,7 +77,7 @@ const M: [string, string, string][] = [
   [O, '(app.clock() AT TIME ZONE $1)::date::text d', '(now() AT TIME ZONE $1)::date::text d'], [O, '$6,app.clock())', '$6,now())'],
   [C, 'k < after[0] || (k === after[0] && i.entityId > after[1])', 'k <= after[0]'],
   // Wave 2A
-  [V, 'WHERE e.tableoid = x.tableoid AND e.ctid = x.ctid', 'WHERE e.ctid = x.ctid'], [V, 'FROM e JOIN fresh USING (event_id)', 'FROM e'],
+  [V9, 'WHERE e.tableoid = x.tableoid AND e.ctid = x.ctid', 'WHERE e.ctid = x.ctid'], [V, 'FROM e JOIN fresh USING (event_id)', 'FROM e'],
   // push_targets is redefined in 0008, so its rules are broken there; the 0007 version no longer runs.
   [PS, 'AND NOT EXISTS (SELECT 1 FROM app.mutes m WHERE m.muter_id = i.member_id AND m.muted_id = o.user_id)', ''],
   [V, 'FOR UPDATE SKIP LOCKED LIMIT least(greatest(p_limit, 1), 500)', 'LIMIT least(greatest(p_limit, 1), 500)'],
@@ -218,6 +219,9 @@ const M: [string, string, string][] = [
   [CWC, " || new RegExp(`^${prefix.replace('.', '\\\\.')}[a-z]$`).test(r)", ''], [CWC, 'r === prefix || r.startsWith(`${prefix}.`)', 'r.startsWith(prefix)'],
   [SR, "proven: ids.length > 0 && ids.every(", 'proven: ids.some('], [SR, 'proven: ids.length > 0 && ', 'proven: '],
   [RP, "st.isSymbolicLink() ? `link:${readlinkSync(p)}` : ", ''],
+  // A mutation of a function body that a later migration re-creates is reported stale (close-out CI run 47223270647).
+  [MT, "found = open >= 0 && close > at ? m[1]! : null;", 'found = m[1]!;'], [MT, 'if (m.index! > at) break;', ''],
+  [MT, "f.endsWith('.sql') && f > name)", "f.endsWith('.sql'))"], [MT, "FUNCTION ${fn.replace('.', '\\\\.')}\\\\s*\\\\(`", "FUNCTION ${fn.replace('.', '\\\\.')}`"],
 ];
 // Vitest leaves apps/mobile out (vitest.config.ts) and no Vitest test imports it, so a mutation inside the phone app
 // can only be caught by the phone's Jest suite; skipping Vitest for those saves minutes without losing a catch.
@@ -227,8 +231,11 @@ const passes = (file = '') => (file.startsWith('apps/mobile/') || vitest()) && j
 // MUTATE_DRY=1 lists the defined count and any mutation whose text is no longer in its file, without running tests.
 if (process.env.MUTATE_DRY === '1') {
   const MODS = ['identity/http', 'identity/auth', 'privacy/http', 'ingestion/http', 'feed/http', 'safety/http', 'taste-graph/http', 'release/http'].map((m) => `apps/api/src/modules/${m}.ts`);
-  const stale = M.filter(([f, from]) => !(f === O ? MODS : [f]).some((x) => { try { return readFileSync(x, 'utf8').includes(from); } catch { return false; } }));
-  console.log(`${M.length} mutations defined; ${stale.length} stale${stale.map(([f, from]) => `\n  ${f} :: ${from.slice(0, 90)}`).join('')}`);
+  const missing = M.filter(([f, from]) => !(f === O ? MODS : [f]).some((x) => { try { return readFileSync(x, 'utf8').includes(from); } catch { return false; } }));
+  // A mutated SQL function body that a later migration re-creates never runs, so it would survive in CI.
+  const shadowed = M.filter((m) => !missing.includes(m) && shadowedBy(m[0], m[1]) !== null);
+  const stale = [...missing, ...shadowed];
+  console.log(`${M.length} mutations defined; ${stale.length} stale${stale.map(([f, from]) => `\n  ${f} :: ${from.slice(0, 90)}${shadowed.some((m) => m[0] === f && m[1] === from) ? ` (re-created in ${shadowedBy(f, from)})` : ''}`).join('')}`);
   process.exit(stale.length ? 1 : 0);
 }
 // A suite that is already failing would "catch" everything.
