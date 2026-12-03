@@ -793,7 +793,8 @@ with Keep and Discard, then confirms how many were discarded.
 back after 40 days still getting theirs sent, the crash path, Discard sparing the signed-in person, the schema-2
 upgrade); app tests for the warning and the confirm step (Keep changes nothing). Phone suite 109 passed. 12 new and
 2 retargeted mutations; all 48 session, store and app mutations run locally and caught. `npm run check` passed
-(Vitest 477 passed, 1 allowed pgvector skip); `npm run e2e` passed (35, Chromium). CI: see below.
+(Vitest 477 passed, 1 allowed pgvector skip); `npm run e2e` passed (35, Chromium). CI: run 47193053164 on `e700ca6` was cancelled when `c7b5ea5` was pushed on
+top of it; run 47195519057 on `c7b5ea5`, which includes this change, passed all 12 jobs.
 
 **Went wrong:** the first local mutation pass left three survivors: the tests read the limits from the same
 constants the mutations changed, and no test had the signed-in person's own capture older than 30 days. The tests
