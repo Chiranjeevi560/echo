@@ -8,8 +8,8 @@ import * as Haptics from 'expo-haptics';
 import { api, ApiError, explain, flush, loadToken, newSession, setTelemetry, track } from './src/api';
 import { Friends, Log, PURPOSES, saveCapture, Tonight, You, type Ctx, type Me, type Privacy } from './src/screens';
 import { registerPushToken } from './src/notifications';
-import { replay, setOwner } from './src/offline';
-import { endSession, finishPendingWipe } from './src/session';
+import { heldCaptures, replay, setOwner } from './src/offline';
+import { endSession, finishPendingWipe, rememberOwner } from './src/session';
 import { mark, useMarkFirstFrame } from './src/perf';
 import { drainSharedFiles, shareFromLink } from './src/shareInbox';
 import { parseShare, type SharedPayload } from './src/capture';
@@ -38,7 +38,7 @@ function Shell() {
     try {
       await finishPendingWipe();
       if (await loadToken()) {
-        const m = await api<Me>('GET', '/v1/me'); setOwner(m.userId); setMe(m);
+        const m = await api<Me>('GET', '/v1/me'); setOwner(m.userId); await rememberOwner(m.userId); setMe(m);
         setTelemetry(m.privacy.taste && !m.privacy.ghost); track({ type: 'SESSION_START', surface: 'app' }); mark('signed-in');
       }
     } catch (e) { if (e instanceof ApiError && e.status === 401) await end('EXPIRED').catch(() => undefined); else toast(explain(e)); }
@@ -126,15 +126,29 @@ function Shell() {
 const DevSignIn: typeof import('./src/DevSignIn').DevSignIn | null = __DEV__ ? require('./src/DevSignIn').DevSignIn : null;
 function SignIn({ onDone, run }: { onDone: () => Promise<void>; run: Ctx['run'] }) {
   const t = useTheme();
-  if (DevSignIn) return <DevSignIn onDone={onDone} run={run} />;
+  if (DevSignIn) return <View style={{ flex: 1, backgroundColor: t.bg }}><SafeAreaView edges={['top']}><Held /></SafeAreaView><DevSignIn onDone={onDone} run={run} /></View>;
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }}>
       <Screen>
         <Text accessibilityRole="header" style={[st.logo, { fontSize: 56, color: t.fg, marginTop: 40 }]}>echo</Text>
+        <Held />
         <T>Sign-in with a passkey opens when Echo launches.</T>
         <RecoverySignIn onDone={onDone} run={run} />
       </Screen>
     </SafeAreaView>
+  );
+}
+
+/* After a session expires, the person's unsent captures stay on the phone for them (src/session.ts). This says so,
+   with a count only: what they are stays private to the person who made them. */
+function Held() {
+  const [n, setN] = useState(0);
+  useEffect(() => { let live = true; void heldCaptures().then((x) => { if (live) setN(x); }).catch(() => undefined); return () => { live = false; }; }, []);
+  if (!n) return null;
+  return (
+    <View testID="held" accessibilityLiveRegion="polite" style={{ paddingHorizontal: 20, paddingTop: 8 }}>
+      <T>{`${n === 1 ? '1 capture' : `${n} captures`} saved offline ${n === 1 ? 'is' : 'are'} waiting on this phone. ${n === 1 ? 'It' : 'They'} will be sent when the person who saved ${n === 1 ? 'it' : 'them'} signs in again, and never to another account.`}</T>
+    </View>
   );
 }
 

@@ -1,43 +1,73 @@
 /* The one way a session ends on the phone (review finding 1). Sign out, an expired or revoked session (any 401) and
-   account deletion all come here, so each leaves the same nothing behind: no token, no offline outbox or cached
-   screens (one SQL transaction), no waiting iOS shares, no queued telemetry, and no push token the server will use.
+   account deletion all come here: no token, no cached screens, no waiting iOS shares, no queued telemetry, and no
+   push token the server will use.
+
+   The outbox is where they differ (owner decision, 2026-12-04; review of the fixes, finding 4). Sign out and account
+   deletion remove everything of the person. An expired or revoked session keeps that person's unsent captures,
+   tagged with their user id, and the outbox sends them only once the same person signs in again; the sign-in screen
+   says they are waiting. They are never sent under another account (offline/outbox.ts).
 
    It is crash-safe rather than all-or-nothing across stores (the keychain, SQLite and files cannot share one
-   transaction): a marker is written first and removed last, and the next start finishes any wipe the marker says
-   was interrupted before anything else runs. Ownership checks in the outbox and snapshots (offline/) stop one
-   person's data being sent or shown as another's even inside that window. */
+   transaction). A marker is written first and removed last, and the next start finishes whatever it says is left.
+   The marker has two stages (review of the fixes, finding 9): TOKEN until the token is gone, then DATA. Finishing a
+   DATA-stage wipe never touches the token, so a step that keeps failing cannot sign out whoever signs in next. */
 import { api, saveToken, setTelemetry, store } from './api';
 import { forgetPushToken, unregisterPushToken } from './notifications';
-import { setOwner, wipeOffline } from './offline';
+import { owner, setOwner, wipeOffline } from './offline';
 import { clearSharedFiles } from './shareInbox';
 
 export const WIPE_PENDING = 'echo-wipe-pending';
+/** The signed-in person's user id, kept with the token, so a 401 at start (before /v1/me answers) knows whose
+    captures to keep. */
+export const OWNER = 'echo-owner';
 export type Ending = 'SIGN_OUT' | 'EXPIRED';
+interface Pending { how: Ending; who: string | null; stage: 'TOKEN' | 'DATA' }
+
+/** Called once /v1/me names the signed-in person. */
+export const rememberOwner = (userId: number): Promise<void> => store.set(OWNER, String(userId));
 
 let ending: Promise<void> | null = null;
 /** Ends the session. 'SIGN_OUT' also tells the server; 'EXPIRED' (a 401) cannot, and needs not: the server already
     ended the session and the push tokens tied to it. Two calls at once share one run. */
 export function endSession(how: Ending): Promise<void> {
-  ending ??= finish(how).finally(() => { ending = null; });
+  ending ??= (async () => finish(how, owner() ?? (await store.get(OWNER))))().finally(() => { ending = null; });
   return ending;
 }
 
-async function finish(how: Ending): Promise<void> {
-  await store.set(WIPE_PENDING, '1');
+const mark = (p: Pending | null) => store.set(WIPE_PENDING, p && JSON.stringify(p));
+
+async function finish(how: Ending, who: string | null): Promise<void> {
+  await mark({ how, who, stage: 'TOKEN' });
   setOwner(null); setTelemetry(false); // from here nothing is queued, sent, saved or shown as this person
   if (how === 'SIGN_OUT') {
     await unregisterPushToken();
     await api('POST', '/v1/auth/logout', {}).catch(() => undefined);
   } else forgetPushToken();
   await saveToken(null);
-  await wipeOffline();
-  await clearSharedFiles();
-  await store.set(WIPE_PENDING, null); // only once every step above has succeeded
+  await store.set(OWNER, null);
+  await mark({ how, who, stage: 'DATA' }); // the token is gone: finishing from here on never touches a newer one
+  await wipeData(how, who);
+  await mark(null); // only once every step above has succeeded
 }
 
-/** Run first at every start: finishes a wipe that a crash or a failed step interrupted. True if one was pending. */
+async function wipeData(how: Ending, who: string | null): Promise<void> {
+  await wipeOffline({ owner: who, keepCaptures: how === 'EXPIRED' });
+  await clearSharedFiles();
+}
+
+/** Run first at every start: finishes a wipe that a crash or a failed step interrupted. True if one was pending.
+    A marker from before the two stages ('1') is finished as a full wipe, as it was written to be. */
 export async function finishPendingWipe(): Promise<boolean> {
-  if (!(await store.get(WIPE_PENDING))) return false;
-  await endSession('EXPIRED');
+  const raw = await store.get(WIPE_PENDING);
+  if (!raw) return false;
+  const p = ((): Pending => {
+    try { const j = JSON.parse(raw) as Partial<Pending> | null; if (j && (j.stage === 'TOKEN' || j.stage === 'DATA') && (j.how === 'SIGN_OUT' || j.how === 'EXPIRED')) return { how: j.how, who: typeof j.who === 'string' ? j.who : null, stage: j.stage }; } catch { /* the old marker */ }
+    return { how: 'SIGN_OUT', who: null, stage: 'TOKEN' };
+  })();
+  // Not yet signed out: finish all of it, and a failure keeps this start signed out (the caller sees the error).
+  if (p.stage === 'TOKEN') { ending ??= finish(p.how, p.who).finally(() => { ending = null; }); await ending; return true; }
+  // Signed out already: retry the data steps, and if one fails again, leave the marker for the next start without
+  // holding up sign-in. Nothing left behind can be sent or shown as anyone else's (owner checks in offline/).
+  try { await wipeData(p.how, p.who); await mark(null); } catch { /* retried at the next start */ }
   return true;
 }

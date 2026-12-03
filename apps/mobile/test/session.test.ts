@@ -1,7 +1,10 @@
-/* Review finding 1: every way a session ends does the same full wipe (src/session.ts), and an interrupted wipe is
-   finished at the next start. The SQL side is proven in offline.test.ts; here, the order and the crash marker. */
+/* Review finding 1: every way a session ends goes through src/session.ts, and an interrupted wipe is finished at the
+   next start. Review of the fixes: an expiry keeps the person's captures for them (finding 4, owner decision), and a
+   wipe step that keeps failing never signs out whoever signs in next (finding 9). The SQL side is proven in
+   offline.test.ts; here, the order, what each ending keeps, and the two-stage crash marker. */
 const mockStore = new Map<string, string>();
 const mockSteps: string[] = [];
+let mockOwner: string | null = null;
 jest.mock('../src/api', () => ({
   store: { get: async (k: string) => mockStore.get(k) ?? null, set: async (k: string, v: string | null) => { mockSteps.push(`store ${k}=${v}`); if (v === null) mockStore.delete(k); else mockStore.set(k, v); } },
   api: jest.fn(async (_m: string, p: string) => { mockSteps.push(`api ${p}`); }),
@@ -9,33 +12,69 @@ jest.mock('../src/api', () => ({
   setTelemetry: jest.fn((on: boolean) => { mockSteps.push(`telemetry=${on}`); }),
 }));
 jest.mock('../src/notifications', () => ({ unregisterPushToken: jest.fn(async () => { mockSteps.push('push unregistered'); }), forgetPushToken: jest.fn(() => { mockSteps.push('push forgotten'); }) }));
-jest.mock('../src/offline', () => ({ setOwner: jest.fn((u: number | null) => { mockSteps.push(`owner=${u}`); }), wipeOffline: jest.fn(async () => { mockSteps.push('offline wiped'); }) }));
+jest.mock('../src/offline', () => ({
+  owner: () => mockOwner,
+  setOwner: jest.fn((u: number | null) => { mockSteps.push(`owner=${u}`); mockOwner = u === null ? null : String(u); }),
+  wipeOffline: jest.fn(async (scope: { owner: string | null; keepCaptures: boolean }) => { mockSteps.push(`offline wiped ${JSON.stringify(scope)}`); }),
+}));
 jest.mock('../src/shareInbox', () => ({ clearSharedFiles: jest.fn(async () => { mockSteps.push('shares cleared'); return 0; }) }));
 /* eslint-disable @typescript-eslint/no-require-imports */
-const { endSession, finishPendingWipe, WIPE_PENDING } = require('../src/session') as typeof import('../src/session');
+const { endSession, finishPendingWipe, OWNER, rememberOwner, WIPE_PENDING } = require('../src/session') as typeof import('../src/session');
 const { wipeOffline } = require('../src/offline') as { wipeOffline: jest.Mock };
 /* eslint-enable @typescript-eslint/no-require-imports */
-beforeEach(() => { mockSteps.length = 0; mockStore.clear(); jest.clearAllMocks(); });
+beforeEach(() => { mockSteps.length = 0; mockStore.clear(); mockOwner = null; jest.clearAllMocks(); });
 
-const WIPE = ['owner=null', 'telemetry=false'], AFTER = ['token=null', 'offline wiped', 'shares cleared', `store ${WIPE_PENDING}=null`];
-it('an expired or revoked session (401) wipes everything Sign out does, in a crash-safe order', async () => {
+const marker = (how: string, who: string | null, stage: string) => `store ${WIPE_PENDING}=${JSON.stringify({ how, who, stage })}`;
+const signedIn = async (id: number) => { mockOwner = String(id); await rememberOwner(id); mockSteps.length = 0; };
+
+it('an expired or revoked session (401) wipes as Sign out does, but keeps the person\'s own captures for them', async () => {
+  await signedIn(7);
   await endSession('EXPIRED');
-  expect(mockSteps).toEqual([`store ${WIPE_PENDING}=1`, ...WIPE, 'push forgotten', ...AFTER]);
+  expect(mockSteps).toEqual([marker('EXPIRED', '7', 'TOKEN'), 'owner=null', 'telemetry=false', 'push forgotten', 'token=null', `store ${OWNER}=null`,
+    marker('EXPIRED', '7', 'DATA'), 'offline wiped {"owner":"7","keepCaptures":true}', 'shares cleared', `store ${WIPE_PENDING}=null`]);
 });
-it('Sign out also tells the server, then wipes the same things', async () => {
+it('a 401 at start, before /v1/me has named anyone, keeps the captures of the person who was signed in', async () => {
+  await signedIn(7); mockOwner = null; // a fresh start: nothing in memory, the stored owner only
+  await endSession('EXPIRED');
+  expect(wipeOffline).toHaveBeenCalledWith({ owner: '7', keepCaptures: true });
+});
+it('Sign out (and account deletion, which signs out) tells the server and removes everything of the person', async () => {
+  await signedIn(7);
   await endSession('SIGN_OUT');
-  expect(mockSteps).toEqual([`store ${WIPE_PENDING}=1`, ...WIPE, 'push unregistered', 'api /v1/auth/logout', ...AFTER]);
+  expect(mockSteps).toEqual([marker('SIGN_OUT', '7', 'TOKEN'), 'owner=null', 'telemetry=false', 'push unregistered', 'api /v1/auth/logout', 'token=null', `store ${OWNER}=null`,
+    marker('SIGN_OUT', '7', 'DATA'), 'offline wiped {"owner":"7","keepCaptures":false}', 'shares cleared', `store ${WIPE_PENDING}=null`]);
 });
-it('a wipe that fails leaves its marker, and the next start finishes it before anything else', async () => {
+it('a wipe step that fails leaves a DATA marker; the next start retries it without touching the token (finding 9)', async () => {
+  await signedIn(7);
   wipeOffline.mockRejectedValueOnce(new Error('disk full'));
   await expect(endSession('EXPIRED')).rejects.toThrow('disk full');
-  expect(mockStore.get(WIPE_PENDING)).toBe('1');
-  mockSteps.length = 0;
+  expect(JSON.parse(mockStore.get(WIPE_PENDING)!)).toEqual({ how: 'EXPIRED', who: '7', stage: 'DATA' });
+  // Someone signs in during the same run; the step fails at every later start, and they stay signed in.
+  wipeOffline.mockRejectedValue(new Error('disk full'));
+  for (let start = 0; start < 3; start++) {
+    mockSteps.length = 0;
+    await expect(finishPendingWipe()).resolves.toBe(true);
+    expect(mockSteps.filter((s) => s.startsWith('token=') || s.startsWith('owner='))).toEqual([]);
+  }
+  wipeOffline.mockImplementation(async (scope: unknown) => { mockSteps.push(`offline wiped ${JSON.stringify(scope)}`); }); mockSteps.length = 0;
   await expect(finishPendingWipe()).resolves.toBe(true);
-  expect(mockSteps).toContain('offline wiped'); expect(mockSteps).toContain('shares cleared'); expect(mockStore.has(WIPE_PENDING)).toBe(false);
+  expect(mockSteps).toEqual(['offline wiped {"owner":"7","keepCaptures":true}', 'shares cleared', `store ${WIPE_PENDING}=null`]);
   await expect(finishPendingWipe()).resolves.toBe(false);
 });
+it('a crash before the token was cleared finishes the whole ending at the next start, and a failure there is not hidden', async () => {
+  mockStore.set(WIPE_PENDING, JSON.stringify({ how: 'SIGN_OUT', who: '7', stage: 'TOKEN' }));
+  await expect(finishPendingWipe()).resolves.toBe(true);
+  expect(mockSteps).toContain('token=null'); expect(wipeOffline).toHaveBeenCalledWith({ owner: '7', keepCaptures: false }); expect(mockStore.has(WIPE_PENDING)).toBe(false);
+  mockStore.set(WIPE_PENDING, JSON.stringify({ how: 'EXPIRED', who: '7', stage: 'TOKEN' })); wipeOffline.mockRejectedValueOnce(new Error('disk full'));
+  await expect(finishPendingWipe()).rejects.toThrow('disk full'); // the start stays signed out
+});
+it('a marker from the earlier version (\'1\') is finished as the full wipe it was written for', async () => {
+  mockStore.set(WIPE_PENDING, '1');
+  await expect(finishPendingWipe()).resolves.toBe(true);
+  expect(wipeOffline).toHaveBeenCalledWith({ owner: null, keepCaptures: false }); expect(mockStore.has(WIPE_PENDING)).toBe(false);
+});
 it('two endings at once share one wipe', async () => {
+  await signedIn(7);
   await Promise.all([endSession('EXPIRED'), endSession('EXPIRED'), endSession('SIGN_OUT')]);
-  expect(mockSteps.filter((s) => s === 'offline wiped')).toHaveLength(1);
+  expect(wipeOffline).toHaveBeenCalledTimes(1);
 });

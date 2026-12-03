@@ -152,28 +152,63 @@ describe('encryption fails closed', () => {
 });
 
 /* Review finding 1, reproduced with the reviewer's own steps: A's capture is queued while A's session has expired
-   (401), then B signs in on the same phone and the outbox replays. Before the fix the server saw
-   "B <- /v1/captures {A's capture}" and B, offline, saw A's cached drafts. */
-describe('review finding 1: a session that ends with a 401 leaves nothing for the next person', () => {
+   (401), then B signs in on the same phone and the outbox replays. Before that fix the server saw
+   "B <- /v1/captures {A's capture}" and B, offline, saw A's cached drafts.
+   Owner decision, 2026-12-04 (review of the fixes, finding 4): the expired person's captures are kept, tagged with
+   their user id, and sent only once the same person signs in again; never under another account. */
+describe('a session that ends with a 401: A\'s captures wait for A, and never go to B', () => {
   async function reviewerSteps(db: LocalDb, wipeOnExpiry: boolean) {
     let t = 1_000_000, token = 'A', who: string | null = A; const ob = new Outbox(db, key, () => t), saved: string[] = [];
     const send: Send = async (_m, path, body) => { if (token === 'expired') throw err(401); saved.push(`${token} <- ${path} ${JSON.stringify(body)}`); };
     await saveSnapshot(db, A, 'drafts', { drafts: ['A private draft'] });
     token = 'expired';
-    await ob.enqueue(A, 'POST', '/v1/captures', { title: "A's capture", url: 'https://example.com/a' });
-    await ob.replay(send, () => who);                    // 401 is retryable: the item stays
-    who = null; if (wipeOnExpiry) await wipe(db);        // what endSession('EXPIRED') does
-    token = 'B'; who = B; t += 60_000;                   // B signs in on the same phone
+    await ob.enqueue(A, 'POST', '/v1/capture', { title: "A's capture", url: 'https://example.com/a' });
+    await ob.replay(send, () => who);                                       // 401: the item stays, and is not an attempt
+    who = null; if (wipeOnExpiry) await wipe(db, { owner: A, keepCaptures: true }); // what endSession('EXPIRED') does
+    token = 'B'; who = B; t += 60_000;                                      // B signs in on the same phone
     const r = await ob.replay(send, () => who);
-    return { saved, r, drafts: await readSnapshot(db, B, 'drafts'), left: await ob.pending() };
+    const out = { saved: [...saved], r, drafts: await readSnapshot(db, B, 'drafts'), aDrafts: await readSnapshot(db, A, 'drafts'), left: await ob.pending(), heldForB: await ob.heldCaptures(B) };
+    token = 'A'; who = A; t += 2 * 86_400_000;                              // two days later, A signs in again
+    const back = await ob.replay(send, () => who);
+    return { ...out, back, savedAfter: saved, leftAfter: await ob.pending() };
   }
-  it('with the wipe: nothing of A is sent, shown or left', async () => {
+  it('with the expiry wipe: nothing of A goes to B or is shown to B; A\'s capture waits, and is sent when A is back', async () => {
     const out = await reviewerSteps(nodeDb(), true);
-    expect(out.saved).toEqual([]); expect(out.drafts).toBeNull(); expect(out.left).toEqual([]);
+    expect(out.saved).toEqual([]); expect(out.r).toMatchObject({ sent: 0, held: 1 }); expect(out.drafts).toBeNull(); expect(out.aDrafts).toBeNull();
+    expect(out.left.map((i) => [i.owner, i.attempts])).toEqual([[A, 0]]); expect(out.heldForB).toBe(1);
+    expect(out.back).toMatchObject({ sent: 1, expired: [] }); // two days on, still sent: the 401 did not start the 23-hour clock
+    expect(out.savedAfter).toEqual([`A <- /v1/capture {"title":"A's capture","url":"https://example.com/a"}`]); expect(out.leftAfter).toEqual([]);
   });
-  it('even if the wipe never ran (a crash), A\'s items are never sent under B and are deleted', async () => {
+  it('even if the wipe never ran (a crash), A\'s items are never sent under B, and still reach A later', async () => {
     const out = await reviewerSteps(nodeDb(), false);
-    expect(out.saved).toEqual([]); expect(out.r.foreign).toBe(1); expect(out.left).toEqual([]); expect(out.drafts).toBeNull();
+    expect(out.saved).toEqual([]); expect(out.r.held).toBe(1); expect(out.drafts).toBeNull();
+    expect(out.savedAfter).toHaveLength(1); expect(out.savedAfter[0]).toMatch(/^A <- /);
+  });
+  it('property: whatever the order of people and sessions, no item is ever sent under anyone but its owner', async () => {
+    await fc.assert(fc.asyncProperty(fc.array(fc.record({ who: fc.constantFrom(A, B, null), queue: fc.boolean(), expire: fc.boolean() }), { minLength: 1, maxLength: 12 }), async (steps) => {
+      const db = nodeDb(), ob = new Outbox(db, key), sent: { as: string; owner: string }[] = [];
+      for (const s of steps) {
+        const owners = new Map((await ob.pending()).map((i) => [i.idem_key, i.owner]));
+        if (s.queue && s.who) await ob.enqueue(s.who, 'POST', '/v1/capture', { by: s.who });
+        if (s.expire && s.who) await wipe(db, { owner: s.who, keepCaptures: true });
+        await ob.replay(async (_m, _p, b, h) => { sent.push({ as: s.who!, owner: owners.get(h['idempotency-key']!) ?? (b as { by: string }).by }); }, () => s.who);
+      }
+      return sent.every((x) => x.as === x.owner);
+    }), { numRuns: 60 });
+  });
+  it('Sign out removes the person\'s own items, and leaves another person\'s waiting captures alone', async () => {
+    const db = nodeDb(), ob = new Outbox(db, key);
+    await ob.enqueue(A, 'POST', '/v1/capture', { a: 1 }); await ob.enqueue(B, 'POST', '/v1/capture', { b: 1 }); await saveSnapshot(db, B, 'feed', {});
+    await wipe(db, { owner: B, keepCaptures: false });
+    expect((await ob.pending()).map((i) => i.owner)).toEqual([A]); expect(await db.all('SELECT 1 FROM snapshots')).toEqual([]);
+    await wipe(db); // the full wipe (an old marker) removes everyone's
+    expect(await ob.pending()).toEqual([]);
+  });
+  it('an expiry keeps only captures; anything else the person queued goes', async () => {
+    const db = nodeDb(), ob = new Outbox(db, key);
+    await ob.enqueue(A, 'POST', '/v1/capture', { a: 1 }); await ob.enqueue(A, 'DELETE', '/v1/captures/9', undefined);
+    await wipe(db, { owner: A, keepCaptures: true });
+    expect((await ob.pending()).map((i) => i.path)).toEqual(['/v1/capture']);
   });
   it('nobody signed in: nothing is sent at all', async () => {
     const db = nodeDb(), ob = new Outbox(db, key), s = server();
@@ -181,11 +216,20 @@ describe('review finding 1: a session that ends with a 401 leaves nothing for th
     await expect(ob.replay(s.send, () => null)).resolves.toMatchObject({ sent: 0 });
     expect(s.calls).toEqual([]); expect(await ob.pending()).toHaveLength(1);
   });
-  it('a sign-out during a drain stops the old person\'s next item from going out', async () => {
+  it('a sign-out during a drain stops the old person\'s next item from going out; it stays theirs', async () => {
     const db = nodeDb(), ob = new Outbox(db, key), seen: string[] = []; let who: string | null = A;
     await ob.enqueue(A, 'POST', '/v1/capture', { n: 1 }); await ob.enqueue(A, 'POST', '/v1/capture', { n: 2 });
     await ob.replay(async (_m, _p, b) => { seen.push(JSON.stringify(b)); who = B; }, () => who); // B took over after the first send
-    expect(seen).toEqual(['{"n":1}']); expect(await ob.pending()).toEqual([]);
+    expect(seen).toEqual(['{"n":1}']); expect((await ob.pending()).map((i) => [i.owner, i.body])).toEqual([[A, '{"n":2}']]);
+  });
+  it('a 401 stops the drain without counting an attempt; a lost connection still counts', async () => {
+    const db = nodeDb(), ob = new Outbox(db, key);
+    await ob.enqueue(A, 'POST', '/v1/capture', {}); await ob.enqueue(A, 'POST', '/v1/capture', {});
+    const calls: number[] = [];
+    await ob.replay(async () => { calls.push(1); throw err(401); }, () => A);
+    expect(calls).toHaveLength(1); expect((await ob.pending()).map((i) => [i.attempts, i.next_at])).toEqual([[0, 0], [0, 0]]);
+    await ob.replay(async () => { throw err(0); }, () => A);
+    expect((await ob.pending())[0]!.attempts).toBe(1);
   });
 });
 

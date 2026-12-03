@@ -76,8 +76,19 @@ export async function readSnapshot<T>(db: LocalDb, owner: string, name: string):
   const r = (await db.all<{ json: string; saved_at: number }>('SELECT json, saved_at FROM snapshots WHERE owner = ? AND name = ?', [owner, name]))[0];
   return r ? { data: JSON.parse(r.json) as T, savedAt: r.saved_at } : null;
 }
-/** Ending a session (sign-out, expiry, revocation) or deleting the account leaves nothing of anyone on the phone:
-    both tables go in one transaction, so a crash leaves both or neither. */
-export async function wipe(db: LocalDb): Promise<void> {
-  await db.tx(async (q) => { await q.run('DELETE FROM outbox'); await q.run('DELETE FROM snapshots'); });
+/** What a session's end removes from the outbox: `owner`'s items (everyone's when null), except, when
+    `keepCaptures` is set, their unsent captures. Snapshots always go. */
+export interface WipeScope { owner: string | null; keepCaptures: boolean }
+export const FULL_WIPE: WipeScope = { owner: null, keepCaptures: false };
+/** Ending a session, in one transaction, so a crash leaves all of it or none.
+    - Sign out and account deletion remove everything of the person who signed out, and every cached screen.
+    - An expired or revoked session (a 401) keeps that person's unsent captures, still tagged with their user id,
+      for when the same person signs in again (owner decision, 2026-12-04; review of the fixes, finding 4). The outbox
+      never sends an item under anyone else's session, so they wait, unseen, while someone else uses the phone.
+    Captures another person left waiting are not theirs to remove. */
+export async function wipe(db: LocalDb, scope: WipeScope = FULL_WIPE): Promise<void> {
+  await db.tx(async (q) => {
+    await q.run("DELETE FROM outbox WHERE (? IS NULL OR owner = ?) AND NOT (? = 1 AND path = '/v1/capture')", [scope.owner, scope.owner, scope.keepCaptures ? 1 : 0]);
+    await q.run('DELETE FROM snapshots');
+  });
 }

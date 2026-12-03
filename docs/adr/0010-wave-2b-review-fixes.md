@@ -1,6 +1,6 @@
 # ADR 0010: Wave 2B review fixes — one way a session ends, and a scorecard that fails closed
 
-Status: Accepted (2026-12-03). Answers the independent review `docs/reviews/wave-2b.md` (2 High, 7 Medium, 8 Low).
+Status: Accepted (2026-12-03); section 1 amended by ADR 0011 (an expiry keeps the person's captures for them). Answers the independent review `docs/reviews/wave-2b.md` (2 High, 7 Medium, 8 Low).
 Amends ADR 0009 sections 1, 2 and the phone's offline store.
 
 ## 1. Every way a session ends does the same wipe (finding 1, High)

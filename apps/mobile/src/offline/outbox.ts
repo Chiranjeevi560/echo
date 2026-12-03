@@ -7,15 +7,19 @@
    that was never sent has no such risk and waits as long as it needs.
 
    Each item belongs to the person who queued it. A replay sends only the signed-in person's items, checked again
-   just before each send, and deletes anyone else's unsent (review finding 1: a session that ended with a 401 left
-   its items behind, and the next person's replay posted them into the next person's account). */
+   just before each send (review finding 1: a session that ended with a 401 left its items behind, and the next
+   person's replay posted them into the next person's account). Anyone else's items are skipped and kept: an expired
+   session's captures wait for the same person to sign in again (owner decision, 2026-12-04), and are never sent
+   under another account. A 401 is not counted as an attempt: the server refused the request before applying it, so
+   the 23-hour rule, which guards against applying twice, does not start (else a capture made offline would be
+   dropped when its owner signed back in a day later). */
 import type { LocalDb } from './db';
 
 export type Method = 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 /** Sends one request; throws an error with a numeric `status` (0 when the network failed) unless it succeeded. */
 export type Send = (method: Method, path: string, body: unknown, headers: Record<string, string>) => Promise<unknown>;
 export interface Item { id: number; owner: string; idem_key: string; method: Method; path: string; body: string | null; label: string | null; created_at: number; attempts: number; next_at: number; last_error: string | null }
-export interface ReplayResult { sent: number; waiting: number; rejected: Item[]; expired: Item[]; foreign: number }
+export interface ReplayResult { sent: number; waiting: number; rejected: Item[]; expired: Item[]; held: number }
 /** Who is signed in right now, read before every send; null while nobody is. */
 export type Owner = () => string | null;
 
@@ -38,6 +42,13 @@ export class Outbox {
     return (await this.db.all<Item>('SELECT * FROM outbox WHERE idem_key = ?', [key]))[0]!;
   }
 
+  /** Captures waiting on this phone for people other than `except` (everyone's when null): shown on the sign-in
+      screen, so a person whose session expired knows theirs are kept. */
+  async heldCaptures(except: string | null): Promise<number> {
+    const r = await this.db.all<{ n: number }>("SELECT count(*) AS n FROM outbox WHERE path = '/v1/capture' AND (? IS NULL OR owner <> ?)", [except, except]);
+    return Number(r[0]?.n ?? 0);
+  }
+
   /** What is waiting: one person's items, or every item when no owner is given (tests and the wipe check). */
   pending(owner?: string): Promise<Item[]> {
     return owner === undefined ? this.db.all<Item>('SELECT * FROM outbox ORDER BY id') : this.db.all<Item>('SELECT * FROM outbox WHERE owner = ? ORDER BY id', [owner]);
@@ -50,13 +61,13 @@ export class Outbox {
   }
 
   private async drain(send: Send, owner: Owner): Promise<ReplayResult> {
-    const out: ReplayResult = { sent: 0, waiting: 0, rejected: [], expired: [], foreign: 0 };
+    const out: ReplayResult = { sent: 0, waiting: 0, rejected: [], expired: [], held: 0 };
     for (const item of await this.pending()) {
       // Checked per item, in the same tick as the send reads its token: a sign-out or a new sign-in mid-drain stops
       // the old person's items from going out under anyone else's session.
       const who = owner();
       if (who === null) break;
-      if (item.owner !== who) { await this.db.run('DELETE FROM outbox WHERE id = ?', [item.id]); out.foreign++; continue; }
+      if (item.owner !== who) { out.held++; continue; } // someone else's: kept for them, never sent under this session
       const now = this.now();
       if (item.attempts > 0 && now - item.created_at > KEY_LIFETIME_MS) {
         await this.db.run('DELETE FROM outbox WHERE id = ?', [item.id]); out.expired.push(item); continue;
@@ -68,6 +79,7 @@ export class Outbox {
         await this.db.run('DELETE FROM outbox WHERE id = ?', [item.id]); out.sent++;
       } catch (e) {
         const status = typeof (e as { status?: unknown }).status === 'number' ? (e as { status: number }).status : 0;
+        if (status === 401) break; // signed out: refused before anything was applied; not an attempt
         if (!retryable(status)) { await this.db.run('DELETE FROM outbox WHERE id = ?', [item.id]); out.rejected.push({ ...item, last_error: String((e as Error).message) }); continue; }
         await this.db.run('UPDATE outbox SET attempts = attempts + 1, next_at = ?, last_error = ? WHERE id = ?', [now + backoff(item.attempts + 1), String((e as Error).message).slice(0, 200), item.id]);
         break;
