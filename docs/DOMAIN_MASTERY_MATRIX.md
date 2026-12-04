@@ -27,7 +27,7 @@ sprint (see `CLAUDE.md`). First audit: 2026-12-02, at commit `9c737b4` plus the 
 |---|---|---|---|---|---|---|
 | D01 Product core and architecture | 14 | 14 | 0 | 0 | 0 | 100 |
 | D02 Native mobile craft and OS integration | 22 | 2 | 15 | 4 | 1 | 36 |
-| D03 Web, edge and browser extension | 16 | 10 | 3 | 1 | 2 | 70 |
+| D03 Web, edge and browser extension | 16 | 12 | 1 | 1 | 2 | 78 |
 | D04 Data platform and storage | 14 | 12 | 0 | 2 | 0 | 86 |
 | D05 Telemetry, identity graph and feature store | 13 | 9 | 0 | 4 | 0 | 69 |
 | D06 ML, taste graph, ranking and experimentation | 17 | 3 | 0 | 14 | 0 | 18 |
@@ -40,7 +40,7 @@ sprint (see `CLAUDE.md`). First audit: 2026-12-02, at commit `9c737b4` plus the 
 | D13 Observability and dashboards | 11 | 2 | 1 | 8 | 0 | 22 |
 | D14 Discovery, growth, SEO, GEO and ASO | 14 | 0 | 0 | 14 | 0 | 0 |
 | D15 Store release, FinOps, i18n and readiness | 16 | 0 | 2 | 11 | 3 | 5 |
-| **All** | 247 | 94 | 29 | 108 | 16 | **43** |
+| **All** | 247 | 96 | 27 | 108 | 16 | **44** |
 <!-- scores:end -->
 
 ## Owner decisions
@@ -114,8 +114,8 @@ notification access versus automatic capture (ADR 0007).
 | D03-12 | Extension data never feeds ads | API and database refuse ad use of extension events | VERIFIED_100 | P1 | `apps/api/test/api.test.ts`, `db/test/rls.test.ts` |
 | D03-13 | Keyboard-only use | Every web flow completes with the keyboard alone in e2e | VERIFIED_100 | P2 | CI run 47113903676 on `8fc0bab`, all eight jobs green. Keyboard-only e2e through consent, delete, publish, thread reply and block |
 | D03-14 | Extension store listing | Chrome Web Store listing with Limited Use disclosure | EXTERNAL_BLOCKED | P2 | Needs a developer account |
-| D03-15 | Design fidelity to the prototype | Web and phone screens match `prototype/echo.html` (owner decision) in light and dark, compared by screenshot tests in CI with a fixed tolerance | PARTIAL | P2 | Wave 2C (ADR 0013 §1): `e2e/web.spec.ts` and `e2e/mobile.spec.ts` compare the draft card, tab bar and header (web) and the draft card and tab bar (phone web build) with `prototype/echo.html` in light and dark, tolerance 6% with a negative control (`e2e/fidelity.ts`); browser-caught mutations in `db/test/mutate.ts`. Waits for a green CI run. |
-| D03-16 | Designed screen states and inline validation | Every screen has loading, empty, offline, error and permission-denied states; every input shows what is wrong and how to fix it beside the field while typing; every sheet has a visible close and honours system back; tested in both apps | PARTIAL | P2 | Wave 2C (ADR 0013 §6, §7): web `e2e/web.spec.ts` (every sheet has Close; Escape; designed states; the handle rule); phone `apps/mobile/test/look.test.tsx`, `test/app.test.tsx`, `test/components.test.tsx` (Close, system back, scrim, Pending states, a failed Friends load, notification permission denied, the handle rule in sign-up and recovery); mutations in `db/test/mutate.ts`. Waits for a green CI run. |
+| D03-15 | Design fidelity to the prototype | Web and phone screens match `prototype/echo.html` (owner decision) in light and dark, compared by screenshot tests in CI with a fixed tolerance | VERIFIED_100 | P2 | Wave 2C (ADR 0013 §1): `e2e/web.spec.ts` and `e2e/mobile.spec.ts` compare the draft card, tab bar and header (web) and the draft card and tab bar (phone web build) with `prototype/echo.html` in light and dark, tolerance 6% with a negative control (`e2e/fidelity.ts`); browser-caught mutations in `db/test/mutate.ts`. Proven by CI run 47395455814 on `d0dce99` (11 of 11 blocking jobs green, all three engines; card `docs/scorecards/wave-2c.md`). |
+| D03-16 | Designed screen states and inline validation | Every screen has loading, empty, offline, error and permission-denied states; every input shows what is wrong and how to fix it beside the field while typing; every sheet has a visible close and honours system back; tested in both apps | VERIFIED_100 | P2 | Wave 2C (ADR 0013 §6, §7): web `e2e/web.spec.ts` (every sheet has Close; Escape; designed states; the handle rule); phone `apps/mobile/test/look.test.tsx`, `test/app.test.tsx`, `test/components.test.tsx` (Close, system back, scrim, Pending states, a failed Friends load, notification permission denied, the handle rule in sign-up and recovery); mutations in `db/test/mutate.ts`. Proven by CI run 47395455814 on `d0dce99` (11 of 11 blocking jobs green, all three engines; card `docs/scorecards/wave-2c.md`). |
 
 ## D04 — Data platform and storage
 

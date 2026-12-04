@@ -63,8 +63,9 @@ export function ciJobs(yml: string): string[] {
   const matrix = [...jobs.matchAll(/^\s*- \{ name: ([^,]+),/gm)].map((m) => m[1]!.trim());
   // A job with a matrix shows once per entry, under each entry's name; the others show under their key.
   const withMatrix = top.filter((t) => new RegExp(`^ {2}${t}:[\\s\\S]*?^ {6}matrix:`, 'm').test(jobs.slice(jobs.indexOf(`\n  ${t}:`), nextJob(jobs, t))));
-  // A job marked continue-on-error (the quarantine job, ADR 0016) never blocks, so its result is not one the card needs.
-  const nonBlocking = top.filter((t) => /^ {4}continue-on-error: true\s*$/m.test(jobs.slice(jobs.indexOf(`\n  ${t}:`), nextJob(jobs, t))));
+  // The quarantine job (ADR 0016) is marked continue-on-error and never blocks, so its result is not one the card needs.
+  // Only that job: marking any other job continue-on-error does not take it off the card.
+  const nonBlocking = top.filter((t) => t === 'quarantine' && /^ {4}continue-on-error: true\s*$/m.test(jobs.slice(jobs.indexOf(`\n  ${t}:`), nextJob(jobs, t))));
   return [...top.filter((t) => t !== 'scorecard' && !withMatrix.includes(t) && !nonBlocking.includes(t)), ...matrix];
 }
 const nextJob = (jobs: string, t: string): number => { const i = jobs.indexOf(`\n  ${t}:`); const m = /\n {2}[a-z][\w-]*:\s*\n/g; m.lastIndex = i + 1; const r = m.exec(jobs); return r ? r.index : jobs.length; };

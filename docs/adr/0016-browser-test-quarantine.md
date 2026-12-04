@@ -31,8 +31,9 @@ test out of the blocking path while it keeps running and keeps an owner and a bu
    push. `scripts/quarantine.ts --ci` records the runs, passes and known crashes in the job summary and
    `reports/quarantine.json`, fails the job loudly on any other error (an axe violation, a timeout, a skip) or when the
    test did not run, and prints "remove quarantine" when a newer browser than the recorded one passes 20 of 20.
-5. **Scorecard:** the wave scorecard's CI metric leaves out jobs marked `continue-on-error: true`
-   (`scripts/score-rules.ts`, `ciJobs`); every other job must still be green. The quarantine job's reports never reach
+5. **Scorecard:** the wave scorecard's CI metric leaves out the `quarantine` job, and only while it is marked
+   `continue-on-error: true` (`scripts/score-rules.ts`, `ciJobs`). Every other job must still be green, even one
+   someone marks `continue-on-error`. The quarantine job's reports never reach
    the scorecard (its artifact is not `reports-*`).
 
 ## Consequences

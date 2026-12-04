@@ -56,13 +56,15 @@ describe('finding 3: --ci must name a run for this commit with every job', () =>
     expect(jobs.filter((j) => j.startsWith('mutation'))).toHaveLength(8);
     expect(jobs).not.toContain('scorecard'); expect(jobs).not.toContain('slow');
   });
-  it('leaves out only a job marked continue-on-error: true, the non-blocking quarantine job (ADR 0016)', () => {
+  it('leaves out only the non-blocking quarantine job (ADR 0016), and only while it is marked continue-on-error: true', () => {
     expect(yml).toMatch(/^ {2}quarantine:\n[\s\S]*?^ {4}continue-on-error: true$/m);
     expect(jobs).not.toContain('quarantine');
-    const y = (flag: string) => `on: push\njobs:\n  a:\n    runs-on: x\n${flag}    steps: []\n  b:\n    runs-on: x\n`;
-    expect(ciJobs(y('    continue-on-error: true\n'))).toEqual(['b']);
-    expect(ciJobs(y('    continue-on-error: false\n'))).toEqual(['a', 'b']);
-    expect(ciJobs(y(''))).toEqual(['a', 'b']);
+    const y = (name: string, flag: string) => `on: push\njobs:\n  ${name}:\n    runs-on: x\n${flag}    steps: []\n  b:\n    runs-on: x\n`;
+    expect(ciJobs(y('quarantine', '    continue-on-error: true\n'))).toEqual(['b']);
+    expect(ciJobs(y('quarantine', '    continue-on-error: false\n'))).toEqual(['quarantine', 'b']);
+    expect(ciJobs(y('quarantine', ''))).toEqual(['quarantine', 'b']);
+    // Any other job stays on the card even when marked continue-on-error.
+    expect(ciJobs(y('browser', '    continue-on-error: true\n'))).toEqual(['browser', 'b']);
   });
   it('a run for other code scores 0 and fails, even if every job was green', () => {
     const m = ciMetric('46966458323', run('d5b3f33aaaa', jobs), 'b75eb85bbbb', jobs);

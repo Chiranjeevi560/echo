@@ -276,7 +276,7 @@ const M: ([string, string, string] | [string, string, string, string])[] = [
   [QR, 's.passed === s.runs && s.versions.some((v) => newer(v, e.browserVersion))', 's.passed === s.runs'], [QR, 's.runs >= CLEAN_RUNS && ', ''],
   [QR, "&& l.includes(` ${t}`))) errors.push", ')) errors.push'], [QR, "if (!ENGINES.includes(e.engine) || !t.startsWith(`@quarantine-${e.engine}-`)) errors.push", 'if (false) errors.push'],
   [PWC, ", grep: /@all/, grepInvert: out('firefox') }", ', grep: /@all/ }'], [PWC, ", grepInvert: out('chromium') }", ", grepInvert: /@quarantine-/ }"],
-  [SR, ' && !nonBlocking.includes(t)', ''], [SR, '/^ {4}continue-on-error: true\\s*$/m', '/continue-on-error/'],
+  [SR, ' && !nonBlocking.includes(t)', ''], [SR, "t === 'quarantine' && /^ {4}continue-on-error", '/^ {4}continue-on-error'], [SR, '/^ {4}continue-on-error: true\\s*$/m', '/continue-on-error/'],
   [CS, "  ['quarantine', 'node scripts/quarantine.ts --check'],\n", ''],
 ];
 // Vitest leaves apps/mobile out (vitest.config.ts) and no Vitest test imports it, so a mutation inside the phone app

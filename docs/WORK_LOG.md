@@ -1138,3 +1138,63 @@ loosened assertion.
   `npm run check` passes (Vitest 527 passed, 1 skipped as before: the vector-index test).
 
 Saved outside the repo in the session scratchpad: the `rebox()` patch, the failed reload test change, and every run log.
+
+## 2026-12-05: Wave 2C close-out
+
+**Asked:** after the quarantine is green, close Wave 2C: card from the green run, D03-15 and D03-16, matrix, report,
+log, a four-angle self-audit, the list of changed files since this chat's first commit, then ADR 0015.
+
+**CI:** run 47395455814 on `d0dce99`: all 13 jobs green (check: Vitest 528, Jest 147; browser in Chromium, Firefox and
+WebKit; native config; eight mutation shards, 379 of 379; the non-blocking quarantine job, 20 Firefox runs: 18
+passed, 2 known `Page crashed`, 0 other errors; scorecard). The run before it (47395344113 on `fc5dc64`) never
+started: a `: ` inside the quarantine job's unquoted `run:` line made the workflow file invalid YAML. Fixed in
+`d0dce99`; the file now parses with PyYAML before a push.
+
+**Card:** `docs/scorecards/wave-2c.md`, built in a clean worktree at `d0dce99` from that run's merged `reports-*`
+artifacts: 100 / 100, 11 of 11 blocking jobs, three engines. Computed before this close-out changed the matrix, so it
+lists 0 of 8 crosswalk rows proven.
+
+**Matrix:** D03-15 (design fidelity) and D03-16 (designed states and inline validation) are VERIFIED_100, citing the
+run. `npm run matrix -- --write`: 44 (was 43); D03 78 (was 70). Crosswalk rows proven after the close-out: S3.1 and
+S3.4. S3.2, S3.3, P2.3b, P2.3c, P2.4 and P2.6b stay PARTIAL: phone motion, haptics, Material 3 and screen readers need a
+native compile and on-device runs. Part 13 of the brief says so.
+
+**Four-angle self-audit of this chat's changes since `be11125`:**
+- *Security:* the quarantine job has the workflow's read-only token and pinned actions, and runs no secrets.
+  `scripts/quarantine.ts` reads only `docs/**.md` bug links (no `..`, tested) and spec files. **Medium, fixed:** the
+  scorecard dropped every `continue-on-error` job, so marking `browser` that way would have hidden it. Now only the
+  job named `quarantine` can be left out, tested and covered by mutations (3 of 3 caught).
+- *Concurrency and database:* no migration, query or lock changed.
+- *Performance:* one parallel job of about 5 minutes; the registry check takes milliseconds.
+- *Cross-phase continuity:* Firefox still blocks on every theme assertion, and Chromium and WebKit still block on the
+  You page's axe scans, in light and dark. No VERIFIED_100 control lost its proof. The "every tab" axe scans still
+  run in Firefox and pass. The quarantine cannot be forgotten: it expires 2027-03-04, and `npm run check` fails from
+  that day on.
+
+**Changed files since this chat's first commit `504a839` (inclusive), 69 files plus this close-out:**
+`.github/workflows/ci.yml`, `PROJECT_REPORT.md`, `apps/api/src/infrastructure/http/openapi.ts`,
+`apps/api/src/infrastructure/http/server.ts`, `apps/api/test/api.test.ts`, `apps/mobile/App.tsx`,
+`apps/mobile/app.config.ts`, `apps/mobile/package.json`, `apps/mobile/src/DevSignIn.tsx`,
+`apps/mobile/src/Recovery.tsx`, `apps/mobile/src/capture.ts`, `apps/mobile/src/look.tsx`,
+`apps/mobile/src/offline/db.ts`, `apps/mobile/src/offline/outbox.ts`, `apps/mobile/src/screens.tsx`,
+`apps/mobile/src/session.ts`, `apps/mobile/src/theme.ts`, `apps/mobile/src/ui.tsx`, `apps/mobile/test/app.test.tsx`,
+`apps/mobile/test/components.test.tsx`, `apps/mobile/test/look.test.tsx`, `apps/mobile/test/offline.test.ts`,
+`apps/mobile/test/screens.test.tsx`, `apps/mobile/test/session.test.ts`, `apps/web/build.ts`, `apps/web/src/app.css`,
+`apps/web/src/app.ts`, `apps/web/src/guard.ts`, `apps/web/src/sw.ts`, `db/migrations/0009_deleted_sessions.sql`,
+`db/test/continuity.test.ts`, `db/test/mutate.ts`, `db/test/rls.test.ts`, `docs/BIGTECH_MASTER_PROMPT.md`,
+`docs/BRIEF_CROSSWALK.md`, `docs/DOMAIN_MASTERY_MATRIX.md`, `docs/WORK_LOG.md`,
+`docs/adr/0006-owner-decisions-and-hexagonal-architecture.md`, `docs/adr/0012-wave-2b-close-out.md`,
+`docs/adr/0013-wave-2c-design-fidelity.md`, `docs/adr/0014-speed-budget-not-size-budget.md`,
+`docs/adr/0016-browser-test-quarantine.md`, `docs/adr/README.md`, `docs/openapi.v1.json`,
+`docs/scorecards/wave-2b.md`, `docs/scorecards/wave-2c.md`, `e2e/fidelity.ts`, `e2e/mobile.spec.ts`,
+`e2e/quarantine.json`, `e2e/web.spec.ts`, `package-lock.json`, `packages/shared/src/contracts/api.ts`,
+`packages/shared/src/privacy/sensitiveCategoryGuard.ts`, `packages/shared/test/multilingual.test.ts`,
+`packages/shared/test/shared.test.ts`, `playwright.config.ts`, `scripts/check-steps.ts`, `scripts/crosswalk-check.ts`,
+`scripts/mutation-targets.ts`, `scripts/native-check.ts`, `scripts/quarantine.ts`, `scripts/report.ts`,
+`scripts/score-rules.ts`, `scripts/test/crosswalk-check.test.ts`, `scripts/test/mutation-targets.test.ts`,
+`scripts/test/quarantine.test.ts`, `scripts/test/score-rules.test.ts`, `scripts/test/wave-score.test.ts`,
+`scripts/test/web-shell.test.ts`, `scripts/wave-score.ts`.
+Commits: `504a839`, `9d989c4`, `0123aa8`, `be11125`, `fc5dc64`, `d0dce99`, and this close-out.
+
+**Open:** ADR 0015 (the owner's build order and flags-on decisions) is next, in its own commit. The Firefox quarantine
+expires 2027-03-04. Nothing ran on a real phone.

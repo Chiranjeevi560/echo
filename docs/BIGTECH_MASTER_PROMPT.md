@@ -681,7 +681,7 @@ is part of these phases, not separate from them:
 | Wave 1, Sprint 1, Wave 1.5 | Phase 1 (foundation), Phase 3 (web shell), Phase 4 (RLS, drafts), Phase 7 (auth, consent, deletion) | Done, verified |
 | Wave 2A | Phase 1 (hexagonal, ports, outbox, idempotency, OpenAPI), Phase 4 (partitions, timeouts, replica, pgvector, plan and upgrade gates) | Done, verified |
 | Wave 2B and its fixes | Phase 2 (Expo app, encrypted outbox, share plugins, push), Phase 3 (WebKit, CWV), Phase 9/10 (computed scorecard, mutation sharding) | Web rows proven in CI (P3.T1, P3.T2). Phone rows built and unit-tested, not proven: PARTIAL until native compile and on-device runs (D02-01, D02-02, D02-08, D02-09, D02-12, D02-13, D02-15). The scorecard's 100 covers what CI measures, not the phone on a device |
-| Wave 2C | Part 4 Stage 3 (design), Phase 2 items 3 and 4 (UI craft) | In progress |
+| Wave 2C | Part 4 Stage 3 (design), Phase 2 items 3 and 4 (UI craft) | Closed on CI run 47395455814 (card 100 / 100). Proven: S3.1 and S3.4 (D03-15, D03-16). Phone motion, haptics, Material 3 and screen-reader rows (S3.2, S3.3, P2.3b, P2.3c, P2.4, P2.6b) stay PARTIAL until native compile and on-device runs |
 | Wave 5A | Phases 7, 8, 9 (launch-critical parts) | Started (SSRF and language guards) |
 | Wave 6 | Phase 10, Phase 7 hardening, Stage 7 | Before launch |
 | Waves 3, 4, 5B | Phases 5, 6, rest of 9 | After launch |
