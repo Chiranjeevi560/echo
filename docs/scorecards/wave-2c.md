@@ -105,14 +105,14 @@ Computed by `scripts/wave-score.ts` from results measured on this code; nothing 
 
 ## What this card covers: the wave's crosswalk rows
 
-The score above measures the code in CI. A brief item is **proven** only when every matrix control its crosswalk row names is VERIFIED_100. 0 of 8 rows are proven.
+The score above measures the code in CI. A brief item is **proven** only when every matrix control its crosswalk row names is VERIFIED_100. 1 of 8 rows are proven. Recomputed from the matrix at commit `8f5a0ef` on 2026-12-04 (`--refresh-crosswalk`); the measured sections above are unchanged.
 
 | Ref | Brief item | Controls (matrix status) | Proven |
 |---|---|---|---|
 | S3.1 | Prototype as the visual foundation, tokens shared by both apps | D03-15 PARTIAL, D03-05 VERIFIED_100 | no |
 | S3.2 | Light and dark, contrast, reduced motion and transparency | D02-17 PARTIAL, D03-03 VERIFIED_100, D02-21 PARTIAL | no |
 | S3.3 | Spring motion and haptics on meaningful moments | D02-04 PARTIAL, D02-05 NOT_STARTED, D02-06 PARTIAL | no |
-| S3.4 | Inline validation, no dead-end sheets, designed screen states | D03-16 PARTIAL | no |
+| S3.4 | Inline validation, no dead-end sheets, designed screen states | D03-16 VERIFIED_100 | yes |
 | P2.3b | Gestures and springs on the UI thread, 120 Hz | D02-04 PARTIAL, D02-05 NOT_STARTED | no |
 | P2.3c | Haptics | D02-06 PARTIAL | no |
 | P2.4 | Material 3, edge-to-edge, Predictive Back | D02-21 PARTIAL | no |

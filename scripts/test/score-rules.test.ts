@@ -6,7 +6,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import fc from 'fast-check';
-import { waveRows, ATTACK, ciJobs, ciMetric, completeMutationSet, countIn, floor1, headline, jestLike, MARKERS, mergeOf, pct, uncovered } from '../score-rules.ts';
+import { crosswalkSection, refreshCrosswalk, waveRows, ATTACK, ciJobs, ciMetric, completeMutationSet, countIn, floor1, headline, jestLike, MARKERS, mergeOf, pct, uncovered } from '../score-rules.ts';
 import { testFiles } from '../check-steps.ts';
 import { fingerprintOf } from '../report.ts';
 import { isFiltered } from '../../e2e/global-setup.ts';
@@ -225,5 +225,18 @@ describe('final review of Wave 2B, finding 4: the card lists its wave\'s crosswa
       { ref: 'X', item: 'Decision', controls: [], proven: false },
       { ref: 'Y', item: 'Gone', controls: ['D09-99 MISSING'], proven: false },
     ]);
+  });
+  it("refreshing a published card replaces only its crosswalk section (review of Wave 2C, finding 5)", () => {
+    const measured = '# Quality scorecard: wave-2b\n\n**Overall 100 / 100**\n\n## Integration\n\n| m | 1 |\n\n';
+    const card = measured + crosswalkSection('2B', walk, matrix).join('\n') + '\n## Results not counted\n\n- none\n';
+    const now = matrix.replace(/^\| D02-08 \|([^|]*)\|([^|]*)\| PARTIAL \|/m, '| D02-08 |$1|$2| VERIFIED_100 |');
+    const out = refreshCrosswalk(card, crosswalkSection('2B', walk, now, 'Recomputed.'));
+    expect(out.startsWith(measured)).toBe(true);
+    expect(out.endsWith('## Results not counted\n\n- none\n')).toBe(true);
+    expect(out).toContain('2 of 4 rows are proven. Recomputed.');
+    expect(out).toContain('| P2.5 | Outbox | D02-08 VERIFIED_100, D03-02 VERIFIED_100 | yes |');
+    expect(card).toContain('1 of 4 rows are proven.');
+    expect(() => refreshCrosswalk(measured, [])).toThrow(/not a wave card/);
+    expect(() => refreshCrosswalk('## Results not counted\n' + crosswalkSection('2B', walk, now).join('\n'), [])).toThrow(/not a wave card/);
   });
 });

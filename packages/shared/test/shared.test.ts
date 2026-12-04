@@ -50,6 +50,10 @@ describe('handle and country messages', () => {
     expect(handleProblem('ch', true)).toBe('Use at least 3 characters. You have 2.');
     expect(handleProblem('', true)).toBe('Choose a handle.');
     expect(handleProblem('a'.repeat(21))).toBe('Use 20 characters or fewer.');
+    // A suggested handle is never itself refused (review of Wave 2C, finding 3).
+    expect(handleProblem('AB', true)).toBe('Use at least 3 characters, in lowercase letters. You have 2.');
+    expect(handleProblem('AB')).toBe('Use lowercase letters: ab'); // still typing: "ab" is not refused yet either
+    expect(handleProblem('A'.repeat(21))).toBe('Use 20 characters or fewer, in lowercase letters.');
     for (const v of ['abc', 'a_1', 'x'.repeat(20), 'ab', 'a b', 'é_x', 'a'.repeat(21), 'ok!', '', 'Abc', 'abC', 'ÄBC', 'İab'])
       expect([v, handleProblem(v, true) === null]).toEqual([v, new RegExp(HANDLE_PATTERN).test(v)]);
     expect(countryProblem('IN', true)).toBeNull(); expect(countryProblem('I', true)).toMatch(/two-letter/); expect(countryProblem('I1')).toMatch(/letters only/);
@@ -59,8 +63,10 @@ describe('handle and country messages', () => {
     fc.assert(fc.property(fc.array(ch, { maxLength: 24 }).map((a) => a.join('')), (v) => {
       const p = handleProblem(v, true);
       expect(p === null).toBe(new RegExp(HANDLE_PATTERN).test(v));
-      const fix = /^Use lowercase letters: (.*)$/.exec(p ?? '')?.[1];
-      if (fix !== undefined) expect(fix).toBe(v.toLowerCase().slice(0, 20));
+      for (const done of [true, false]) {
+        const fix = /^Use lowercase letters: (.*)$/.exec(handleProblem(v, done) ?? '')?.[1];
+        if (fix !== undefined) expect([v, done, fix, handleProblem(fix, done)]).toEqual([v, done, v.toLowerCase(), null]);
+      }
     }), { numRuns: 500 });
   });
   it('error text is readable on both themes', () => {

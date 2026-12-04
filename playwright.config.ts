@@ -9,7 +9,6 @@ import { defineConfig } from '@playwright/test';
 const ALL = Boolean(process.env.CI || process.env.E2E_ALL_ENGINES);
 const QUARANTINE = process.env.E2E_QUARANTINE;
 if (QUARANTINE && !['chromium', 'firefox', 'webkit'].includes(QUARANTINE)) throw new Error(`E2E_QUARANTINE must be chromium, firefox or webkit, not ${QUARANTINE}`);
-if (QUARANTINE && !['chromium', 'firefox', 'webkit'].includes(QUARANTINE)) throw new Error();
 const out = (engine: string) => new RegExp(`@quarantine-${engine}-`);
 export default defineConfig({
   testDir: 'e2e', workers: 1, forbidOnly: Boolean(process.env.CI), timeout: 30_000,

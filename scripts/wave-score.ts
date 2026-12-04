@@ -12,15 +12,29 @@
    node scripts/wave-score.ts --scope check         expect only what npm run check writes; the total is then partial
    node scripts/wave-score.ts --ci <run id>         read that GitHub Actions run with gh; it must be for the code being
                                                     scored (checked with git, never taken from the environment) and
-                                                    include every job in ci.yml, all green */
+                                                    include every job in ci.yml, all green
+   node scripts/wave-score.ts --refresh-crosswalk <wave>
+                                                    recompute only the crosswalk section of docs/scorecards/<wave>.md
+                                                    from the matrix at HEAD (after the close-out moves controls);
+                                                    every measured line is left as computed */
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fingerprint, REPORTS } from './report.ts';
 import { CHECK_REPORTS, digest, STEPS, testFiles } from './check-steps.ts';
-import { waveRows, ATTACK, ciJobs, ciMetric, completeMutationSet, countIn, headline, MARKER_WORDS, MARKERS, mergeOf, jestLike, pct, uncovered, type M, type T } from './score-rules.ts';
+import { crosswalkSection, refreshCrosswalk, ATTACK, ciJobs, ciMetric, completeMutationSet, countIn, headline, MARKER_WORDS, MARKERS, mergeOf, jestLike, pct, uncovered, type M, type T } from './score-rules.ts';
 
 const arg = (k: string) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : undefined; };
 const WAVE = arg('--write'), GATE = process.argv.includes('--gate'), CI = arg('--ci');
+const REFRESH = arg('--refresh-crosswalk');
+if (REFRESH) {
+  // The note names the commit whose matrix was read, so a matrix or crosswalk with uncommitted changes is refused.
+  if (execFileSync('git', ['status', '--porcelain', 'docs/DOMAIN_MASTERY_MATRIX.md', 'docs/BRIEF_CROSSWALK.md'], { encoding: 'utf8' }).trim()) throw new Error('commit the matrix and crosswalk first');
+  const card = `docs/scorecards/${REFRESH}.md`, at = execFileSync('git', ['rev-parse', '--short=7', 'HEAD'], { encoding: 'utf8' }).trim();
+  const note = `Recomputed from the matrix at commit \`${at}\` on ${new Date().toISOString().slice(0, 10)} (\`--refresh-crosswalk\`); the measured sections above are unchanged.`;
+  writeFileSync(card, refreshCrosswalk(readFileSync(card, 'utf8'), crosswalkSection(REFRESH, readFileSync('docs/BRIEF_CROSSWALK.md', 'utf8'), readFileSync('docs/DOMAIN_MASTERY_MATRIX.md', 'utf8'), note)));
+  console.log(`Refreshed the crosswalk section of ${card}`);
+  process.exit(0);
+}
 const SCOPE = arg('--scope') === 'check' ? 'check' : 'full';
 if (WAVE && SCOPE !== 'full') throw new Error('a published card is always scored in full scope');
 /** Is this report part of what this run must have produced? */
@@ -314,12 +328,7 @@ const md = [
   '| Category | Score |', '|---|---|', ...CATS.map((c) => `| ${c} | ${catScore(c) ?? 'not measured'} |`), '',
   ...CATS.flatMap((c) => [`## ${c}`, '', '| Metric | Measured | Target | Score | Source |', '|---|---|---|---|---|',
     ...metrics.filter((m) => m.cat === c).map((m) => `| ${cell(m.name)} | ${cell(m.value)} | ${cell(m.target)} | ${m.score === null ? '—' : `${m.score}${m.pass === false ? ' ✗' : ''}`} | ${cell(m.source)} |`), '']),
-  ...(WAVE ? (() => {
-    const rows = waveRows(WAVE.replace(/^wave-/i, '').toUpperCase(), readFileSync('docs/BRIEF_CROSSWALK.md', 'utf8'), readFileSync('docs/DOMAIN_MASTERY_MATRIX.md', 'utf8'));
-    return [`## What this card covers: the wave's crosswalk rows`, '',
-      `The score above measures the code in CI. A brief item is **proven** only when every matrix control its crosswalk row names is VERIFIED_100. ${rows.filter((r) => r.proven).length} of ${rows.length} rows are proven.`, '',
-      '| Ref | Brief item | Controls (matrix status) | Proven |', '|---|---|---|---|', ...rows.map((r) => `| ${r.ref} | ${cell(r.item)} | ${r.controls.join(', ') || 'ADR only'} | ${r.proven ? 'yes' : 'no'} |`), ''];
-  })() : []),
+  ...(WAVE ? crosswalkSection(WAVE, readFileSync('docs/BRIEF_CROSSWALK.md', 'utf8'), readFileSync('docs/DOMAIN_MASTERY_MATRIX.md', 'utf8')) : []),
   '## Results not counted', '', ...(stale.length || missing.length ? [...stale.map((s) => `- stale: ${s}`), ...[...new Set(missing)].map((s) => `- missing: ${s}`)] : ['- none']), '',
 ];
 mkdirSync(REPORTS, { recursive: true });

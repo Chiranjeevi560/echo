@@ -18,9 +18,12 @@ export function handleProblem(v: string, done = false): string | null {
   if (v.includes(' ')) return 'Spaces cannot be used. Try an underscore instead.';
   const bad = [...v].find((ch) => !/[a-zA-Z0-9_]/.test(ch));
   if (bad) return `“${bad}” cannot be used. Use letters, numbers or underscores.`;
-  if (/[A-Z]/.test(v)) return `Use lowercase letters: ${v.toLowerCase().slice(0, 20)}`;
-  if (v.length > 20) return 'Use 20 characters or fewer.';
-  if (done && v.length < 3) return v.length ? `Use at least 3 characters. You have ${v.length}.` : 'Choose a handle.';
+  // Length comes before capitals, so a handle offered as the fix is always one the database accepts (review of Wave
+  // 2C, finding 3: "AB" used to be offered "ab", which is too short).
+  const caps = /[A-Z]/.test(v), lower = caps ? ', in lowercase letters' : '';
+  if (v.length > 20) return `Use 20 characters or fewer${lower}.`;
+  if (done && v.length < 3) return v.length ? `Use at least 3 characters${lower}. You have ${v.length}.` : 'Choose a handle.';
+  if (caps) return `Use lowercase letters: ${v.toLowerCase()}`;
   return null;
 }
 export const countryProblem = (v: string, done = false): string | null =>

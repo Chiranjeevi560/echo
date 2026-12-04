@@ -11,7 +11,10 @@
 import { appendFileSync, existsSync, globSync, readFileSync } from 'node:fs';
 import { writeReport } from './report.ts';
 
-export type Entry = { tag: string; engine: string; spec: string; test: string; bug: string; knownError: string; browserVersion: string; since: string; expires: string };
+/** knownStack: a frame the known failure's stack must contain, so the same message from elsewhere in the test is not
+    counted as the known bug. knownCrashRate: the highest rate recorded in the bug entry; a run above it warns
+    (review of Wave 2C, finding 11). */
+export type Entry = { tag: string; engine: string; spec: string; test: string; bug: string; knownError: string; knownStack: string; knownCrashRate: number; browserVersion: string; since: string; expires: string };
 export const MAX_DAYS = 90, CLEAN_RUNS = 20;
 const ENGINES = ['chromium', 'firefox', 'webkit'];
 const TAG = /^@quarantine-(chromium|firefox|webkit)-[a-z0-9]+(?:-[a-z0-9]+)*$/, USED = /@quarantine-[a-z0-9-]+/g;
@@ -32,6 +35,8 @@ export function registryErrors(entries: Entry[], today: string, read: (f: string
     if (!bug) errors.push(`${t}: needs a bug link docs/<file>.md#<anchor>`);
     else if (!(read(bug[1]!) ?? '').includes(`id="${bug[2]}"`)) errors.push(`${t}: bug link ${e.bug} does not resolve (no id="${bug[2]}" in ${bug[1]})`);
     if (!e.knownError?.trim()) errors.push(`${t}: needs the known error text`);
+    if (!e.knownStack?.trim()) errors.push(`${t}: needs a stack frame the known error happens in`);
+    if (!(typeof e.knownCrashRate === 'number' && e.knownCrashRate > 0 && e.knownCrashRate <= 1)) errors.push(`${t}: needs the crash rate recorded in the bug entry, above 0 and at most 1`);
     if (!/^\d+(\.\d+)*$/.test(e.browserVersion ?? '')) errors.push(`${t}: needs the browser version it was seen on`);
     if (!e.test?.trim()) errors.push(`${t}: needs the test title`);
     const spec = specs[e.spec];
@@ -47,7 +52,7 @@ export function registryErrors(entries: Entry[], today: string, read: (f: string
   return errors;
 }
 
-type Result = { status: string; error?: { message?: string }; errors?: { message?: string }[]; annotations?: { type: string; description?: string }[] };
+type Result = { status: string; error?: { message?: string; stack?: string }; errors?: { message?: string; stack?: string }[]; annotations?: { type: string; description?: string }[] };
 type Spec = { title: string; tags?: string[]; tests: { annotations?: { type: string; description?: string }[]; results: Result[] }[] };
 type Suite = { specs?: Spec[]; suites?: Suite[] };
 export type Summary = { tag: string; runs: number; passed: number; crashed: number; other: string[]; versions: string[] };
@@ -64,8 +69,9 @@ export function summarize(report: { suites?: Suite[] }, e: Entry): Summary {
         for (const a of [...(t.annotations ?? []), ...(r.annotations ?? [])]) if (a.type === 'browser-version' && a.description) versions.add(a.description);
         if (r.status === 'passed') { s.passed++; continue; }
         const msg = [r.error?.message, ...(r.errors ?? []).map((x) => x.message)].filter(Boolean).join('\n');
-        if (r.status === 'failed' && msg.includes(e.knownError)) s.crashed++;
-        else s.other.push(`${r.status}: ${msg.split('\n')[0] || '(no message)'}`);
+        const stack = [r.error?.stack, ...(r.errors ?? []).map((x) => x.stack)].filter(Boolean).join('\n');
+        if (r.status === 'failed' && msg.includes(e.knownError) && stack.includes(e.knownStack)) s.crashed++;
+        else s.other.push(`${r.status}: ${msg.split('\n')[0] || '(no message)'}${msg.includes(e.knownError) ? ` (not in ${e.knownStack})` : ''}`);
       }
     }
     for (const child of suite.suites ?? []) walk(child);
@@ -81,11 +87,14 @@ const newer = (a: string, b: string): boolean => {
   return false;
 };
 
+export const rate = (s: Summary): number => (s.runs ? Math.round((s.crashed / s.runs) * 100) / 100 : 0);
+
 /** The job's verdict: it fails on an error other than the known one, or when the test did not run. */
 export function verdict(s: Summary, e: Entry): { fail: boolean; lines: string[] } {
-  const lines = [`${s.tag}: ${s.runs} runs, ${s.passed} passed, ${s.crashed} known crashes ("${e.knownError}"), ${s.other.length} other errors; browser ${s.versions.join(', ') || 'unknown'} (quarantined on ${e.browserVersion}), expires ${e.expires}`];
+  const lines = [`${s.tag}: ${s.runs} runs, ${s.passed} passed, ${s.crashed} known crashes ("${e.knownError}" in ${e.knownStack}; rate ${rate(s)}, recorded ${e.knownCrashRate}), ${s.other.length} other errors; browser ${s.versions.join(', ') || 'unknown'} (quarantined on ${e.browserVersion}), expires ${e.expires}`];
   let fail = false;
   if (s.runs === 0) { fail = true; lines.push(`::error::${s.tag}: the quarantined test did not run`); }
+  if (s.runs && rate(s) > e.knownCrashRate) lines.push(`::warning::${s.tag}: the crash rate rose to ${rate(s)}, above the ${e.knownCrashRate} recorded in ${e.bug}; look for a new cause before the quarantine hides it`);
   for (const o of s.other) { fail = true; lines.push(`::error::${s.tag}: an error other than the known "${e.knownError}": ${o}`); }
   if (!fail && s.runs >= CLEAN_RUNS && s.passed === s.runs && s.versions.some((v) => newer(v, e.browserVersion))) {
     lines.push(`::notice::${s.tag}: remove quarantine: ${s.passed} of ${s.runs} passed on ${s.versions.join(', ')}, newer than ${e.browserVersion}`);
@@ -109,7 +118,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     const results = mine.map((e) => { const s = summarize(report, e); return { ...s, ...verdict(s, e) }; });
     for (const r of results) for (const l of r.lines) console.log(l);
     if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## Quarantine (${engine})\n\n${results.flatMap((r) => r.lines.map((l) => `- ${l.replace(/^::\w+::/, '')}`)).join('\n')}\n`);
-    writeReport('quarantine', { engine, results: results.map((r) => ({ tag: r.tag, runs: r.runs, passed: r.passed, crashed: r.crashed, other: r.other, versions: r.versions, fail: r.fail })) });
+    writeReport('quarantine', { engine, results: results.map((r) => ({ tag: r.tag, runs: r.runs, passed: r.passed, crashed: r.crashed, crashRate: rate(r), knownCrashRate: mine.find((e) => e.tag === r.tag)!.knownCrashRate, other: r.other, versions: r.versions, fail: r.fail })) });
     if (!mine.length || results.some((r) => r.fail)) process.exit(1);
   } else {
     console.error('usage: node scripts/quarantine.ts --check | --ci <engine> <playwright-report.json>');

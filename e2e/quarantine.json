@@ -8,6 +8,8 @@
       "test": "appearance: the You page passes axe with Light chosen on a dark device and Dark on a light device",
       "bug": "docs/WORK_LOG.md#firefox-axe-crash",
       "knownError": "Page crashed",
+      "knownStack": "AxeBuilder.analyze",
+      "knownCrashRate": 0.35,
       "browserVersion": "159.0",
       "since": "2026-12-04",
       "expires": "2027-03-04"

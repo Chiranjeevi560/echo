@@ -125,6 +125,24 @@ export function countIn(dirs: string[], re: RegExp, file: RegExp, root = '.'): n
   return n;
 }
 
+/** The card's crosswalk section for a wave, computed from the two files. */
+export function crosswalkSection(wave: string, crosswalk: string, matrix: string, note = ''): string[] {
+  const cell = (s: string) => s.replace(/\|/g, '\\|').replace(/\n/g, ' ');
+  const rows = waveRows(wave.replace(/^wave-/i, '').toUpperCase(), crosswalk, matrix);
+  return [`## What this card covers: the wave's crosswalk rows`, '',
+    `The score above measures the code in CI. A brief item is **proven** only when every matrix control its crosswalk row names is VERIFIED_100. ${rows.filter((r) => r.proven).length} of ${rows.length} rows are proven.${note ? ` ${note}` : ''}`, '',
+    '| Ref | Brief item | Controls (matrix status) | Proven |', '|---|---|---|---|', ...rows.map((r) => `| ${r.ref} | ${cell(r.item)} | ${r.controls.join(', ') || 'ADR only'} | ${r.proven ? 'yes' : 'no'} |`), ''];
+}
+const SECTION = "## What this card covers: the wave's crosswalk rows", AFTER = '## Results not counted';
+/** A published card with its crosswalk section replaced (review of Wave 2C, finding 5: the card is computed before
+    the close-out moves controls, so that section goes stale). Only that section changes: every measured line, and
+    the run it cites, stay exactly as computed. A card without both headings is refused. */
+export function refreshCrosswalk(card: string, section: string[]): string {
+  const a = card.indexOf(SECTION), b = card.indexOf(AFTER);
+  if (a < 0 || b < a) throw new Error('not a wave card: no crosswalk section before "Results not counted"');
+  return card.slice(0, a) + section.join('\n') + '\n' + card.slice(b);
+}
+
 /** A wave's rows of docs/BRIEF_CROSSWALK.md with the matrix status of every control they name (final review of Wave
     2B, finding 4: "scorecard 100" was read as "the wave is verified"). A row is proven only when every control it
     names is VERIFIED_100; an ADR alone proves nothing. Computed from the two files, never typed. */

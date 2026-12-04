@@ -93,6 +93,10 @@ test('passkey sign-up, sign-out, sign-in and step-up', async ({ browser, browser
 test('consent choices are equal and unselected; closing the sheet means Essential only @all', async ({ browser }) => {
   const { page: p, handle } = await dev(browser, {}, null);
   const ids = ['c-essential', 'c-choose', 'c-all'];
+  // Measure the sheet at rest. It rises on a spring, and WebKit advances that animation between one button's read and
+  // the next, so a sheet still moving read the middle button 1 px off in 2 of 40 Linux WebKit runs (CI run
+  // 47420344536). At rest all three sit at the same y in 40 of 40 (docs/WORK_LOG.md, 2026-12-05).
+  await p.evaluate(() => Promise.all(document.getAnimations().map((x) => x.finished.catch(() => undefined))));
   const g = await p.evaluate((x) => x.map((i) => { const e = document.getElementById(i)!, r = e.getBoundingClientRect(), s = getComputedStyle(e); return { w: Math.round(r.width), h: Math.round(r.height), y: Math.round(r.y), font: s.fontSize + s.fontWeight, color: s.color, bg: s.backgroundColor, border: s.boxShadow }; }), ids);
   expect(g[1]).toEqual(g[0]); expect(g[2]).toEqual(g[0]); expect(g[0]!.h).toBeGreaterThanOrEqual(44);
   await axe(p, 'consent');

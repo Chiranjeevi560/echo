@@ -225,8 +225,11 @@ const M: ([string, string, string] | [string, string, string, string])[] = [
   [SR, "proven: ids.length > 0 && ids.every(", 'proven: ids.some('], [SR, 'proven: ids.length > 0 && ', 'proven: '],
   [RP, "st.isSymbolicLink() ? `link:${readlinkSync(p)}` : ", ''],
   // Wave 2C. Handles: capitals get a message with the handle to use; nothing is rewritten for the person.
-  [CT, "  if (/[A-Z]/.test(v)) return `Use lowercase letters: ${v.toLowerCase().slice(0, 20)}`;\n", ''],
-  [CT, '${v.toLowerCase().slice(0, 20)}', '${v.slice(0, 20)}'], [CT, "!/[a-zA-Z0-9_]/.test(ch)", "!/[a-zA-Z0-9_é]/.test(ch)"],
+  [CT, "  if (caps) return `Use lowercase letters: ${v.toLowerCase()}`;\n", ''],
+  // Review of Wave 2C, finding 3: length is checked before capitals, so the suggested handle is always accepted.
+  [CT, "  if (v.length > 20) return `Use 20 characters or fewer${lower}.`;\n", "  if (v.length > 20 && !caps) return `Use 20 characters or fewer${lower}.`;\n"],
+  [CT, "  if (done && v.length < 3) return v.length ?", "  if (done && v.length < 3 && !caps) return v.length ?"],
+  [CT, 'Use lowercase letters: ${v.toLowerCase()}', 'Use lowercase letters: ${v}'], [CT, "!/[a-zA-Z0-9_]/.test(ch)", "!/[a-zA-Z0-9_é]/.test(ch)"],
   // Phone sheets: Close, system back and (only where allowed) the dimmed area; spring or fade.
   [UI, 'onPress={scrimCloses ? onClose : undefined}', 'onPress={onClose}'], [UI, 'animationType="none" onRequestClose={onClose}', 'animationType="none" onRequestClose={() => undefined}'],
   [UI, 'accessibilityLabel="Close" hitSlop={4} onPress={onClose}', 'accessibilityLabel="Close" hitSlop={4} onPress={() => undefined}'],
@@ -270,9 +273,13 @@ const M: ([string, string, string] | [string, string, string, string])[] = [
   // A mutation of a function body that a later migration re-creates is reported stale (close-out CI run 47223270647).
   [MT, "found = open >= 0 && close > at ? m[1]! : null;", 'found = m[1]!;'], [MT, 'if (m.index! > at) break;', ''],
   [MT, "f.endsWith('.sql') && f > name)", "f.endsWith('.sql'))"], [MT, "FUNCTION ${fn.replace('.', '\\\\.')}\\\\s*\\\\(`", "FUNCTION ${fn.replace('.', '\\\\.')}`"],  // Browser-test quarantine (ADR 0016): expiry, the bug link, unregistered tags, the crash count and "remove quarantine".
+  // Review of Wave 2C, finding 11: the known crash must happen in the named frame, and a rising crash rate warns.
+  [QR, ' && stack.includes(e.knownStack)) s.crashed++', ') s.crashed++'], [QR, 'if (s.runs && rate(s) > e.knownCrashRate) lines.push', 'if (false) lines.push'],
+  [QR, 'rate(s) > e.knownCrashRate) lines.push', 'rate(s) >= e.knownCrashRate) lines.push'], [QR, "if (!e.knownStack?.trim()) errors.push", 'if (false) errors.push'],
+  [QR, "e.knownCrashRate > 0 && e.knownCrashRate <= 1", 'e.knownCrashRate <= 1'], [QR, "e.knownCrashRate > 0 && e.knownCrashRate <= 1", 'e.knownCrashRate > 0'],
   [QR, 'if (now >= expires) errors.push', 'if (now > expires) errors.push'], [QR, 'if (expires - since > MAX_DAYS * 86_400_000) errors.push', 'if (false) errors.push'],
   [QR, "else if (!(read(bug[1]!) ?? '').includes(`id=\"${bug[2]}\"`)) errors.push", 'else if (false) errors.push'], [QR, 'if (!tags.has(used)) errors.push', 'if (false) errors.push'],
-  [QR, "if (r.status === 'failed' && msg.includes(e.knownError)) s.crashed++;", "if (r.status !== 'passed') s.crashed++;"], [QR, 'if (s.runs === 0) { fail = true;', 'if (s.runs === 0) {'],
+  [QR, "if (r.status === 'failed' && msg.includes(e.knownError) && stack.includes(e.knownStack)) s.crashed++;", "if (r.status !== 'passed') s.crashed++;"], [QR, 'if (s.runs === 0) { fail = true;', 'if (s.runs === 0) {'],
   [QR, 's.passed === s.runs && s.versions.some((v) => newer(v, e.browserVersion))', 's.passed === s.runs'], [QR, 's.runs >= CLEAN_RUNS && ', ''],
   [QR, "&& l.includes(` ${t}`))) errors.push", ')) errors.push'], [QR, "if (!ENGINES.includes(e.engine) || !t.startsWith(`@quarantine-${e.engine}-`)) errors.push", 'if (false) errors.push'],
   [PWC, ", grep: /@all/, grepInvert: out('firefox') }", ', grep: /@all/ }'], [PWC, ", grepInvert: out('chromium') }", ", grepInvert: /@quarantine-/ }"],
@@ -280,7 +287,13 @@ const M: ([string, string, string] | [string, string, string, string])[] = [
   [CS, "  ['quarantine', 'node scripts/quarantine.ts --check'],\n", ''],
   // ADR 0015: flags default on, and a flag never stands in for consent. The last six make one consent check give way
   // when any flag is on; "flags on never bypass consent" (apps/api/test/api.test.ts) must catch each.
-  [V10, 'ALTER COLUMN enabled SET DEFAULT true', 'ALTER COLUMN enabled SET DEFAULT false'], [V10, 'UPDATE app.feature_flags SET enabled = true WHERE updated_by IS NULL;', ''],
+  // Review of Wave 2C, finding 5: a card refresh replaces only the crosswalk section, and refuses anything else.
+  [SR, 'if (a < 0 || b < a) throw', 'if (a < 0) throw'], [SR, "return card.slice(0, a) + section.join('\\n') + '\\n' + card.slice(b);", "return section.join('\\n') + '\\n' + card.slice(b);"],
+  [V10, 'ALTER COLUMN enabled SET DEFAULT true', 'ALTER COLUMN enabled SET DEFAULT false'], [V10, 'UPDATE app.feature_flags SET enabled = true, updated_at = now() WHERE name = f;', ''],
+  // Review of Wave 2C, finding 2: a moderator's off stays off, even after the moderator's erasure, and every flip is audited.
+  [V10, "WHERE NOT EXISTS (SELECT 1 FROM app.audit_chain a WHERE a.stream = 'FLAGS' AND a.payload->>'flag' = x.name)", ''],
+  [V10, "WHERE NOT EXISTS (SELECT 1 FROM app.audit_chain a WHERE a.stream = 'FLAGS' AND a.payload->>'flag' = x.name)", 'WHERE x.updated_by IS NULL'],
+  [V10, "PERFORM app.audit_append('FLAGS', 'ENABLE', jsonb_build_object('flag', f, 'by', 'migration 0010_flags_default_on'));", 'NULL;'],
   [FL, '[f, !off.has(f)]', '[f, rows.some((r) => r.name === f && r.enabled === true)]'],
   [ING, 'if (u.ghost_mode) throw', "if (u.ghost_mode && !(await c.query('SELECT 1 FROM app.flags() WHERE enabled')).rowCount) throw"],
   [ING, 'if (!u.taste_consent) throw', "if (!u.taste_consent && !(await c.query('SELECT 1 FROM app.flags() WHERE enabled')).rowCount) throw"],

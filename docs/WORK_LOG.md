@@ -1296,3 +1296,74 @@ the builder removes the unused names unless the owner asks for self-hosted fonts
 buttons equal), the middle button 1 px higher (718 against 719). The commit changed only docs, and the same code
 passed in run 47416408175, so this is an intermittent layout or rounding difference, not caused by the commit. Not
 re-run to get green (no retries, D11-22). Scheduled as the first Wave 5A item in `docs/BACKLOG.md`.
+
+## 2026-12-05: Wave 2C closed: the WebKit consent test and the review findings
+
+**Asked (owner, frozen prompt):** close Wave 2C before anything else: (a) the WebKit failure of
+`e2e/web.spec.ts:93` in CI run 47420344536, at its cause, without loosening the equality or adding retries; (b) every
+open finding of `docs/reviews/wave-2c.md` except finding 4 (Wave 5B), findings 1 and 2 first. Do not start Wave 5A.
+
+**(a) WebKit consent buttons (hunt by `docs/WORKFLOW.md` section 4, one round).** Reproduced in the CI image
+(`mcr.microsoft.com/playwright:v1.65.2-noble`, Linux WebKit), 40 runs of the test as it stood, with a probe (a copy
+of the test inside the container only) logging the exact rects and the sheet's animations at the moment of measuring:
+
+| Arm | Runs | Failed | Sheet still rising when measured | Raw y unequal within one read | y at rest |
+|---|---|---|---|---|---|
+| As it stood | 40 | 2 | 40 | 2 | — |
+| Wait for the sheet's animations to finish, then measure | 40 | 0 | 0 | 0 | 673, 673, 673 in all 40 |
+
+Cause: the test measured the buttons while the sheet was still rising on its spring (`dialog[open]{animation:rise}`),
+and WebKit advances that animation between one `getBoundingClientRect` and the next inside one `evaluate`, so the
+three reads land on different frames. At rest the three buttons are exactly aligned, so the app needed no change
+(equal choices, D09-24, hold). Fix: the test waits for the sheet's animations to finish before measuring, as the axe
+helper already does; the equality is unchanged and nothing is retried. Proof after the fix, Linux CI image: the
+consent test 40 of 40 in WebKit; all WebKit tests 8 of 8; all blocking Firefox tests 7 of 7.
+
+**(b) Review findings.**
+- **1 (Medium):** D03-15 back to PARTIAL with exactly what CI compares (Tonight draft card, tab bar and header on the
+  web; draft card and tab bar on the phone's web build; text hidden) and what is missing (every other screen and
+  sheet, Wave 5A). Brief Part 13 and `PROJECT_REPORT.md` say S3.1 is not proven. Matrix 40 → 39.
+- **2 (Medium):** migration 0010 now reads "set by a moderator" from the FLAGS audit stream, which erasure keeps,
+  instead of `updated_by`, which erasure clears; every flag it turns on gets an audited `ENABLE` entry
+  (`by: migration 0010_flags_default_on`). The file had reached no database outside tests (no production database
+  exists), so it was corrected in place. `db/test/upgrade.test.ts` gains a 0010 target: a moderator turns
+  `FF_TASTE_TWIN` off and erases their account before 0010; after it, that flag is still off, the other five are on,
+  the stream holds exactly one DISABLE and five ENABLE entries, and `audit_verify('FLAGS')` holds. Each upgrade
+  target now starts its Postgres inside its own `describe` (three servers at once made `initdb` fail locally).
+  Mutations: drop the audit condition, read `updated_by` instead, drop the audit entry, drop the update, and the
+  default left off: 5 mutations, all caught.
+- **3:** `handleProblem` checks length before capitals, so a suggested handle is always accepted ("AB" now gets "Use
+  at least 3 characters, in lowercase letters. You have 2."); the property test asserts the suggestion passes for
+  typing and finished input. Three mutations.
+- **5:** `node scripts/wave-score.ts --refresh-crosswalk <wave>` recomputes only a card's crosswalk section from the
+  committed matrix and says so in the card; it refuses a matrix or crosswalk with uncommitted changes and a card
+  without the section. Used for `docs/scorecards/wave-2c.md` (measured lines unchanged). Two mutations.
+- **6:** D03-15 and D03-16 evidence now says the web tests run in Chromium (they are not tagged `@all`) and that
+  designed states are checked on Friends, through the path every tab shares.
+- **7, 8:** fixed by the advisor before the wave (its own docs).
+- **9:** the unused brand font names are removed from `app.css`; the apps use system fonts as the brief says.
+- **10:** the duplicate, message-less throw in `playwright.config.ts` is removed.
+- **11:** a quarantined failure counts as the known bug only when its stack also contains the entry's `knownStack`
+  (`AxeBuilder.analyze`); the same message elsewhere fails the job. The entry records `knownCrashRate` 0.35 (7 of 20,
+  the highest seen in CI), and a run above it prints a warning; the report carries the rate per run. Re-scored on
+  the real report of run 47403138588: 7 of 7 crashes are inside the axe scan. Six mutations.
+
+**Checked:** `npm run check` passed (Vitest 535 passed, 1 skipped as before, pgvector missing locally; Jest 147;
+quarantine 1 entry valid); `npm run e2e` 46 of 46 (Chromium); `npm run mutate` 402 of 402 caught (0 stale); Linux
+CI image as above, and the quarantine job's command: 20 runs, 18 passed, 2 known crashes, verdict passes.
+
+**Four-angle self-audit of the diff:** security: no new route or table; the migration's audit entries have no actor
+(the migration), and `audit_verify` holds. Concurrency and database: the migration runs in one transaction and
+`audit_append` takes its stream lock. Performance: nothing on a hot path. Continuity: D01-11 keeps VERIFIED_100 with
+the stronger proof, D03-15 is lowered to match its evidence, no other control changed. No Medium or worse finding left.
+
+**Went wrong:** my first container run did not start (Colima does not mount files from the temp folder); the first
+full Vitest run failed in `initdb` because of the three concurrent upgrade servers (fixed above); one mutation went
+stale after the handle change and was retargeted. After the full local `npm run mutate`, 29 throwaway test
+Postgres servers were still running and 1,372 `echopg-*` temp folders were left (the disk reached 97%), so the next
+`npm run check` could not start Postgres; I stopped those test servers only and removed the folders, and the re-run
+passed and left none behind.
+
+**Open:** finding 4 is Wave 5B (D07-27). The mutation runner leaks test Postgres servers when it stops a test run
+(above); for the advisor's backlog, not fixed in this wave. `docs/BACKLOG.md`'s first Wave 5A item (this WebKit test) is done; the
+advisor removes it at the boundary.
