@@ -251,3 +251,31 @@ Wave column: `1` (Wave 1, Sprint 1, 1.5), `2A`, `2B`, `2C`, `5A`, `6`, `L` (laun
 | E5 | Independent pen test | D08-19 | Ext |
 | E6 | ISO 27001, SOC 2, bug bounty | D15-13 | Ext |
 | E7 | Health data | ADR 0007 | Later |
+
+## Revenue engines (ADR 0017) and standards coverage (Part 14)
+
+Added 2026-12-05 at the Wave 2C boundary. R rows are the monetization engines of `docs/MONETIZATION_ENGINE.md`;
+T rows are Part 14 of the brief and the register `docs/standards/BIG_THREE_PARITY.md`.
+
+| Ref | Brief item | Controls or ADR | Wave |
+|---|---|---|---|
+| R1 | Free launch; optional cosmetic paid extras through in-app purchase, off until the owner turns them on | ADR 0017, D07-27 | 5B |
+| R2 | Sponsored cards in the Friends feed, at most one per six cards, never in drafts, consent, settings or threads | D07-05, D07-26 | 4 |
+| R3 | Sponsored card themes and moment auctions for every user | D07-21, D07-22 | 4 |
+| R4 | Product catalogue ads and affiliate links | D07-31, D07-17 | 4 |
+| R5 | Collision commerce | D07-23 | 4 |
+| R6 | Interest model, retrieval, ranking and exploration for ads, each sleeping until its data threshold | D07-28, D07-29, D07-30, D07-33 | 4 |
+| R7 | Ad model ladder: shadow first, serve only after an A/B win | D07-32, D07-35 | 4 |
+| R8 | Advertiser measurement and brand-safety reporting without personal data | D07-34, D07-36 | 4 |
+| R9 | Culture Radar, artist insights and sponsored Echo Wrapped | D07-19, D07-24, D07-25 | 5B |
+| R10 | Content understanding and the taste model behind revenue | D06-18, D05-16, D06-19 | 3 |
+| R11 | Session signals under the legal memo | D05-14, D05-15 | 3 |
+| R12 | Purchases in the privacy policy and store labels; consent records for revenue features | D09-21, D09-20 | 3 |
+| T1 | Standards register imported from publishers, with a row-count check | D11-23, D11-24 | 5A |
+| T2 | Static security analysis on every push | D11-20 | 5A |
+| T3 | Automated dependency updates and the flaky-test policy | D11-21, D11-22 | 5A |
+| T4 | India launch path: CERT-In readiness, dark patterns, Consent Manager, Eighth Schedule notices | D13-12, D09-24, D10-17, D09-22, D09-23 | 5A |
+| T5 | Confusable handles and outbound messages | D10-18, D15-17 | 5A |
+| T6 | Postgres security advisories | D04-15 | 5A |
+| T7 | Hardening before launch from the register | D08-23, D08-24, D12-15 | 6 |
+| T8 | Ranking fairness and model documentation from the register | D06-20, D06-21 | 3 |

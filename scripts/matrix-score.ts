@@ -25,7 +25,9 @@ for (const [i, line] of text.split('\n').entries()) {
   if (Number(m[3]) !== d.rows.length + 1) errors.push(`line ${i + 1}: ${m[1]} out of sequence`);
   d.rows.push(m[6] as Status);
 }
-for (const [id, d] of domains) if (d.rows.length < 10 || d.rows.length > 22) errors.push(`${id}: ${d.rows.length} controls, expected 10 to 22`);
+// A domain holds 10 to 40 controls. The upper bound was 22 until the owner's monetization decisions and the standards
+// register (ADR 0017, docs/standards/BIG_THREE_PARITY.md) added controls; line-by-line detail lives in docs/standards/.
+for (const [id, d] of domains) if (d.rows.length < 10 || d.rows.length > 40) errors.push(`${id}: ${d.rows.length} controls, expected 10 to 40`);
 if (domains.size !== 15) errors.push(`expected 15 domains, found ${domains.size}`);
 
 const score = (rows: Status[]) => Math.round((100 * rows.reduce((s, r) => s + WEIGHT[r], 0)) / rows.length);

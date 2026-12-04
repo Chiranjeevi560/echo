@@ -28,19 +28,19 @@ sprint (see `CLAUDE.md`). First audit: 2026-12-02, at commit `9c737b4` plus the 
 | D01 Product core and architecture | 14 | 14 | 0 | 0 | 0 | 100 |
 | D02 Native mobile craft and OS integration | 22 | 2 | 15 | 4 | 1 | 36 |
 | D03 Web, edge and browser extension | 16 | 12 | 1 | 1 | 2 | 78 |
-| D04 Data platform and storage | 14 | 12 | 0 | 2 | 0 | 86 |
-| D05 Telemetry, identity graph and feature store | 13 | 9 | 0 | 4 | 0 | 69 |
-| D06 ML, taste graph, ranking and experimentation | 17 | 3 | 0 | 14 | 0 | 18 |
-| D07 Advertising and commercial intelligence | 20 | 3 | 0 | 16 | 1 | 15 |
-| D08 Security and cryptography | 22 | 12 | 1 | 6 | 3 | 56 |
-| D09 Privacy engineering and legal compliance | 19 | 7 | 3 | 7 | 2 | 43 |
-| D10 Trust, safety and integrity | 16 | 8 | 1 | 6 | 1 | 53 |
-| D11 CI/CD, supply chain and quality | 19 | 10 | 2 | 6 | 1 | 57 |
-| D12 Reliability and disaster recovery | 14 | 2 | 1 | 9 | 2 | 17 |
-| D13 Observability and dashboards | 11 | 2 | 1 | 8 | 0 | 22 |
+| D04 Data platform and storage | 15 | 12 | 0 | 3 | 0 | 80 |
+| D05 Telemetry, identity graph and feature store | 16 | 9 | 0 | 7 | 0 | 56 |
+| D06 ML, taste graph, ranking and experimentation | 21 | 3 | 0 | 18 | 0 | 14 |
+| D07 Advertising and commercial intelligence | 36 | 3 | 0 | 32 | 1 | 8 |
+| D08 Security and cryptography | 24 | 12 | 1 | 8 | 3 | 52 |
+| D09 Privacy engineering and legal compliance | 24 | 7 | 3 | 12 | 2 | 34 |
+| D10 Trust, safety and integrity | 18 | 8 | 1 | 8 | 1 | 47 |
+| D11 CI/CD, supply chain and quality | 24 | 10 | 3 | 10 | 1 | 47 |
+| D12 Reliability and disaster recovery | 15 | 2 | 1 | 10 | 2 | 16 |
+| D13 Observability and dashboards | 12 | 2 | 1 | 9 | 0 | 20 |
 | D14 Discovery, growth, SEO, GEO and ASO | 14 | 0 | 0 | 14 | 0 | 0 |
-| D15 Store release, FinOps, i18n and readiness | 16 | 0 | 2 | 11 | 3 | 5 |
-| **All** | 247 | 96 | 27 | 108 | 16 | **44** |
+| D15 Store release, FinOps, i18n and readiness | 17 | 0 | 2 | 12 | 3 | 5 |
+| **All** | 288 | 96 | 28 | 148 | 16 | **40** |
 <!-- scores:end -->
 
 ## Owner decisions
@@ -135,6 +135,7 @@ notification access versus automatic capture (ADR 0007).
 | D04-12 | Query timeouts | `statement_timeout` per role; a slow query is cancelled in a test | VERIFIED_100 | P1 | CI run 46966458323 on `d5b3f33`, all jobs green. 3 s per-person `statement_timeout`, 15 s for the API role; a 5 s query is cancelled and maps to 503 |
 | D04-13 | Read-replica seam | Read-only queries can be routed to a replica by configuration | VERIFIED_100 | P3 | CI run 46966458323 on `d5b3f33`, all jobs green. `READ_DATABASE_URL` routes read-only per-person work to a replica; tested with a second pool, and writes refused there |
 | D04-14 | Data classification and retention per table | Every table is labelled public, personal or sensitive with its retention and export or erasure path; a test fails if a table has no label | NOT_STARTED | P2 | Added from `docs/BIGTECH_MASTER_PROMPT.md` (crosswalk 2026-12-04). Gap: nothing built. |
+| D04-15 | Postgres security patching | Postgres 17 minor releases applied within 7 days of a security release; regression tests for published row-security bypasses (plan reuse after a role change, statistics leaks, TRUNCATE and REFERENCES, DROP OWNED); TRUNCATE revoked from app roles | NOT_STARTED | P2 | Added from `docs/standards/BIG_THREE_PARITY.md` S10 (2026-12-05). Gap: Wave 5A. |
 
 ## D05 — Telemetry, identity graph and feature store
 
@@ -153,6 +154,9 @@ notification access versus automatic capture (ADR 0007).
 | D05-11 | Point-in-time joins | AS OF JOIN uses only features valid before the label time; fast-check proves no leakage | NOT_STARTED | P2 | None |
 | D05-12 | Feature registry | Features versioned; a schema change needs a new version | NOT_STARTED | P2 | None |
 | D05-13 | Drift monitors | PSI on numeric features and embeddings with alerts | NOT_STARTED | P3 | None |
+| D05-14 | Session and device context signals | Session and device context (tiers E and P of `docs/legal/SESSION_SIGNALS.md`), bucketed, consent-gated and included in export | NOT_STARTED | P3 | Added from `docs/legal/SESSION_SIGNALS.md` §5 (2026-12-04). Gap: Wave 3. |
+| D05-15 | Fingerprinting and prohibited-pattern guard | A test fails if signals combine into a stable device key or leave Echo raw, if anything is kept about people who are not Echo users, or if anything goes to a partner without partner consent or under `Sec-GPC: 1` | NOT_STARTED | P2 | Added from `docs/legal/SESSION_SIGNALS.md` §5 (2026-12-04). Gap: Wave 3. |
+| D05-16 | Full feature catalogue | Every model input (target: Instagram-scale, several hundred named features) is listed in `packages/shared` with source, consent tier, bucket, retention and fingerprint check; a check fails on any feature used but not listed | NOT_STARTED | P2 | Added by owner decision 2026-12-04 (`docs/MONETIZATION_ENGINE.md` §7.1) |
 
 ## D06 — ML, taste graph, ranking and experimentation
 
@@ -175,6 +179,10 @@ notification access versus automatic capture (ADR 0007).
 | D06-15 | Uplift for notifications | X-learner suppresses nudges with negative lift | NOT_STARTED | P3 | None |
 | D06-16 | AutoTuner | Walk-forward ASHA or TPE with no look-ahead | NOT_STARTED | P3 | None |
 | D06-17 | Model governance | Every model has a model card, a kill switch flag, training-serving skew checks and a "Why am I seeing this?" explanation | NOT_STARTED | P3 | Added from `docs/BIGTECH_MASTER_PROMPT.md` (crosswalk 2026-12-04). Gap: Wave 3. |
+| D06-18 | Content understanding | Every captured item resolves to a canonical entity (song, film, match, book, game) and a topic taxonomy (IAB Content Taxonomy) with an embedding; accuracy measured on a labelled set in English and Indian languages | NOT_STARTED | P2 | Added from `docs/MONETIZATION_ENGINE.md` (2026-12-04) |
+| D06-19 | Model catalogue that wakes up with data | Every prediction task in `docs/MONETIZATION_ENGINE.md` §7.1 exists as code with its label, features, training job and tests on simulated data; each sleeps until its data threshold is met, then runs in shadow, then serves only after it beats the current rule in an A/B test | NOT_STARTED | P2 | Added by owner decision 2026-12-04 (`docs/MONETIZATION_ENGINE.md` §7.1) |
+| D06-20 | ML security | Poisoning, evasion, membership-inference and model-extraction tests for every serving model, mapped to the OWASP ML Security Top 10 and NIST AI 100-2 | NOT_STARTED | P3 | Added from `docs/standards/BIG_THREE_PARITY.md` E10 (2026-12-05). Gap: Wave 3. |
+| D06-21 | Network-effect experiments | Social features are tested with graph cluster randomization; a simulated spillover test shows person-level assignment is biased and cluster assignment is not | NOT_STARTED | P3 | Added from `docs/standards/BIG_THREE_PARITY.md` E12 (2026-12-05). Gap: Wave 3. |
 
 ## D07 — Advertising and commercial intelligence
 
@@ -202,6 +210,22 @@ All of D07 sits behind the ADR 0003 limits: consent, GPC, no sensitive, health o
 | D07-18 | Money ledger | Double-entry ledger for spend and commissions; balances always sum to zero | NOT_STARTED | P2 | None |
 | D07-19 | Culture Radar B2B API | Read-only, versioned, cohorts of at least 25, differential privacy (D09-17) | NOT_STARTED | P3 | None |
 | D07-20 | Ad review and ad transparency | No ad runs before advertiser verification and review; "Why this ad?" and "Hide ad" work; sensitive categories can never be targeted (test) | NOT_STARTED | P3 | Added from `docs/BIGTECH_MASTER_PROMPT.md` (crosswalk 2026-12-04). Gap: Wave 4. |
+| D07-21 | Sponsored card themes | Brand themes beside Rings, Stub and Type; chosen freely, never preselected; labelled Sponsored; the brand sees only totals | NOT_STARTED | P2 | Added by owner decision 2026-12-04 (ADR 0017, `docs/MONETIZATION_ENGINE.md`) |
+| D07-22 | Moment auctions for every user | Brands bid on cultural moments; a person without ads consent gets only contextual ads, and a test proves their ad request carries no personal features | NOT_STARTED | P2 | Added by owner decision 2026-12-04 (ADR 0017, `docs/MONETIZATION_ENGINE.md`) |
+| D07-23 | Collision commerce | Group offers on friend collisions, only to members who allow offers; the brand never learns who collided | NOT_STARTED | P3 | Added by owner decision 2026-12-04 (ADR 0017, `docs/MONETIZATION_ENGINE.md`) |
+| D07-24 | Artist and creator insights | Aggregate spread of a work through friend groups; cohorts of at least 25 with differential privacy, as Culture Radar | NOT_STARTED | P3 | Added by owner decision 2026-12-04 (ADR 0017, `docs/MONETIZATION_ENGINE.md`) |
+| D07-25 | Sponsored Echo Wrapped | Yearly recap with one sponsor; the sponsor sees totals only | NOT_STARTED | P3 | Added by owner decision 2026-12-04 (ADR 0017, `docs/MONETIZATION_ENGINE.md`) |
+| D07-26 | Ad load and placement limits | At most one sponsored item per six feed cards; never in drafts, consent, settings or threads; tested | NOT_STARTED | P2 | Added by owner decision 2026-12-04 (ADR 0017, `docs/MONETIZATION_ENGINE.md`) |
+| D07-27 | Optional paid extras | Cosmetic only, through Apple and Google in-app purchase, off until the owner turns it on; a test proves no core feature needs a purchase | NOT_STARTED | P3 | Added by owner decision 2026-12-04 (ADR 0017, `docs/MONETIZATION_ENGINE.md`) |
+| D07-28 | Ad interest model | Per-person interest vector built only from ad-eligible events (D05-06), time-decayed, updated within 60 seconds of a new event; withdrawn consent empties it | NOT_STARTED | P2 | Added from `docs/MONETIZATION_ENGINE.md` (2026-12-04) |
+| D07-29 | Ad retrieval | Approximate nearest-neighbour search (pgvector HNSW) narrows every live ad to at most 500 candidates in under 10 ms at p95, recall at least 0.95 against exact search, benchmarked at 100,000 ads | NOT_STARTED | P2 | Added from `docs/MONETIZATION_ENGINE.md` (2026-12-04) |
+| D07-30 | Multi-task ad ranking and ad quality | Predicts click, conversion, hide and dwell; an ad quality score from hides and reports enters the auction as total value; log-loss and calibration tested | NOT_STARTED | P2 | Added from `docs/MONETIZATION_ENGINE.md` (2026-12-04) |
+| D07-31 | Product catalogue ads | Advertiser and affiliate product feeds; one carousel card of 4 to 6 products chosen per person and moment; prices and stock refreshed; labelled Sponsored | NOT_STARTED | P2 | Added from `docs/MONETIZATION_ENGINE.md` (2026-12-04) |
+| D07-32 | Exploration for new ads | Thompson sampling with a capped exploration share so new ads learn without lowering revenue more than a set amount, shown in simulation | NOT_STARTED | P3 | Added from `docs/MONETIZATION_ENGINE.md` (2026-12-04) |
+| D07-33 | Ad decision latency | Retrieval, ranking, auction and pacing together under 40 ms at p95 inside the feed budget, benchmarked with 100,000 people and 100,000 ads | NOT_STARTED | P2 | Added from `docs/MONETIZATION_ENGINE.md` (2026-12-04) |
+| D07-34 | Advertiser console | Self-serve accounts, campaigns, objectives, budgets, moment targeting, creative upload with review (D07-20) and reports from the money ledger (D07-18) | NOT_STARTED | P2 | Added from `docs/MONETIZATION_ENGINE.md` (2026-12-04) |
+| D07-35 | Model ladder by data size | Written thresholds for moving from logistic regression to gradient-boosted trees to two-tower and sequence models; each step must win offline log-loss and an online A/B test | NOT_STARTED | P3 | Added from `docs/MONETIZATION_ENGINE.md` (2026-12-04) |
+| D07-36 | Invalid-traffic filtration | General and sophisticated invalid traffic (bots, click farms, self-clicks) is filtered before any impression or click is billed, as MRC's invalid-traffic guidelines set out; filtered events are kept a year for audit; tested with simulated bot traffic | NOT_STARTED | P2 | Added from `docs/standards/BIG_THREE_PARITY.md` E13 (2026-12-05). Gap: Wave 4. |
 
 ## D08 — Security and cryptography
 
@@ -229,6 +253,8 @@ All of D07 sits behind the ADR 0003 limits: consent, GPC, no sensitive, health o
 | D08-20 | Access Transparency for staff | Every staff read of a person's data in `/ops` or `/owner` writes a record the person can see; the most sensitive actions need a second staff approval; tests prove both | NOT_STARTED | P2 | Added from `docs/BIGTECH_MASTER_PROMPT.md` (crosswalk 2026-12-04). Gap: nothing built. |
 | D08-21 | Audit chain anchored outside the database | A signed daily hash of the audit chain is published to a write-once store behind a port; a test shows a rewritten chain no longer matches its anchor | NOT_STARTED | P3 | Added from `docs/BIGTECH_MASTER_PROMPT.md` (crosswalk 2026-12-04). Gap: chain exists (D08-14), anchor does not. |
 | D08-22 | Envelope encryption through a KMS port | Sensitive tokens and exports are encrypted with data keys wrapped by a key-management port (local fake now); rotation runbook and test | NOT_STARTED | P3 | Added from `docs/BIGTECH_MASTER_PROMPT.md` (crosswalk 2026-12-04). Gap: nothing built. |
+| D08-23 | OAuth security practice | Connections to outside services follow RFC 9700: PKCE, exact redirect matching, refresh-token rotation; web tokens never in `localStorage` (backend-for-frontend cookies); a test for each | NOT_STARTED | P2 | Added from `docs/standards/BIG_THREE_PARITY.md` S26 (2026-12-05). Gap: Wave 6. |
+| D08-24 | Vulnerability handling | Every dependency and image CVE triaged by CVSS 4.0, EPSS and CISA KEV with written fix deadlines (KEV within 48 hours); a disclosure policy behind `security.txt`; a drill of the EU Cyber Resilience Act 24-hour report before EU launch | NOT_STARTED | P2 | Added from `docs/standards/BIG_THREE_PARITY.md` S14, S15, L12 (2026-12-05). Gap: Wave 6. |
 
 ## D09 — Privacy engineering and legal compliance
 
@@ -253,6 +279,11 @@ All of D07 sits behind the ADR 0003 limits: consent, GPC, no sensitive, health o
 | D09-17 | Differential privacy | HMAC-seeded Laplace noise, cohort floors, Rényi budget ledger; averaging attack test | NOT_STARTED | P3 | None |
 | D09-18 | Counsel review | Lawyer approves consent text, privacy policy and terms | EXTERNAL_BLOCKED | P2 | Needs a lawyer |
 | D09-19 | Breach notification workflow | A breach record drives notices to people and a report to the Data Protection Board within 72 h (CERT-In 6 h for cyber incidents), with a test of the clock and a runbook | NOT_STARTED | P2 | Added from `docs/BIGTECH_MASTER_PROMPT.md` (crosswalk 2026-12-04). Gap: nothing built; counsel confirms timings (D09-18). |
+| D09-20 | Outside links in the system browser | Outside links open in `SFSafariViewController`, Chrome Custom Tabs or a new web tab; Echo never injects script into other sites and keeps no link history for ads; tested | NOT_STARTED | P2 | Added from `docs/legal/SESSION_SIGNALS.md` §5 (2026-12-04). Gap: Wave 3. |
+| D09-21 | Purpose check at the data-access boundary | Every read, write and outbound call names its purpose, and one without the matching consent is refused before any I/O (the pattern of Meta's Policy Zones); mutation-tested | NOT_STARTED | P2 | Added from `docs/legal/SESSION_SIGNALS.md` §5 (2026-12-04). Gap: Wave 3, before ads in Wave 4. |
+| D09-22 | DPDP Consent Manager port | Rule 4: a port, a local fake and a signed webhook; a withdrawal through a Consent Manager acts exactly like one made in Echo | NOT_STARTED | P2 | Added from `docs/legal/SESSION_SIGNALS.md` §5 (2026-12-04). Gap: Wave 5A. |
+| D09-23 | Notices in Indian languages | Privacy notice and consent text in English and the Eighth Schedule languages (DPDP s. 5(3)), Telugu, Hindi, Tamil and Kannada first; a check fails on a missing language key | NOT_STARTED | P2 | Added from `docs/legal/SESSION_SIGNALS.md` §5 (2026-12-04). Gap: Wave 5A; texts after counsel (D09-18). |
+| D09-24 | Dark-pattern audit | Every consent, purchase, subscription and notification flow checked against India's 13 listed dark patterns (CCPA guidelines 2023) and EDPB deceptive-design guidance; refusing is as easy as accepting and nothing is preselected (tests); a yearly self-audit record | NOT_STARTED | P2 | Added from `docs/standards/BIG_THREE_PARITY.md` L4 (2026-12-05). Gap: Wave 5A. |
 
 ## D10 — Trust, safety and integrity
 
@@ -274,6 +305,8 @@ All of D07 sits behind the ADR 0003 limits: consent, GPC, no sensitive, health o
 | D10-14 | CSAM scanning | PhotoDNA or equivalent before any media upload | EXTERNAL_BLOCKED | P3 | Needs approval; no uploads exist |
 | D10-15 | Twin anti-stalking | 30-day cooldown; no re-match after a block | NOT_STARTED | P2 | None |
 | D10-16 | Account integrity | Reserved handles, Unicode lookalike-handle check, rate-limited sign-up and impersonation reports, each with a negative test | NOT_STARTED | P2 | Added from `docs/BIGTECH_MASTER_PROMPT.md` (crosswalk 2026-12-04). Gap: nothing built. |
+| D10-17 | Synthetic media and takedown clocks | AI-made or altered media is labelled; C2PA credentials survive the media pipeline; takedown clocks are enforced and tested as India's amended IT Rules set them (exact hours confirmed with counsel) and 48 hours for intimate images under the US TAKE IT DOWN Act before US launch | NOT_STARTED | P2 | Added from `docs/standards/BIG_THREE_PARITY.md` L2, L15, L20 (2026-12-05). Gap: Wave 5A. |
+| D10-18 | Confusable handles | Handles and display names are checked with the Unicode UTS #39 confusables skeleton and mixed-script rules; one that looks like an existing handle or a verified name is refused; tested with Indic and Latin lookalikes | NOT_STARTED | P2 | Added from `docs/standards/BIG_THREE_PARITY.md` E5 (2026-12-05). Gap: Wave 5A. |
 
 ## D11 — CI/CD, supply chain and quality
 
@@ -298,6 +331,11 @@ All of D07 sits behind the ADR 0003 limits: consent, GPC, no sensitive, health o
 | D11-17 | Fuzzing | Fuzz targets for every parser (share payloads, URLs, event JSON) run for a fixed time in CI | NOT_STARTED | P4 | Added from `docs/BIGTECH_MASTER_PROMPT.md` (crosswalk 2026-12-04). Gap: nothing built. |
 | D11-18 | Real-device test matrix | A written device matrix (low-end Android, oldest supported iPhone, tablet, RTL and Indic locales, largest text) and a record per release of what ran on which device | NOT_STARTED | P2 | Added from `docs/BIGTECH_MASTER_PROMPT.md` (crosswalk 2026-12-04). Gap: only ad hoc checks on the owner's phones. |
 | D11-19 | Repository governance | Branch protection on `main` (CI required, no force push), CODEOWNERS for migrations and security code, automated dependency updates | NOT_STARTED | P2 | Added from `docs/BIGTECH_MASTER_PROMPT.md` (crosswalk 2026-12-04). Gap: nothing set up. |
+| D11-20 | Static and dynamic security scans | CodeQL or Semgrep and an OWASP ZAP baseline scan on every push, failing on high findings; the seven-doors test (`/.env`, `/.env.local` and `/.git/config` return 404, no secrets in client bundles, every route refuses a request without a session, id swaps never leak, admin routes refuse non-moderators, production refuses plain HTTP) | NOT_STARTED | P2 | Added from the brief, Part 14 (2026-12-05). Gap: Wave 5A. |
+| D11-21 | Dependency updates verified | Every automated dependency update runs the full CI, mutation shards included, before merge; never auto-merged; a new transitive package with an install script is flagged for review | NOT_STARTED | P2 | Added from the brief, Part 14 (2026-12-05). Gap: Wave 5A; D11-19 sets up the updates. |
+| D11-22 | Flaky-test policy | No automatic retries that hide failures; a flake or crash is fixed at its cause; part of a test leaves an engine's blocking set only under ADR 0016 (reproduced outside cause, bug link, 90-day expiry, a non-blocking job that still counts it); every skipped test has a written reason that a check reads | PARTIAL | P2 | Added from the brief, Part 14 (2026-12-05). The quarantine registry, its expiry check and the non-blocking job are built and green (ADR 0016, CI run 47395455814). Gap: no check yet that every skipped test has a written reason. |
+| D11-23 | Standards register enforced | Every Tier 1 source of `docs/standards/BIG_THREE_PARITY.md` has its own file with one row per requirement; row counts match the counts recorded at import; a row with no test, control or written exception fails `npm run check` | NOT_STARTED | P2 | Added from `docs/standards/BIG_THREE_PARITY.md` (2026-12-05). Gap: Wave 5A. |
+| D11-24 | Standards imported, not typed | Sources with an official machine-readable list (ASVS, MASVS, WCAG, CWE, SSDF, OpenSSF Scorecard, SPDX) are imported by a script that records the source version and a hash; the check re-verifies the import | NOT_STARTED | P2 | Added from `docs/standards/BIG_THREE_PARITY.md` (2026-12-05). Gap: Wave 5A. |
 
 ## D12 — Reliability and disaster recovery
 
@@ -317,6 +355,7 @@ All of D07 sits behind the ADR 0003 limits: consent, GPC, no sensitive, health o
 | D12-12 | Runbooks | Failover, key rotation, traffic surge and urgent takedown | NOT_STARTED | P2 | None |
 | D12-13 | Cold-start masking | Free-tier spin-down hidden by edge cache | EXTERNAL_BLOCKED | P2 | Needs hosting |
 | D12-14 | Incident response and on-call | On-call rota and paging, incident roles, status page, blameless postmortem template, tested with one drill | NOT_STARTED | P2 | Added from `docs/BIGTECH_MASTER_PROMPT.md` (crosswalk 2026-12-04). Gap: nothing built. |
+| D12-15 | Certificate automation | Certificates renew automatically by ACME well before expiry, with alerts at 14 and 7 days; no leaf or intermediate pinning in the apps; renewal tested against a local ACME server | NOT_STARTED | P2 | Added from `docs/standards/BIG_THREE_PARITY.md` S24 (2026-12-05). Gap: Wave 6; going live needs a domain. |
 
 ## D13 — Observability and dashboards
 
@@ -333,6 +372,7 @@ All of D07 sits behind the ADR 0003 limits: consent, GPC, no sensitive, health o
 | D13-09 | Audit chain verification | One call verifies the whole chain | PARTIAL | P2 | Verified in tests; no endpoint |
 | D13-10 | Log retention and access | Retention period and who may read logs, enforced | NOT_STARTED | P2 | None |
 | D13-11 | In-app feedback | A feedback entry in both apps sends app version, OS and a redacted log; test proves no personal data leaves unredacted | NOT_STARTED | P2 | Added from `docs/BIGTECH_MASTER_PROMPT.md` (crosswalk 2026-12-04). Gap: nothing built. |
+| D13-12 | CERT-In readiness | Server clocks synced to NIC or NPL time sources; security logs kept 180 days and producible in India; a 6-hour incident report drill (with D09-19); a point of contact recorded | NOT_STARTED | P2 | Added from `docs/standards/BIG_THREE_PARITY.md` L3 (2026-12-05). Gap: Wave 5A; the contact needs the owner. |
 
 ## D14 — Discovery, growth, SEO, GEO and ASO
 
@@ -373,6 +413,7 @@ All of D07 sits behind the ADR 0003 limits: consent, GPC, no sensitive, health o
 | D15-14 | AI disclosures | Store disclosure of any AI features and data they use | NOT_STARTED | P3 | No AI features yet |
 | D15-15 | Apple privacy manifest | `PrivacyInfo.xcprivacy` declares collected data, tracking domains and Required Reason APIs, and a CI check keeps it equal to the event catalogue | PARTIAL | P2 | Added from `docs/BIGTECH_MASTER_PROMPT.md` (crosswalk 2026-12-04). Built: `privacyManifests` in `apps/mobile/app.config.ts`. Gap: no check against the event catalogue. |
 | D15-16 | Release policy | The API sends a minimum supported app version and the app shows an update screen below it; kill switches turn features off without a release; over-the-air updates only for JS fixes; phased store rollout | NOT_STARTED | P2 | Added from `docs/BIGTECH_MASTER_PROMPT.md` (crosswalk 2026-12-04). Gap: nothing built (flags exist, D01-11). |
+| D15-17 | Outbound messages | Email from Echo passes SPF, DKIM and DMARC alignment, with RFC 8058 one-click unsubscribe on digests; if Echo sends SMS in India, headers and templates are DLT-registered (TRAI); tested against a local mail sink | NOT_STARTED | P2 | Added from `docs/standards/BIG_THREE_PARITY.md` E6, L7 (2026-12-05). Gap: Wave 5A; live sending needs a domain. |
 
 ## Map from the 18-domain roadmap
 

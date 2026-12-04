@@ -1232,3 +1232,37 @@ runs, 13 passed, 7 known crashes, 0 other errors. D01-11 is back to VERIFIED_100
 
 **Open:** nothing for Wave 2C or ADR 0015. The Firefox axe quarantine expires 2027-03-04, and `npm run check` fails
 from that day on. Next by ADR 0015's order: Wave 5A.
+
+## 2026-12-05: Wave 2C boundary docs (advisor): fixed workflow, standards register, monetization ADR
+
+**Asked:** after the ChatGPT and Gemini research reports, fix the plan and the process so builder chats stop getting
+new directions every round; record the owner's monetization decisions; close the standards list so it stops growing
+with every prompt.
+
+**Done (docs and the doc-check scripts only, no application code or tests):**
+- `docs/WORKFLOW.md`: roles, one writer in the folder at a time, one frozen prompt per wave, STATUS lines, new
+  ideas to `docs/BACKLOG.md`, the three-round hunt rule, builder and reviewer templates. `CLAUDE.md` and Part 12 of
+  the brief point to it.
+- `docs/standards/BIG_THREE_PARITY.md` (the closed register: Apple, Google, Meta, security, law and engineering
+  sources with tier and wave) and `docs/standards/REGISTER_GAPS.md` (what each research round added, corrected or
+  rejected, and why).
+- `docs/adr/0017-monetization-and-paid-extras.md`, indexed; `docs/MONETIZATION_ENGINE.md`;
+  `docs/legal/SESSION_SIGNALS.md`.
+- Matrix: 41 new controls (D04-15, D05-14 to D05-16, D06-18 to D06-21, D07-21 to D07-36, D08-23, D08-24, D09-20 to
+  D09-24, D10-17, D10-18, D11-20 to D11-24, D12-15, D13-12, D15-17), all NOT_STARTED except D11-22 (PARTIAL: the
+  ADR 0016 quarantine exists, the written policy does not).
+- `scripts/matrix-score.ts`: the per-domain upper bound went from 22 to 40 controls, with a comment, because D07 now
+  holds 36 and D08, D09 and D11 hold 24.
+- Crosswalk: R1 to R12 (revenue engines) and T1 to T8 (Part 14). Brief: Part 14 appended; Part 8 gains the
+  trademark, company type, CERT-In, TRAI DLT and counsel rows.
+
+**Checked:** `node scripts/matrix-score.ts --write` (288 controls, score 40), `node scripts/crosswalk-check.ts`
+(ok), then `npm run check`: passed (Vitest 528 passed, 1 skipped as before; Jest 147; scorecard scope check 100 in all nine categories).
+
+**Went wrong:** the first scoring run failed on the 22-control cap; raised as above. The advisor first wrote in
+WORKFLOW.md that it never edits code, then edited a doc-check script; the role now says "docs and the scripts that
+check docs, never application code or tests".
+
+**Open:** the score fell from 44 to 40 because 41 unbuilt controls were added; nothing verified changed.
+`FF_PAID_EXTRAS` off by default is a Wave 5B build item (ADR 0017), checked by the reviewer.
+Next: the review of everything after `504a839`, then Wave 5A from the WORKFLOW.md template.

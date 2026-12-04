@@ -10,7 +10,8 @@ Update `PROJECT_REPORT.md` when scores or verified results change.
 
 - The product owner's long-range plan is `docs/ECHO_MASTER_BLUEPRINT.txt`; check it before planning a phase.
 - **Mandatory reading before any sprint: `docs/BIGTECH_MASTER_PROMPT.md` (the whole product life, idea to user),
-  then `docs/DOMAIN_MASTERY_MATRIX.md`.** It lists every control with its honest
+  then `docs/DOMAIN_MASTERY_MATRIX.md`, and `docs/WORKFLOW.md` (who does what, one frozen prompt per wave, STATUS
+  lines, new ideas to `docs/BACKLOG.md`).** It lists every control with its honest
   status. Move a control to `VERIFIED_100` only in the commit that adds its proof, after CI passes on it.
   Never type scores: run `npm run matrix -- --write`. The schedule is `docs/ECHO_18_DOMAIN_ROADMAP.md`.
 - To undo a deliberate breakage, restore from a saved copy. Never `git checkout` a file with uncommitted work.

@@ -610,6 +610,10 @@ with the exact owner action. Build the code side behind ports now (autonomy rule
 | Accessibility testing with people who use assistive tech | Testers | Before launch |
 | ISO 27001, then SOC 2 Type II | Auditors | Only when selling Culture Radar to businesses |
 | Bug bounty | Owner | After launch |
+| Trademark search and filing for the name "Echo" (first: it decides the store name and domain) | Owner with counsel | Before any public name |
+| Company type, D-U-N-S, CERT-In point of contact | Owner with counsel | Before store submission |
+| TRAI DLT registration, only if Echo sends SMS | Owner | Before the first SMS |
+| Session-signal and monetization questions (`docs/legal/SESSION_SIGNALS.md` §6, `docs/MONETIZATION_ENGINE.md` §15) | Counsel | Before Wave 3 serves signals |
 
 ---
 
@@ -655,6 +659,10 @@ checked against the official source:
 ---
 
 ## Part 12. How each chat starts (templates)
+
+**Current templates and the fixed process live in `docs/WORKFLOW.md`** (one frozen prompt per wave, STATUS lines,
+backlog for new ideas, the three-round hunt rule). The two below are the older short forms; where they differ,
+`docs/WORKFLOW.md` wins.
 
 **Builder:**
 
@@ -705,3 +713,44 @@ Closing that gap is a fixed step:
    the matrix, so the two cannot disagree.
 5. **This table says "proven" only where a CI test proves every control of the row** (final review of Wave 2B,
    finding 4). Each wave's published scorecard lists its crosswalk rows with that status, computed from the matrix.
+
+---
+
+## Part 14. Standards coverage: nothing depends on someone happening to know
+
+Owner rule (2026-12-04): coverage must not depend on what the owner, or any chat, happens to have seen. Apple and
+Google work from published standards, line by line, plus independent attackers who find what no list contains.
+Echo does the same. The closed register is `docs/standards/BIG_THREE_PARITY.md`: every source, its tier and the wave that maps it. Each
+Tier 1 source gets a file in `docs/standards/` that lists **every requirement**, imported from the publisher (never
+typed), each mapped to a test, a matrix control or a written exception. From Wave 5A, `npm run check` fails on an
+unmapped row or a row count that differs from the publisher's (D11-23, D11-24). New standards found later go to
+`docs/standards/REGISTER_GAPS.md` and are scheduled at a wave boundary, never mid-wave.
+
+| Area | Standards mapped line by line | Starts | Done by |
+|---|---|---|---|
+| Web and API security | OWASP ASVS 5.0 level 2 (all requirements); OWASP Top 10; OWASP API Security Top 10 (2023); CWE Top 25 | 5A | 6 |
+| Phone app security | OWASP MASVS v2 with its MASTG tests; OWASP Mobile Top 10 (2024) | 5A | 6 |
+| Common web attacks as permanent tests | "Seven doors": exposed `.env` and `.git` paths, secrets in client bundles, client-only auth, id swapping (IDOR), missing RLS, unlocked admin routes, plain HTTP; plus an automated OWASP ZAP baseline scan in CI | 5A | 5A |
+| Secrets and supply chain | Full-history secret scan; SLSA build levels; OpenSSF Scorecard checks; dependency and licence scanning | 5A | 6 |
+| Database and hosting hardening | CIS PostgreSQL benchmark (the parts that apply to managed Postgres); the hosting provider's security checklist | 6 | Launch |
+| Privacy law | India DPDP Act 2023 and Rules 2025 (every section and rule that applies); GDPR articles for EU users; ePrivacy Art. 5(3) | 5A | 5A, then counsel |
+| Store rules | Apple App Review Guidelines (every section); Google Play Developer Policy (every policy that applies); Chrome Web Store policies | 5A | Launch |
+| Accessibility | WCAG 2.2, every success criterion at levels A and AA; Apple and Android accessibility guidance | 2C | 6 |
+| Design | Apple Human Interface Guidelines and Material 3 for the components Echo uses | 2C | 6 |
+| Reliability | Google SRE production readiness review checklist | 5A | Launch |
+| Performance | Core Web Vitals; Android vitals; Apple launch and hang guidance | 2C | 6 |
+| Trust and safety | India IT Rules 2021; EU DSA obligations that apply at Echo's size | 5A | Launch |
+| AI features (only if Echo adds language models) | OWASP Top 10 for LLM applications; Apple guideline 5.1.2(i): tell the person and ask before sending personal data to an outside AI | When added | When added |
+
+**For what no list contains:** fuzzing (Wave 6), an automated attack scan on every CI run (ZAP baseline, 5A), the
+multi-agent security audit (6), an independent penetration test (before launch, external), and a public
+responsible-disclosure address plus, later, a bug bounty. These exist precisely because checklists miss things.
+
+**Rule for every chat:** when a builder or reviewer meets a risk that no standard above covers, it adds a row to
+the right `docs/standards/` file and a test, in the same commit. Owner-found items (like the seven doors from a
+reel) are added the same way, but the goal is that the standards found them first.
+
+**CI additions (from the owner's CI/CD research, 2026-12-04):** matrix rows, Wave 5A:
+- D11-20 Static security analysis: CodeQL (or Semgrep) on every push, failing on high findings.
+- D11-21 Automated dependency updates: Dependabot or Renovate pull requests, each passing full CI before merge.
+- D11-22 Flaky-test policy: no automatic retries that hide failures; a crash or flake is tracked and fixed at its cause, and a test is quarantined only under ADR 0016 (tag, bug link, 90-day expiry, non-blocking job that still reports).
