@@ -1403,3 +1403,19 @@ on all 13 jobs.
 
 **Open:** counsel checks the name "Duo". ADR 0007 (capture sources) stays proposed by the owner's choice. Wave 5A
 starts from `docs/BACKLOG.md` with a frozen prompt.
+
+## 2026-12-05: ADR 0018 decision 9, the two wallets (advisor, same boundary)
+
+**Asked (owner):** "user can post how many he want and the posted cards are in their wallet and there are two
+wallets one is for the day and another one is all cards ... the permanent ones have all cards if a user want to
+delete them they can too". Wave 5A has not started, so this goes in at the boundary.
+
+**Done:** ADR 0018 decision 9 (no daily post limit; Today wallet for the local day, All cards wallet kept until
+deleted; both private; deleting removes the card everywhere it appears, with the five-second undo; a card leaving
+Today at midnight is not deleted) and its index row; new control D01-19; crosswalk row L8; added to the Wave 5A
+daily-loop backlog item. Matrix recomputed: 37 over 295.
+
+**Advisor's default, open to the owner:** deleting a card from a wallet deletes the post for everyone, as on
+Instagram and Snapchat; there is no "hide from my wallet but keep it posted" option.
+
+**Checked:** `npm run check` passes locally (crosswalk ok; Vitest 535 passed, 1 skipped; Jest 147).

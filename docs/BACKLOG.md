@@ -33,7 +33,8 @@ Standards go to `docs/standards/REGISTER_GAPS.md` instead.
   port (D09-22), notices in Eighth Schedule languages (D09-23).
 - **The daily loop (ADR 0018), after the items above:** draft batches through the day (D01-15), the 9 PM summary
   (D01-16), the posting score (D01-17), several posts a day shown as one stacked feed card per friend (D01-18,
-  replacing the database rule of D06-04 in the same commit), and the notification policy (D02-23, widening D02-15).
+  replacing the database rule of D06-04 in the same commit), the notification policy (D02-23, widening D02-15), and the Today and All cards wallets with deletion
+  everywhere (D01-19).
   Every new table goes through the six gates of `CLAUDE.md` (row-level security, export, deletion, retention,
   Ghost Mode, `Sec-GPC`, blocks, rate limits, redacted logs, forced races, mutations). Update the Tonight screen of
   `prototype/echo.html` from "Drafts open at 9 PM" to the latest batch in the same commit as the app screen, so the

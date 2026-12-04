@@ -293,4 +293,5 @@ Added 2026-12-05 at the Wave 2C to 5A boundary, from the owner's decision record
 | L4 | Several posts a day, one stacked feed card per friend per day | D01-18, D06-04 | 5A |
 | L5 | One notification per batch, daily cap, quiet hours, back-off, per-type switches | D02-23, D02-15 | 5A |
 | L6 | Duo (Taste Twin renamed) and Trio, with anti-stalking and block exclusion | D06-08, D06-22, D10-06, D10-15 | 3 |
+| L8 | Today and All cards wallets; every posted card deletable | D01-19, D02-07 | 5A |
 | L7 | Notifications trimmed by measured uplift | D06-15, D14-13 | Later |

@@ -25,7 +25,7 @@ sprint (see `CLAUDE.md`). First audit: 2026-12-02, at commit `9c737b4` plus the 
 <!-- scores:start -->
 | Domain | Controls | Verified | Partial | Not started | External | Score |
 |---|---|---|---|---|---|---|
-| D01 Product core and architecture | 18 | 14 | 0 | 4 | 0 | 78 |
+| D01 Product core and architecture | 19 | 14 | 0 | 5 | 0 | 74 |
 | D02 Native mobile craft and OS integration | 23 | 2 | 15 | 5 | 1 | 35 |
 | D03 Web, edge and browser extension | 16 | 11 | 2 | 1 | 2 | 74 |
 | D04 Data platform and storage | 15 | 12 | 0 | 3 | 0 | 80 |
@@ -40,7 +40,7 @@ sprint (see `CLAUDE.md`). First audit: 2026-12-02, at commit `9c737b4` plus the 
 | D13 Observability and dashboards | 12 | 2 | 1 | 9 | 0 | 20 |
 | D14 Discovery, growth, SEO, GEO and ASO | 14 | 0 | 0 | 14 | 0 | 0 |
 | D15 Store release, FinOps, i18n and readiness | 17 | 0 | 2 | 12 | 3 | 5 |
-| **All** | 294 | 95 | 29 | 154 | 16 | **38** |
+| **All** | 295 | 95 | 29 | 155 | 16 | **37** |
 <!-- scores:end -->
 
 ## Owner decisions
@@ -72,6 +72,7 @@ notification access versus automatic capture (ADR 0007).
 | D01-16 | The 9 PM summary | A summary draft of the whole day is built before 9 PM local and offered at 9 PM; private until posted; covers only consented captures and excludes Ghost Mode periods (tests) | NOT_STARTED | P2 | Added by ADR 0018 (2026-12-05). Gap: Wave 5A. |
 | D01-17 | Posting score that never punishes | Days with a post add to a score on the You page; one free restore a week; no loss-shaming text; never shown to others or ranked; off for anyone under 18 (Echo is adults only, ADR 0006); removed by `app.delete_me()` and included in `app.export_me()` (tests) | NOT_STARTED | P2 | Added by ADR 0018 (2026-12-05). Gap: Wave 5A. |
 | D01-18 | Several posts a day, one feed card | A person may post more than once a day; the Friends feed shows one card per friend per local day with that day's posts stacked; replaces the one-card-a-day database rule (D06-04) in the same commit, with a forced-race test | NOT_STARTED | P2 | Added by ADR 0018 (2026-12-05). Gap: Wave 5A. |
+| D01-19 | Today and All cards wallets | Every posted card appears in its owner's Today wallet (that local day only, empty at the next local midnight by `app.clock()`) and All cards wallet (kept until deleted); both private by row-level security (cross-user test); deleting from either removes the card from the Friends feed, collisions and share pages, with the five-second undo; leaving Today at midnight never deletes; included in `app.export_me()` and removed by `app.delete_me()` (tests) | NOT_STARTED | P2 | Added by ADR 0018 decision 9 (2026-12-05). Gap: Wave 5A. |
 
 ## D02 — Native mobile craft and OS integration
 

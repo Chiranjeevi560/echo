@@ -42,16 +42,24 @@ do, which the owner accepted with the decision.
    (ADR 0001 correction 4, D06-04, D11-06) now means one card in the feed, not one post. The database rule that
    allows one card a day per person (D06-04) is replaced in the same commit that builds stacking, with its own
    concurrency test; until then it stays as it is.
+9. **Two wallets for posted cards** (owner, same day: "the posted cards are in their wallet and there are two
+   wallets, one for the day and another one is all cards ... if a user wants to delete them they can too"). There is
+   no limit on posts a day. Every card a person posts goes into both of their own wallets: **Today** holds that
+   local day's posts and starts empty each local day; **All cards** keeps every card they have posted, for as long
+   as they keep it. The wallets are private to their owner. A person can delete any card from either wallet;
+   deleting removes the card everywhere it appears (Friends feed, collisions, share pages), with the five-second
+   undo of D02-07, and the deletion reaches backups and search within the retention rules. A card that only leaves
+   Today at the day's end is not deleted.
 
 ## Consequences
 
 - New matrix controls: D01-15 draft batches by local time window; D01-16 the 9 PM summary; D01-17 the posting
-  score with restore and the under-18 rule; D01-18 several posts a day, one feed card per friend per day; D02-23
+  score with restore and the under-18 rule; D01-18 several posts a day, one feed card per friend per day; D01-19 the Today and All cards wallets with deletion; D02-23
   the notification policy (cap, quiet hours, back-off, per-type switches, one per batch); D06-22 Trio. D06-08,
   D10-06 and D10-15 are renamed from Taste Twin to Duo (D10-15 covers Trio too). D02-15 widens from the
   9 PM reminder to the notification policy. D09-24 (dark-pattern audit) now covers the score and every notification
   type, because "nagging" is one of India's 13 listed dark patterns.
-- Waves: batches, the summary, the notification policy, the score and stacked feed cards are launch work (Wave 5A,
+- Waves: batches, the summary, the notification policy, the score, stacked feed cards and the wallets are launch work (Wave 5A,
   after the items already scheduled); Duo and Trio come with the taste model (Wave 3). Each is built behind a
   kill-switch flag that defaults on (ADR 0015), and every new table is wired into the six-gate checks (`CLAUDE.md`).
 - The prototype's Tonight screen changes from "Drafts open at 9 PM" to the latest batch; the prototype is updated in
