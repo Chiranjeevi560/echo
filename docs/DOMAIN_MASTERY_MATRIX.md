@@ -25,12 +25,12 @@ sprint (see `CLAUDE.md`). First audit: 2026-12-02, at commit `9c737b4` plus the 
 <!-- scores:start -->
 | Domain | Controls | Verified | Partial | Not started | External | Score |
 |---|---|---|---|---|---|---|
-| D01 Product core and architecture | 14 | 14 | 0 | 0 | 0 | 100 |
-| D02 Native mobile craft and OS integration | 22 | 2 | 15 | 4 | 1 | 36 |
+| D01 Product core and architecture | 18 | 14 | 0 | 4 | 0 | 78 |
+| D02 Native mobile craft and OS integration | 23 | 2 | 15 | 5 | 1 | 35 |
 | D03 Web, edge and browser extension | 16 | 11 | 2 | 1 | 2 | 74 |
 | D04 Data platform and storage | 15 | 12 | 0 | 3 | 0 | 80 |
 | D05 Telemetry, identity graph and feature store | 16 | 9 | 0 | 7 | 0 | 56 |
-| D06 ML, taste graph, ranking and experimentation | 21 | 3 | 0 | 18 | 0 | 14 |
+| D06 ML, taste graph, ranking and experimentation | 22 | 3 | 0 | 19 | 0 | 14 |
 | D07 Advertising and commercial intelligence | 36 | 3 | 0 | 32 | 1 | 8 |
 | D08 Security and cryptography | 24 | 12 | 1 | 8 | 3 | 52 |
 | D09 Privacy engineering and legal compliance | 24 | 7 | 3 | 12 | 2 | 34 |
@@ -40,7 +40,7 @@ sprint (see `CLAUDE.md`). First audit: 2026-12-02, at commit `9c737b4` plus the 
 | D13 Observability and dashboards | 12 | 2 | 1 | 9 | 0 | 20 |
 | D14 Discovery, growth, SEO, GEO and ASO | 14 | 0 | 0 | 14 | 0 | 0 |
 | D15 Store release, FinOps, i18n and readiness | 17 | 0 | 2 | 12 | 3 | 5 |
-| **All** | 288 | 95 | 29 | 148 | 16 | **39** |
+| **All** | 294 | 95 | 29 | 154 | 16 | **38** |
 <!-- scores:end -->
 
 ## Owner decisions
@@ -68,6 +68,10 @@ notification access versus automatic capture (ADR 0007).
 | D01-12 | Every decision recorded | An ADR exists for each architectural choice and an index lists them | VERIFIED_100 | P1 | CI run 46966458323 on `d5b3f33`, all jobs green. `docs/adr/README.md` indexes every ADR (0001 to 0012 at the Wave 2B close-out); `apps/api/test/architecture.test.ts` fails when one is missing |
 | D01-13 | No hard-coded vendor in domain code | Lint bans vendor SDK imports outside adapters | VERIFIED_100 | P1 | CI run 46966458323 on `d5b3f33`, all jobs green. Lint bans `pg`, `jose`, WebAuthn, PGlite and other SDKs outside `infrastructure/adapters`; negative tests |
 | D01-14 | One request clock | Every request reads time from `app.clock()`, set once per transaction to the request time, so the server and the database agree across midnight | VERIFIED_100 | P1 | CI run 47199487626 on `80de8e3`, all 12 jobs green. `apps/api/test/ports.test.ts` "sets the database clock to the request time"; `apps/api/test/api.test.ts` midnight boundary (23:59 to 00:01 in Kolkata); four mutations replacing `app.clock()` with `now()` caught (`db/test/mutate.ts`). Added at the Wave 2B close-out (final review, finding 6): crosswalk row P1.4a named the ingest clamp D05-05 instead |
+| D01-15 | Draft batches through the day | With consent on, new captures become private drafts in batches at the person's local windows (about 12:00, 15:30, 19:00, then 9 PM); a window with nothing new makes no batch; window edges, time zones and daylight saving tested with `app.clock()` | NOT_STARTED | P2 | Added by ADR 0018 (2026-12-05). Gap: Wave 5A. |
+| D01-16 | The 9 PM summary | A summary draft of the whole day is built before 9 PM local and offered at 9 PM; private until posted; covers only consented captures and excludes Ghost Mode periods (tests) | NOT_STARTED | P2 | Added by ADR 0018 (2026-12-05). Gap: Wave 5A. |
+| D01-17 | Posting score that never punishes | Days with a post add to a score on the You page; one free restore a week; no loss-shaming text; never shown to others or ranked; off for anyone under 18 (Echo is adults only, ADR 0006); removed by `app.delete_me()` and included in `app.export_me()` (tests) | NOT_STARTED | P2 | Added by ADR 0018 (2026-12-05). Gap: Wave 5A. |
+| D01-18 | Several posts a day, one feed card | A person may post more than once a day; the Friends feed shows one card per friend per local day with that day's posts stacked; replaces the one-card-a-day database rule (D06-04) in the same commit, with a forced-race test | NOT_STARTED | P2 | Added by ADR 0018 (2026-12-05). Gap: Wave 5A. |
 
 ## D02 — Native mobile craft and OS integration
 
@@ -87,7 +91,7 @@ notification access versus automatic capture (ADR 0007).
 | D02-12 | iOS share extension | Config plugin creates a Swift share extension with an App Group; shared link captured in under 50 ms | PARTIAL | P2 | Swift share extension added by `plugins/withShare.ts` with the App Group (prebuild check, `swiftc -parse`); app drains shares into the outbox (`test/device.test.ts`). Not compiled; 50 ms not measured on a device |
 | D02-13 | Android share receiver | Config plugin registers an `ACTION_SEND` activity; shared link reaches the outbox | PARTIAL | P2 | Kotlin `ShareReceiverActivity` registered for ACTION_SEND text (prebuild check); its echo://share link is confirmed by the person, then queued in the outbox (`test/app.test.tsx`). Kotlin not compiled |
 | D02-14 | Virtualized feed | FlashList with stable keys; 500-item feed scrolls without dropped frames | PARTIAL | P2 | Feed uses FlashList keyed by entity id; a 500-card test shows rows are virtualized (`test/screens.test.tsx`); dropped frames not measured on a device |
-| D02-15 | Push notifications | APNs and FCM tokens stored; 9 PM local draft notification with quiet hours | PARTIAL | P2 | 9 PM local daily reminder, permission asked only when turned on; push token registration needs an EAS project id (external); tests in `test/device.test.ts` |
+| D02-15 | Push notifications | APNs and FCM tokens stored; batch, 9 PM summary, collision, Duo and Trio notifications delivered under the policy of D02-23 | PARTIAL | P2 | 9 PM local daily reminder, permission asked only when turned on; push token registration needs an EAS project id (external); tests in `test/device.test.ts`. Widened by ADR 0018: batch, collision, Duo and Trio types not built |
 | D02-16 | Universal Links and App Links | `/c/{id}` opens the app; falls back to the web page | EXTERNAL_BLOCKED | P2 | Needs a domain |
 | D02-17 | Text scaling and dark mode | No clipping at 200 percent font scale; dark mode readable | PARTIAL | P2 | Dark mode on the web build; Android dark mode via expo-system-ui; structural test that no text on Friends, Log or You is capped, truncated or boxed at 200 percent (`test/screens.test.tsx`); Wave 2C: System, Light and Dark under You in both apps, axe in both schemes (`e2e/web.spec.ts` appearance), phone `test/look.test.tsx`; not seen on a device |
 | D02-18 | Screen readers | VoiceOver and TalkBack pass through every flow in order | PARTIAL | P2 | Labels exist and axe passes on the web build; no real screen reader |
@@ -95,6 +99,7 @@ notification access versus automatic capture (ADR 0007).
 | D02-20 | Current Play target API level | Android build targets the level Play requires at submission | NOT_STARTED | P2 | Check at submission |
 | D02-21 | Platform UI craft | iOS: Liquid Glass only on the floating control layer with Reduce Transparency, Increase Contrast and Reduce Motion fallbacks; Android: edge-to-edge insets and Predictive Back on every stack, sheet and drawer; checked on native builds | PARTIAL | P3 | Wave 2C (ADR 0013 §5, §6): glass only on the tab bar and Ghost Mode with Reduce Transparency and Increase Contrast fallbacks (`apps/mobile/src/look.tsx`, `test/look.test.tsx`; web `e2e/web.spec.ts` checks no other element blurs); Android Predictive Back on, checked by `scripts/native-check.ts`. Not seen on a native build. |
 | D02-22 | OS surfaces and native vitals | Widget, 9 PM Live Activity and App Intents on iOS; MetricKit on iOS and JankStats, Baseline Profiles and Macrobenchmark on Android report launch, hang and frame metrics against budgets | NOT_STARTED | P3 | Added from `docs/BIGTECH_MASTER_PROMPT.md` (crosswalk 2026-12-04). Gap: nothing built. |
+| D02-23 | Notification policy | One notification per draft batch, never per draft; at most 5 a day across all types (a chosen friend's collision excepted); none in quiet hours (22:30 to 08:00 local by default, editable); after 3 ignored in a row batches stop notifying until Echo is opened; every type switchable in Echo and in system Settings; no sensitive item named in any text; property tests on the cap and quiet hours | NOT_STARTED | P2 | Added by ADR 0018 (2026-12-05). Gap: Wave 5A. |
 
 ## D03 — Web, edge and browser extension
 
@@ -165,11 +170,11 @@ notification access versus automatic capture (ADR 0007).
 | D06-01 | O(1) EWMA and CUSUM anomaly engine | Ignores routine, fires once on spikes, detects shifts both ways; property tests | VERIFIED_100 | P1 | `packages/shared/test/kernels.test.ts` |
 | D06-02 | Calibrated thresholds | False-positive rate of z ≥ 2.5 and CUSUM h measured on real or realistic data | NOT_STARTED | P2 | Thresholds are untuned defaults |
 | D06-03 | Collision stacker | 72-hour window, log boost, order-independent; property tests | VERIFIED_100 | P1 | `kernels.test.ts` |
-| D06-04 | One card per friend per day | Database allows one card a day per person under concurrency | VERIFIED_100 | P1 | `db/test/rls.test.ts` |
+| D06-04 | One card per friend per day | Database allows one card a day per person under concurrency | VERIFIED_100 | P1 | `db/test/rls.test.ts`. ADR 0018 replaces this rule in Wave 5A with one feed card per friend per day (D01-18) |
 | D06-05 | Bi-temporal taste graph | Edges carry valid and transaction times; time-travel queries tested | NOT_STARTED | P2 | None |
 | D06-06 | In-session Markov model | First and second-order transitions with decay; next-tap prediction tested | NOT_STARTED | P3 | None |
 | D06-07 | GraphSAGE embeddings | Two-layer, Float32Array, deterministic; benchmark on 100k nodes | NOT_STARTED | P2 | None |
-| D06-08 | Taste Twin | Popularity-debiased match, mutual reveal, block exclusion, 30-day cooldown | NOT_STARTED | P2 | None |
+| D06-08 | Duo (formerly Taste Twin) | Popularity-debiased match, mutual reveal, block exclusion, 30-day cooldown | NOT_STARTED | P2 | Renamed by ADR 0018; counsel checks the name |
 | D06-09 | Four-stage feed cascade | Candidate, pre-rank, multi-task rank, diversity; each stage within its latency budget | NOT_STARTED | P2 | Feed is a simple query |
 | D06-10 | Diversity and exploration | MMR or DPP diversity; LinUCB or Thompson sampling for cold start | NOT_STARTED | P2 | None |
 | D06-11 | Off-policy evaluation | Position-bias model and clipped doubly robust estimator, validated on simulated logs | NOT_STARTED | P3 | None |
@@ -183,6 +188,7 @@ notification access versus automatic capture (ADR 0007).
 | D06-19 | Model catalogue that wakes up with data | Every prediction task in `docs/MONETIZATION_ENGINE.md` §7.1 exists as code with its label, features, training job and tests on simulated data; each sleeps until its data threshold is met, then runs in shadow, then serves only after it beats the current rule in an A/B test | NOT_STARTED | P2 | Added by owner decision 2026-12-04 (`docs/MONETIZATION_ENGINE.md` §7.1) |
 | D06-20 | ML security | Poisoning, evasion, membership-inference and model-extraction tests for every serving model, mapped to the OWASP ML Security Top 10 and NIST AI 100-2 | NOT_STARTED | P3 | Added from `docs/standards/BIG_THREE_PARITY.md` E10 (2026-12-05). Gap: Wave 3. |
 | D06-21 | Network-effect experiments | Social features are tested with graph cluster randomization; a simulated spillover test shows person-level assignment is biased and cluster assignment is not | NOT_STARTED | P3 | Added from `docs/standards/BIG_THREE_PARITY.md` E12 (2026-12-05). Gap: Wave 3. |
+| D06-22 | Trio | Three friends with matching taste found with the same debiasing as Duo; mutual reveal by all three, block exclusion between any pair, 30-day cooldown; one notification type | NOT_STARTED | P2 | Added by ADR 0018 (2026-12-05). Gap: Wave 3. |
 
 ## D07 — Advertising and commercial intelligence
 
@@ -283,7 +289,7 @@ All of D07 sits behind the ADR 0003 limits: consent, GPC, no sensitive, health o
 | D09-21 | Purpose check at the data-access boundary | Every read, write and outbound call names its purpose, and one without the matching consent is refused before any I/O (the pattern of Meta's Policy Zones); mutation-tested | NOT_STARTED | P2 | Added from `docs/legal/SESSION_SIGNALS.md` §5 (2026-12-04). Gap: Wave 3, before ads in Wave 4. |
 | D09-22 | DPDP Consent Manager port | Rule 4: a port, a local fake and a signed webhook; a withdrawal through a Consent Manager acts exactly like one made in Echo | NOT_STARTED | P2 | Added from `docs/legal/SESSION_SIGNALS.md` §5 (2026-12-04). Gap: Wave 5A. |
 | D09-23 | Notices in Indian languages | Privacy notice and consent text in English and the Eighth Schedule languages (DPDP s. 5(3)), Telugu, Hindi, Tamil and Kannada first; a check fails on a missing language key | NOT_STARTED | P2 | Added from `docs/legal/SESSION_SIGNALS.md` §5 (2026-12-04). Gap: Wave 5A; texts after counsel (D09-18). |
-| D09-24 | Dark-pattern audit | Every consent, purchase, subscription and notification flow checked against India's 13 listed dark patterns (CCPA guidelines 2023) and EDPB deceptive-design guidance; refusing is as easy as accepting and nothing is preselected (tests); a yearly self-audit record | NOT_STARTED | P2 | Added from `docs/standards/BIG_THREE_PARITY.md` L4 (2026-12-05). Gap: Wave 5A. |
+| D09-24 | Dark-pattern audit | Every consent, purchase, subscription and notification flow, and the posting score (ADR 0018), checked against India's 13 listed dark patterns (CCPA guidelines 2023) and EDPB deceptive-design guidance; refusing is as easy as accepting and nothing is preselected (tests); a yearly self-audit record | NOT_STARTED | P2 | Added from `docs/standards/BIG_THREE_PARITY.md` L4 (2026-12-05). Gap: Wave 5A. |
 
 ## D10 — Trust, safety and integrity
 
@@ -294,7 +300,7 @@ All of D07 sits behind the ADR 0003 limits: consent, GPC, no sensitive, health o
 | D10-03 | Report | Cards, messages and people; snapshot; one open report per item; survives deletion | VERIFIED_100 | P1 | `rls.test.ts` |
 | D10-04 | Safety controls in both apps | Report, mute and block reachable from the feed on phone and web | VERIFIED_100 | P1 | Web and phone e2e |
 | D10-05 | Ids cannot be probed | Strangers cannot be blocked, muted or reported | VERIFIED_100 | P1 | `rls.test.ts` |
-| D10-06 | Blocks reach every surface | Blocked people absent from feed, threads, collisions and Taste Twin | PARTIAL | P1 | Feed and threads done; Twin not built |
+| D10-06 | Blocks reach every surface | Blocked people absent from feed, threads, collisions, Duo and Trio | PARTIAL | P1 | Feed and threads done; Duo and Trio not built (renamed by ADR 0018) |
 | D10-07 | Moderator console | Role-gated queue; every action audited | VERIFIED_100 | P1 | CI run 46927197331 on `e407d11`, all jobs green. `app.moderators`, `mod_queue`, `mod_resolve`, web queue; API, database and web e2e. No suspension yet |
 | D10-08 | Community guidelines and terms at sign-up | Accepted before first use (Apple guideline 1.2) | VERIFIED_100 | P1 | CI run 46927197331 on `e407d11`, all jobs green. Terms version required at sign-up and re-asked when it changes; texts are drafts (D09-18) |
 | D10-09 | Filter on takes | Toxicity and personal-data filter on one-line takes, in several languages | NOT_STARTED | P2 | None |
@@ -303,7 +309,7 @@ All of D07 sits behind the ADR 0003 limits: consent, GPC, no sensitive, health o
 | D10-12 | Fraud detection | Click and conversion fraud rules with replay protection | NOT_STARTED | P3 | None |
 | D10-13 | Image deduplication | 64-bit dHash or pHash | NOT_STARTED | P3 | No media uploads exist |
 | D10-14 | CSAM scanning | PhotoDNA or equivalent before any media upload | EXTERNAL_BLOCKED | P3 | Needs approval; no uploads exist |
-| D10-15 | Twin anti-stalking | 30-day cooldown; no re-match after a block | NOT_STARTED | P2 | None |
+| D10-15 | Duo and Trio anti-stalking | 30-day cooldown; no re-match after a block, for Duo and every pair in a Trio | NOT_STARTED | P2 | Widened by ADR 0018 |
 | D10-16 | Account integrity | Reserved handles, Unicode lookalike-handle check, rate-limited sign-up and impersonation reports, each with a negative test | NOT_STARTED | P2 | Added from `docs/BIGTECH_MASTER_PROMPT.md` (crosswalk 2026-12-04). Gap: nothing built. |
 | D10-17 | Synthetic media and takedown clocks | AI-made or altered media is labelled; C2PA credentials survive the media pipeline; takedown clocks are enforced and tested as India's amended IT Rules set them (exact hours confirmed with counsel) and 48 hours for intimate images under the US TAKE IT DOWN Act before US launch | NOT_STARTED | P2 | Added from `docs/standards/BIG_THREE_PARITY.md` L2, L15, L20 (2026-12-05). Gap: Wave 5A. |
 | D10-18 | Confusable handles | Handles and display names are checked with the Unicode UTS #39 confusables skeleton and mixed-script rules; one that looks like an existing handle or a verified name is refused; tested with Indic and Latin lookalikes | NOT_STARTED | P2 | Added from `docs/standards/BIG_THREE_PARITY.md` E5 (2026-12-05). Gap: Wave 5A. |
@@ -431,7 +437,7 @@ The roadmap numbers its domains without naming all of them; these names are infe
 | #8 ML and taste graph | D06 |
 | #9 Experimentation | D06-11 to D06-16 |
 | #10 Monetization | D07 |
-| #11 Notifications and realtime | D02-15, D04-05, D14-13 |
+| #11 Notifications and realtime | D02-15, D02-23, D04-05, D14-13 |
 | #12 Deep links and growth | D02-16, D14-06 to D14-08, D14-14 |
 | #13 SEO, GEO and ASO | D14 |
 | #14 Security | D08 |

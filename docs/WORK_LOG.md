@@ -1371,3 +1371,35 @@ advisor removes it at the boundary.
 **CI for the close:** run 47441207242 on `ed21819`: all 13 jobs green (check, browser in all three engines, eight
 mutation shards, native config, quarantine, scorecard). Quarantine: 20 runs, 18 passed, 2 known crashes (rate 0.1,
 recorded 0.35), 0 other errors.
+
+## 2026-12-05: Wave 2C to 5A boundary (advisor): ADR 0018 the daily loop, demo mode, backlog
+
+**Asked (owner):** record the daily loop he described ("Yes, write ADR 0018"): Echo captures all day with consent,
+makes draft batches every 3 to 4 hours with a notification, keeps a posting score like a streak, offers a 9 PM
+summary, and notifies about collisions, Duo (Taste Twin renamed) and Trio. Separately ("Yes, add it"): a local-only
+demo mode with sample data so every screen can be seen on the phone. Both held until the builder reported
+STATUS: CI GREEN, STOPPED, so nothing entered the running wave.
+
+**Checked first:** CI run 47441207242 on `ed21819` and run 47444331104 on `f299824`, all 13 jobs green in each
+(read from GitHub, not from the builder's report); the builder's changed-file list matches `git diff --stat
+8f5a0ef f299824`; the working tree was clean. Earlier, run 47423166278 on `8f5a0ef` (the backlog commit) was green
+on all 13 jobs.
+
+**Done:**
+- `docs/adr/0018-daily-loop-duo-trio.md` and its index row, with the advisor's guardrails the owner accepted: one
+  notification per batch, at most 5 a day, quiet hours, back-off after 3 ignored, per-type switches, no sensitive
+  text, a score with a weekly restore that is never shown to others and is off for under-18s (Echo is adults only,
+  ADR 0006). Several posts a day appear as one stacked feed card per friend per day; the verified one-card-a-day
+  database rule (D06-04) stays until the commit that replaces it, which needs its own race test.
+- Matrix: new D01-15 to D01-18, D02-23 and D06-22; D06-08, D10-06 and D10-15 renamed to Duo (and Trio); D02-15 and
+  D09-24 widened; D06-04 notes the coming change. Score recomputed: 38 over 294 (was 39 over 288).
+- Crosswalk: section "The daily loop (ADR 0018)", rows L1 to L7; P5.4e notes the rename.
+- Backlog, Wave 5A: removed the WebKit item (done in `d598f8d`); added first the mutation runner's leaked test
+  servers (from the builder's log); the daily-loop work with the prototype's Tonight screen updated in the same
+  commit; local demo mode with its three tested rules (local only, refused in production, "Demo data" label).
+- `PROJECT_REPORT.md` and the brief's Part 2 score line updated.
+
+**Checked:** `npm run check` passes locally (matrix and crosswalk checks, the ADR index test, Vitest and Jest).
+
+**Open:** counsel checks the name "Duo". ADR 0007 (capture sources) stays proposed by the owner's choice. Wave 5A
+starts from `docs/BACKLOG.md` with a frozen prompt.

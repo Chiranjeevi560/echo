@@ -141,7 +141,7 @@ Wave column: `1` (Wave 1, Sprint 1, 1.5), `2A`, `2B`, `2C`, `5A`, `6`, `L` (laun
 | P5.4b | Collision stacker and one card a day | D06-03, D06-04 | 3 |
 | P5.4c | Bitemporal taste graph, session model, GraphSAGE | D06-05, D06-06, D06-07 | 3 |
 | P5.4d | Sybil trust | D10-11 | 3 |
-| P5.4e | Taste Twin with anti-stalking | D06-08, D10-15 | 3 |
+| P5.4e | Taste Twin (renamed Duo by ADR 0018) with anti-stalking | D06-08, D10-15 | 3 |
 | P5.4f | Four-stage feed, diversity and bandits | D06-09, D06-10 | 3 |
 | P5.5 | Off-policy evaluation, model registry, tuning | D06-11, D06-12, D06-16 | 3 |
 | P5.6 | Experiment layers, SRM, CUPED, mSPRT, uplift | D06-13, D06-14, D06-15 | 3 |
@@ -280,3 +280,17 @@ T rows are Part 14 of the brief and the register `docs/standards/BIG_THREE_PARIT
 | T6 | Postgres security advisories | D04-15 | 5A |
 | T7 | Hardening before launch from the register | D08-23, D08-24, D12-15 | 6 |
 | T8 | Ranking fairness and model documentation from the register | D06-20, D06-21 | 3 |
+
+## The daily loop (ADR 0018)
+
+Added 2026-12-05 at the Wave 2C to 5A boundary, from the owner's decision recorded in ADR 0018.
+
+| Ref | Brief item | Controls or ADR | Wave |
+|---|---|---|---|
+| L1 | Draft batches every 3 to 4 hours of the person's local day, only with consent | ADR 0018, D01-15 | 5A |
+| L2 | The 9 PM summary draft, built before 9 PM | D01-16 | 5A |
+| L3 | Posting score that never punishes, off for anyone under 18 | D01-17, D09-24 | 5A |
+| L4 | Several posts a day, one stacked feed card per friend per day | D01-18, D06-04 | 5A |
+| L5 | One notification per batch, daily cap, quiet hours, back-off, per-type switches | D02-23, D02-15 | 5A |
+| L6 | Duo (Taste Twin renamed) and Trio, with anti-stalking and block exclusion | D06-08, D06-22, D10-06, D10-15 | 3 |
+| L7 | Notifications trimmed by measured uplift | D06-15, D14-13 | Later |
