@@ -118,7 +118,7 @@ jobs:
       # The test's own result is read by the next step, which decides the job: a known crash is counted, anything
       # else fails it.
       - name: Quarantined Firefox tests, 20 runs each
-        run: E2E_QUARANTINE=firefox npx playwright test --repeat-each=20 || echo "crashes or failures: counted below"
+        run: E2E_QUARANTINE=firefox npx playwright test --repeat-each=20 || echo "crashes and failures are counted in the next step"
       - name: Count crashes (scripts/quarantine.ts)
         run: node scripts/quarantine.ts --ci firefox reports/quarantine-playwright.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
