@@ -547,7 +547,7 @@ test('every sheet has a visible Close that works the same as Escape', async ({ b
   await clean(p);
 });
 
-test('appearance: System follows the device, Light and Dark override it, the choice survives a reload, and both pass axe @all', async ({ browser }) => {
+test('appearance: System follows the device, Light and Dark override it, and the choice survives a reload @all', async ({ browser }) => {
   const { page: p } = await dev(browser, { colorScheme: 'dark' });
   const bg = () => p.evaluate(() => getComputedStyle(document.body).backgroundColor);
   const darkBg = await bg();
@@ -556,7 +556,6 @@ test('appearance: System follows the device, Light and Dark override it, the cho
   await p.locator('#look-light').click();
   await expect(p.locator('html')).toHaveAttribute('data-theme', 'light');
   expect(await bg()).not.toBe(darkBg);
-  await axe(p, 'You, Light chosen on a dark device');
   await p.reload(); await expect(p.locator('html')).toHaveAttribute('data-theme', 'light');
   await expect(p.locator('#look-light')).toHaveAttribute('aria-pressed', 'true');
   await p.locator('#look-dark').click(); expect(await bg()).toBe(darkBg);
@@ -567,6 +566,24 @@ test('appearance: System follows the device, Light and Dark override it, the cho
   await p.locator('#look-dark').click(); // Dark overrides a light device
   await expect(p.locator('html')).toHaveAttribute('data-theme', 'dark');
   expect(await bg()).toBe(darkBg);
+  await clean(p);
+});
+
+// The You page's axe scans, in light and dark. Blocking in Chromium and WebKit. In Firefox this test is quarantined
+// (ADR 0016, e2e/quarantine.json): Firefox 159's page process crashes while axe walks the page, so it runs in CI's
+// non-blocking quarantine job, which counts the crashes and fails on any other error (docs/WORK_LOG.md,
+// "Firefox axe crash"). Every assertion of the test above still blocks in Firefox.
+test('appearance: the You page passes axe with Light chosen on a dark device and Dark on a light device @all @quarantine-firefox-axe', async ({ browser }) => {
+  test.info().annotations.push({ type: 'browser-version', description: browser.version() });
+  const { page: p } = await dev(browser, { colorScheme: 'dark' });
+  await p.getByRole('link', { name: 'You' }).click();
+  await expect(p.locator('#look-system')).toHaveAttribute('aria-pressed', 'true');
+  await p.locator('#look-light').click();
+  await expect(p.locator('html')).toHaveAttribute('data-theme', 'light');
+  await axe(p, 'You, Light chosen on a dark device');
+  await p.emulateMedia({ colorScheme: 'light' });
+  await p.locator('#look-dark').click();
+  await expect(p.locator('html')).toHaveAttribute('data-theme', 'dark');
   await axe(p, 'You, Dark chosen on a light device');
   await clean(p);
 });

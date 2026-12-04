@@ -88,6 +88,42 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with: { name: "reports-${{ strategy.job-index }}", path: reports/, if-no-files-found: warn, retention-days: 30 }
+  # Quarantined browser tests (ADR 0016, e2e/quarantine.json): Firefox's axe scan of the You page crashes Firefox 159
+  # (docs/WORK_LOG.md#firefox-axe-crash). It runs here on every push, 20 times, without blocking: the job records the
+  # crash count, fails loudly on any other error, and says "remove quarantine" when a newer Firefox passes 20 of 20.
+  # npm run check fails when the quarantine expires. The scorecard leaves this job out (scripts/score-rules.ts, ciJobs).
+  quarantine:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with: { node-version: 24, cache: npm }
+      - id: week
+        run: echo "week=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: ~/pg-debs, key: "pg17-pgvector-${{ runner.os }}-ubuntu-24.04-${{ steps.week.outputs.week }}" }
+      - name: Install Postgres 17
+        run: bash scripts/ci/install-postgres.sh
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: npm
+        with: { path: "node_modules\napps/*/node_modules\npackages/*/node_modules", key: "node-modules-${{ runner.os }}-node24-${{ hashFiles('package-lock.json') }}" }
+      - if: steps.npm.outputs.cache-hit != 'true'
+        run: npm ci --ignore-scripts
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: ~/.cache/ms-playwright, key: "playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}" }
+      - run: npx playwright install --with-deps firefox && npm run build
+      # The test's own result is read by the next step, which decides the job: a known crash is counted, anything
+      # else fails it.
+      - name: Quarantined Firefox tests, 20 runs each
+        run: E2E_QUARANTINE=firefox npx playwright test --repeat-each=20 || echo "crashes or failures: counted below"
+      - name: Count crashes (scripts/quarantine.ts)
+        run: node scripts/quarantine.ts --ci firefox reports/quarantine-playwright.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: quarantine-firefox, path: reports/, if-no-files-found: warn, retention-days: 30 }
   # The quality scorecard for this commit, from the results every job above measured (scripts/wave-score.ts).
   scorecard:
     needs: [check, slow]

@@ -15,7 +15,7 @@ const A = 'packages/shared/src/math/anomalyCusumEwma.ts', C = 'packages/shared/s
   OB = 'apps/mobile/src/offline/outbox.ts', CI_ = 'apps/mobile/src/offline/cipher.ts', SI = 'apps/mobile/src/shareInbox.ts', SC = 'apps/mobile/src/screens.tsx',
   NO = 'apps/mobile/src/notifications.ts', AC = 'apps/mobile/app.config.ts', WS = 'apps/mobile/plugins/withShare.ts', UI = 'apps/mobile/src/ui.tsx', BIO = 'apps/mobile/src/biometric.ts', APPX = 'apps/mobile/App.tsx',
   PS = 'db/migrations/0008_push_session.sql', LDB = 'apps/mobile/src/offline/db.ts', SE = 'apps/mobile/src/session.ts',
-  SSRF = 'apps/api/src/infrastructure/adapters/http/safeFetch.ts', SR = 'scripts/score-rules.ts', WSC = 'scripts/wave-score.ts', RP = 'scripts/report.ts', GS = 'e2e/global-setup.ts', CS = 'scripts/check-steps.ts', V9 = 'db/migrations/0009_deleted_sessions.sql', CWC = 'scripts/crosswalk-check.ts', MT = 'scripts/mutation-targets.ts',
+  SSRF = 'apps/api/src/infrastructure/adapters/http/safeFetch.ts', SR = 'scripts/score-rules.ts', WSC = 'scripts/wave-score.ts', RP = 'scripts/report.ts', GS = 'e2e/global-setup.ts', CS = 'scripts/check-steps.ts', V9 = 'db/migrations/0009_deleted_sessions.sql', CWC = 'scripts/crosswalk-check.ts', MT = 'scripts/mutation-targets.ts', QR = 'scripts/quarantine.ts', PWC = 'playwright.config.ts',
   CT = 'packages/shared/src/contracts/api.ts', LK = 'apps/mobile/src/look.tsx', TH = 'apps/mobile/src/theme.ts', WEB = 'apps/web/src/app.ts', CSS = 'apps/web/src/app.css', SWF = 'apps/web/src/sw.ts', BLD = 'apps/web/build.ts';
 /* An entry is [file, text, replacement] and, for code only a browser test can reach (the web app), a fourth item:
    the Playwright test names (a -g pattern) that must catch it. Those run in Chromium after a fresh web build. */
@@ -269,7 +269,15 @@ const M: ([string, string, string] | [string, string, string, string])[] = [
   [APPX, "paddingTop: 6, paddingBottom: 6 }}>", "paddingTop: 6 }}>", 'phone:phone matches the prototype in dark'],
   // A mutation of a function body that a later migration re-creates is reported stale (close-out CI run 47223270647).
   [MT, "found = open >= 0 && close > at ? m[1]! : null;", 'found = m[1]!;'], [MT, 'if (m.index! > at) break;', ''],
-  [MT, "f.endsWith('.sql') && f > name)", "f.endsWith('.sql'))"], [MT, "FUNCTION ${fn.replace('.', '\\\\.')}\\\\s*\\\\(`", "FUNCTION ${fn.replace('.', '\\\\.')}`"],
+  [MT, "f.endsWith('.sql') && f > name)", "f.endsWith('.sql'))"], [MT, "FUNCTION ${fn.replace('.', '\\\\.')}\\\\s*\\\\(`", "FUNCTION ${fn.replace('.', '\\\\.')}`"],  // Browser-test quarantine (ADR 0016): expiry, the bug link, unregistered tags, the crash count and "remove quarantine".
+  [QR, 'if (now >= expires) errors.push', 'if (now > expires) errors.push'], [QR, 'if (expires - since > MAX_DAYS * 86_400_000) errors.push', 'if (false) errors.push'],
+  [QR, "else if (!(read(bug[1]!) ?? '').includes(`id=\"${bug[2]}\"`)) errors.push", 'else if (false) errors.push'], [QR, 'if (!tags.has(used)) errors.push', 'if (false) errors.push'],
+  [QR, "if (r.status === 'failed' && msg.includes(e.knownError)) s.crashed++;", "if (r.status !== 'passed') s.crashed++;"], [QR, 'if (s.runs === 0) { fail = true;', 'if (s.runs === 0) {'],
+  [QR, 's.passed === s.runs && s.versions.some((v) => newer(v, e.browserVersion))', 's.passed === s.runs'], [QR, 's.runs >= CLEAN_RUNS && ', ''],
+  [QR, "&& l.includes(` ${t}`))) errors.push", ')) errors.push'], [QR, "if (!ENGINES.includes(e.engine) || !t.startsWith(`@quarantine-${e.engine}-`)) errors.push", 'if (false) errors.push'],
+  [PWC, ", grep: /@all/, grepInvert: out('firefox') }", ', grep: /@all/ }'], [PWC, ", grepInvert: out('chromium') }", ", grepInvert: /@quarantine-/ }"],
+  [SR, ' && !nonBlocking.includes(t)', ''], [SR, '/^ {4}continue-on-error: true\\s*$/m', '/continue-on-error/'],
+  [CS, "  ['quarantine', 'node scripts/quarantine.ts --check'],\n", ''],
 ];
 // Vitest leaves apps/mobile out (vitest.config.ts) and no Vitest test imports it, so a mutation inside the phone app
 // can only be caught by the phone's Jest suite; skipping Vitest for those saves minutes without losing a catch.

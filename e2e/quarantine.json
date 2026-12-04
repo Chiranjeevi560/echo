@@ -1,0 +1,16 @@
+{
+  "about": "Quarantined browser tests (ADR 0016). A test tagged with an entry's tag leaves that engine's blocking CI project and runs in the non-blocking quarantine job instead. scripts/quarantine.ts --check (npm run check) fails when an entry expires, lacks a bug link, or a quarantine tag is used without an entry.",
+  "entries": [
+    {
+      "tag": "@quarantine-firefox-axe",
+      "engine": "firefox",
+      "spec": "e2e/web.spec.ts",
+      "test": "appearance: the You page passes axe with Light chosen on a dark device and Dark on a light device",
+      "bug": "docs/WORK_LOG.md#firefox-axe-crash",
+      "knownError": "Page crashed",
+      "browserVersion": "159.0",
+      "since": "2026-12-04",
+      "expires": "2027-03-04"
+    }
+  ]
+}

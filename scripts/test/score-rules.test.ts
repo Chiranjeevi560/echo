@@ -56,6 +56,14 @@ describe('finding 3: --ci must name a run for this commit with every job', () =>
     expect(jobs.filter((j) => j.startsWith('mutation'))).toHaveLength(8);
     expect(jobs).not.toContain('scorecard'); expect(jobs).not.toContain('slow');
   });
+  it('leaves out only a job marked continue-on-error: true, the non-blocking quarantine job (ADR 0016)', () => {
+    expect(yml).toMatch(/^ {2}quarantine:\n[\s\S]*?^ {4}continue-on-error: true$/m);
+    expect(jobs).not.toContain('quarantine');
+    const y = (flag: string) => `on: push\njobs:\n  a:\n    runs-on: x\n${flag}    steps: []\n  b:\n    runs-on: x\n`;
+    expect(ciJobs(y('    continue-on-error: true\n'))).toEqual(['b']);
+    expect(ciJobs(y('    continue-on-error: false\n'))).toEqual(['a', 'b']);
+    expect(ciJobs(y(''))).toEqual(['a', 'b']);
+  });
   it('a run for other code scores 0 and fails, even if every job was green', () => {
     const m = ciMetric('46966458323', run('d5b3f33aaaa', jobs), 'b75eb85bbbb', jobs);
     expect(m).toMatchObject({ score: 0, pass: false, gate: true }); expect(m.value).toMatch(/WRONG COMMIT/);

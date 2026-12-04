@@ -973,3 +973,168 @@ three runs in a row. CI: see below.
 D02-04, D02-05, D02-06, D02-17, D02-18 and D02-21 stay PARTIAL. The phone is compared with the prototype only
 through its web build. Decisions 1 (build order) and 2 (flags default on) of the owner's 2026-12-04 note are not
 recorded or built; they wait for the owner's go-ahead in chat.
+
+<a id="firefox-axe-crash"></a>
+
+**Firefox crash in CI (run 47236835213), 2026-12-04: the Firefox axe crash.** Quarantined by the owner's decision
+(ADR 0016, `e2e/quarantine.json`, tag `@quarantine-firefox-axe`, expires 2027-03-04). The Firefox run of the
+appearance test (`e2e/web.spec.ts`, "appearance: System follows the device…") fails with `Page crashed`. The tables
+below were measured on the app and test of `be11125`.
+
+- *Where:* the CI image `mcr.microsoft.com/playwright:v1.65.2-noble` (Firefox 159.0 r1572, axe-core 4.14.1,
+  `@axe-core/playwright` 4.14.1), Postgres 17, under Colima. macOS Firefox does not launch here.
+- *Not memory:* the page process exits on signal 11, with Firefox at about 400 MB and 7.4 GB free.
+- *No newer Firefox:* Playwright 1.65.1, the newest release at least two weeks old, ships the same Firefox build.
+- *Method:* every number is crashes in 20 Linux Firefox runs, unless another total is shown. "Original test" means the
+  unchanged test; a throwaway copy was edited only inside the container and never entered the repo.
+
+**1. Subtraction from the original test**
+
+| Run | Change | Crashed |
+|---|---|---|
+| R0 | none | 8 |
+| R1 | no background-colour reads | 6 |
+| R2 | no "System is pressed" check | 5 |
+| R3 | no wait for animations before the scan | 7 |
+| R4 | axe replaced by reading every computed style, pseudo-elements included | 0 |
+| R5 | only the first theme switch and scan | 4 |
+
+**2. Isolated tests**
+
+| Test | Crashed |
+|---|---|
+| switch, then axe (stand-alone test) | 0 |
+| switch, then every computed style | 0 |
+| switch only, then 2.5 s and 10 frames | 0 |
+| Light saved before load on a dark device, no switch, then axe | 2 |
+| Dark saved before load on a dark device, no switch, then axe | 4 |
+
+**3. A test change that failed.** Clicking, checking, reloading, then scanning (every assertion kept) crashed 15 of 30,
+then 8 of 20, inside the scans after the reload. It is saved outside the repo and does not ship.
+
+**4. App changes that failed** (Wave 2C build): a forced style flush 6; a rebuilt stylesheet 9; a
+`<meta name="color-scheme">` 6; `#app` re-laid out as a block 12 of 25; `#app` hidden for one layout pass
+(`rebox()`) 11 of 25. Only re-rendering `#app` reached 0, and it loses what the person is doing. The `rebox()` work
+is saved as a patch outside the repo; none of it ships.
+
+**5. New CSS between `0123aa8` and `be11125`, one group turned off at a time** (original test, full axe scan)
+
+| Group turned off | Crashed |
+|---|---|
+| none (baseline) | 6 |
+| glass, the `backdrop-filter` block | 7 |
+| sheet rise and ring pulse animations (`linear()`) | 7 |
+| floating tab bar (`position:absolute`, z-index) | 6 |
+| SVG icons in the tab bar and Ghost button | 5 |
+| every `color-scheme` | not valid: 20 of 20 failed the background check before reaching axe |
+| new font stacks | 5 |
+| reduced-transparency and more-contrast media queries | 6 |
+
+No group reaches 0. The premise "2B green, 2C crashes" was also wrong: `0123aa8` has neither the appearance test nor
+the Light, Dark and System buttons, so the crashing test is new in 2C rather than a 2B test broken by a style.
+
+**6. Axe rules** (original test, only the named rules run)
+
+| Rules | Crashed |
+|---|---|
+| `color-contrast` | 0 |
+| `target-size` | 0 |
+| `css-orientation-lock` | 0 |
+| every tagged rule except `color-contrast` (69) | 10 |
+| `scrollable-region-focusable` | 5 |
+| `link-in-text-block` | 6 |
+| `p-as-heading` | 11 |
+| `label-content-name-mismatch` | 7 |
+| `avoid-inline-spacing` | 9 |
+| `nested-interactive` | 5 |
+| `aria-hidden-focus` | 6 |
+| first 30 of the other 60 rules | 7 |
+| last 30 of the other 60 rules | 12 |
+
+Single cheap rules crash on their own, and so do two rule sets with nothing in common. The trigger is not one rule. It
+is something axe does before or around any rule on this page (its setup and page walk); three rules happen not to
+crash.
+
+**7. Saved-theme comparison** (stand-alone test: dev session on a dark device, open You, set the arm's state, scan
+with `p-as-heading`, reload, set it again, scan again)
+
+| Arm | State | Crashed |
+|---|---|---|
+| T1 | Light saved by clicking it, theme styles intact | 0 |
+| T2 | System clicked, nothing saved, no `data-theme` | 1 (`page.reload: Target page… closed`) |
+| T3 | Light saved, every `:root[data-theme=…]` rule removed | 0 |
+| T4 | `data-theme=light` set by hand, no rule for it | 0 |
+
+The saved theme, its styles and the attribute are not the trigger: the arm without any of them is the only one that
+crashed. So the fix branch "rewrite the saved-theme styles" does not apply, and no app change is justified by the
+evidence.
+
+*Conclusion:* Firefox 159's page process crashes (SIGSEGV) at random while axe-core walks the You page. The rate is
+about 25–55% per run inside the original test and 0–20% in stand-alone tests of the same page. It needs axe (0 of 20
+without it), not a theme switch, not any one rule, and not any one new style. What makes the original test so much
+likelier to crash than the stand-alone tests is not established.
+
+*Smallest reproduction known* (needs the Echo test server that `e2e/web.spec.ts` starts):
+1. In the CI image above, run the original appearance test with the scan narrowed to one rule:
+   `new AxeBuilder({ page: p }).withRules(['p-as-heading']).analyze()`.
+2. `CI=1 npx playwright test e2e/web.spec.ts -g "appearance: System follows" --project=firefox --repeat-each=20`.
+3. Expected: 20 passed. Seen: 11 of 20 fail with `frame.evaluate: Page crashed` at the first scan, and Firefox logs
+   `process N exited on signal 11`.
+
+No standalone HTML page reproduces it yet: a static copy of the page with the same stylesheet passed 20 of 20.
+
+*Firefox bug draft (not filed):*
+> **Content process SIGSEGV while axe-core inspects the page (Firefox 159.0, Linux, Playwright Juggler).**
+> Firefox 159.0 build r1572 from Playwright 1.65.2, Ubuntu 24.04 (`mcr.microsoft.com/playwright:v1.65.2-noble`).
+> Running axe-core 4.14.1 through `@axe-core/playwright` on a small single-page app crashes the content process in
+> about half of runs (`frame.evaluate: Page crashed`; `[Parent …, IPC I/O Parent] WARNING: process … exited on
+> signal 11`). Memory use is about 400 MB with 7 GB free. The crash needs axe: reading `getComputedStyle` for every
+> element and pseudo-element on the same page never crashes (0/20). It happens with almost any single axe rule
+> (`p-as-heading` 11/20, `avoid-inline-spacing` 9/20), so it is in axe's shared page walk rather than one rule's
+> check. Chromium and WebKit run the same scans without crashing. A crash report or minidump would be attached;
+> none was collected because the Playwright build does not write them by default.
+> Steps: as in the reproduction above. A standalone page is not available yet.
+
+*Playwright issue draft (not filed):*
+> **[BUG] Firefox 159 page crashes (`frame.evaluate: Page crashed`, content process signal 11) during
+> `@axe-core/playwright` analyze().** Playwright 1.65.2 (also 1.65.1, same Firefox build r1572), `@axe-core/playwright`
+> 4.14.1, axe-core 4.14.1, Linux in `mcr.microsoft.com/playwright:v1.65.2-noble`, one worker, about 400 MB used and
+> 7 GB free. `new AxeBuilder({ page }).withRules(['p-as-heading']).analyze()` on a small single-page app fails in
+> about half of runs with `frame.evaluate: Page crashed` at `AxeBuilder.runPartialRecursive`, and the browser log shows
+> `WARNING: process … exited on signal 11`. Replacing axe with a full `getComputedStyle` walk of the same page never
+> crashes (0/20). Chromium and WebKit through the same Playwright never crash. It may be a Juggler or a Gecko issue;
+> filed here first because the browser build is Playwright's. Steps: the reproduction above; a standalone page is not
+> available yet.
+
+*Owner decision, 2026-12-04: quarantine* (ADR 0016), in the manner of Chromium's TestExpectations. No skip, retry or
+loosened assertion.
+- *Split:* the appearance test keeps every theme assertion and stays blocking in all three engines. The You page's two
+  axe scans (Light on a dark device, Dark on a light device) moved to their own test, tagged
+  `@all @quarantine-firefox-axe`: blocking in Chromium and WebKit, out of Firefox's blocking project only.
+- *Registry:* `e2e/quarantine.json`, bug link `docs/WORK_LOG.md#firefox-axe-crash`, known error `Page crashed`,
+  Firefox 159.0, 2026-12-04 to 2027-03-04. `npm run check` runs `scripts/quarantine.ts --check`, which fails on expiry
+  (from 2027-03-04), a missing or broken bug link, a wrong engine, a tag on the wrong test or a tag with no entry.
+- *CI:* a new `quarantine` job (`continue-on-error: true`) runs the quarantined test 20 times on every push.
+  `scripts/quarantine.ts --ci` counts runs, passes and known crashes into the job summary and
+  `reports/quarantine.json`; it fails the job on any other error or when nothing ran, and prints "remove quarantine"
+  when a newer Firefox passes 20 of 20. The scorecard's CI metric leaves out `continue-on-error` jobs.
+- *Proof, Linux CI image, working tree:*
+
+  | Check | Result |
+  |---|---|
+  | blocking appearance test, Firefox, 30 runs | 30 passed, 0 crashed |
+  | every blocking Firefox test | 7 of 7 passed; the quarantined scan is not among them |
+  | You page scans in Chromium and WebKit, 3 runs each | 6 of 6 passed |
+  | quarantine job, 20 runs, then `scripts/quarantine.ts --ci firefox` | 15 passed, 5 known crashes, 0 other errors; verdict passes |
+
+  Locally the same verdict fails loudly on a different error: macOS Firefox does not launch, and the script reported
+  `an error other than the known "Page crashed": … Failed to launch the browser process` and exited 1.
+- *Went wrong:* the first Linux run of the quarantine job counted 0 runs because my proof script passed
+  `--reporter=line`, which replaces the config's JSON reporter. The CI job passes no reporter; the re-run above used the
+  CI command exactly. One new mutation (the tag must sit on the named test) first survived; a test was added and it is
+  caught.
+- *Tests and mutations:* `scripts/test/quarantine.test.ts` (13 tests: registry rules, verdict, project wiring, the
+  check step) and a `ciJobs` test in `scripts/test/score-rules.test.ts`; 15 new mutations, 15 of 15 caught locally.
+  `npm run check` passes (Vitest 527 passed, 1 skipped as before: the vector-index test).
+
+Saved outside the repo in the session scratchpad: the `rebox()` patch, the failed reload test change, and every run log.
