@@ -105,7 +105,7 @@ Computed by `scripts/wave-score.ts` from results measured on this code; nothing 
 
 ## What this card covers: the wave's crosswalk rows
 
-The score above measures the code in CI. A brief item is **proven** only when every matrix control its crosswalk row names is VERIFIED_100. 1 of 8 rows are proven. Recomputed from the matrix at commit `8f5a0ef` on 2026-12-04 (`--refresh-crosswalk`); the measured sections above are unchanged.
+The score above measures the code in CI. A brief item is **proven** only when every matrix control its crosswalk row names is VERIFIED_100. 1 of 8 rows are proven. Recomputed from the matrix at commit `d598f8d` on 2026-12-04 (`--refresh-crosswalk`); the measured sections above are unchanged.
 
 | Ref | Brief item | Controls (matrix status) | Proven |
 |---|---|---|---|
