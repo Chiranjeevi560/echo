@@ -266,11 +266,12 @@ T rows are Part 14 of the brief and the register `docs/standards/BIG_THREE_PARIT
 | R5 | Collision commerce | D07-23 | 4 |
 | R6 | Interest model, retrieval, ranking and exploration for ads, each sleeping until its data threshold | D07-28, D07-29, D07-30, D07-33 | 4 |
 | R7 | Ad model ladder: shadow first, serve only after an A/B win | D07-32, D07-35 | 4 |
-| R8 | Advertiser measurement and brand-safety reporting without personal data | D07-34, D07-36 | 4 |
+| R8 | Advertiser console with reports from the money ledger, and invalid-traffic filtering before anything is billed | D07-34, D07-36 | 4 |
 | R9 | Culture Radar, artist insights and sponsored Echo Wrapped | D07-19, D07-24, D07-25 | 5B |
 | R10 | Content understanding and the taste model behind revenue | D06-18, D05-16, D06-19 | 3 |
 | R11 | Session signals under the legal memo | D05-14, D05-15 | 3 |
-| R12 | Purchases in the privacy policy and store labels; consent records for revenue features | D09-21, D09-20 | 3 |
+| R12 | Purchases listed in the store privacy labels and the consent ledger once paid extras turn on | D15-01, D15-02, D09-05 | 5B |
+| R13 | Purpose check at the data-access boundary; outside links in the system browser | D09-21, D09-20 | 3 |
 | T1 | Standards register imported from publishers, with a row-count check | D11-23, D11-24 | 5A |
 | T2 | Static security analysis on every push | D11-20 | 5A |
 | T3 | Automated dependency updates and the flaky-test policy | D11-21, D11-22 | 5A |

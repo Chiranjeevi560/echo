@@ -92,9 +92,10 @@ thing within 72 hours their cards stack into a **Friend Collision**.
 
 ## Part 2. Where Echo stands today (from the repository, 2026-12-04)
 
-Computed by `npm run matrix -- --write`: **43 / 100** over 246 controls (93 verified, 26 partial, 111 not started,
-16 external). It was 46 over 227 until the crosswalk (Part 13) added 19 controls for brief items nothing tracked;
-the drop is the scoreboard becoming complete, not lost work. The domain table below is the pre-crosswalk snapshot. This is *coverage of the whole plan*, not quality. Quality per wave is the wave scorecard
+Computed by `npm run matrix -- --write`: **40 / 100** over 288 controls (96 verified, 28 partial, 148 not started,
+16 external), as of 2026-12-05. It was 46 over 227 until the crosswalk (Part 13) added 19 controls for brief items
+nothing tracked, and 44 over 247 until ADR 0017 and the standards register added 41 more; each drop is the
+scoreboard becoming complete, not lost work. The domain table below is the pre-crosswalk snapshot. This is *coverage of the whole plan*, not quality. Quality per wave is the wave scorecard
 (Wave 2B: 100 on CI run 47226794192 after the close-out, for what CI measures; see Part 13 for which rows that proves). Re-run the matrix for the current number; this table is a snapshot.
 
 | Domain | Score | Domain | Score |
@@ -291,7 +292,7 @@ Build:
 4. API contracts: one request clock (`app.clock()`); `{ error, message }` envelopes; `Idempotency-Key` on every
    mutation; transactional outbox drained with `FOR UPDATE SKIP LOCKED`; OpenAPI 3.1 generated and drift-checked;
    RFC `Deprecation` and `Sunset` headers; typed feature flags (`FF_ADS_*`, `FF_TASTE_TWIN`, `FF_CULTURE_RADAR`
-   off by default); ADR index.
+   on by default as kill switches, never standing in for consent, ADR 0015); ADR index.
 5. *Added* repository governance: branch protection on `main` (CI required, no force push), CODEOWNERS for
    migrations and security code, automated dependency updates (Renovate or Dependabot), signed commits once the
    owner sets up keys.
@@ -404,7 +405,7 @@ Tests: `fast-check` proof that no feature is newer than its label; 1,000-bot Syb
 benchmark; online lookup benchmark; 1,000-trial A/A peeking simulation with false positives at most 0.05;
 mutations on every rule.
 
-### Phase 6. Monetization, ads and Culture Radar (Wave 4, flags off by default)
+### Phase 6. Monetization, ads and Culture Radar (Wave 4; flags on by default as kill switches, each person's ads consent decides, ADR 0015)
 
 Build: FTRL-Proximal CTR/CVR; PAVA isotonic calibration (ECE under 0.015); delayed-feedback CVR; PID budget pacing;
 GSP or VCG auction with reserve prices; at most one Sponsored card per page; frequency caps (3 a day, 7 a week,

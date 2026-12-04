@@ -31,4 +31,6 @@ Standards go to `docs/standards/REGISTER_GAPS.md` instead.
 
 ## Unscheduled
 
-(empty)
+- Brand-safety reporting for advertisers (where their ads ran, by aggregate content category, never by person).
+  No control covers it yet (review of Wave 2C, finding 8). Decide at the Wave 4 boundary: a new D07 control or
+  part of D07-34.

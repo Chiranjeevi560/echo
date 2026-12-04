@@ -1266,3 +1266,28 @@ check docs, never application code or tests".
 **Open:** the score fell from 44 to 40 because 41 unbuilt controls were added; nothing verified changed.
 `FF_PAID_EXTRAS` off by default is a Wave 5B build item (ADR 0017), checked by the reviewer.
 Next: the review of everything after `504a839`, then Wave 5A from the WORKFLOW.md template.
+
+**CI for the boundary docs commit:** run 47416408175 on `7d7df4d`: all 13 jobs green.
+
+## 2026-12-05: Wave 2C review received; advisor fixes its own doc findings
+
+**Asked:** independent review of everything after `504a839` (reviewer chat, read-only).
+
+**Result:** `docs/reviews/wave-2c.md`: 0 High, 2 Medium, 9 Low; gates 4 and 6 fail (findings 1 and 2). The reviewer
+ran `npm run check`, `npm run e2e` (46 of 46, Chromium), the mutation dry run (389, 0 stale), the flag and consent
+mutations (13 of 13 caught) and rebuilt the scorecard from run 47395455814's artifacts (matches on every measured
+line). The advisor checked findings 1, 2, 7, 8 and 10 against the files: all hold.
+
+**Done by the advisor (its own docs, before Wave 5A starts):**
+- Finding 7: the brief's Phase 1 item 4 and Phase 6 heading now say flags are on by default as kill switches
+  (ADR 0015); Part 2 now gives 40 over 288 controls.
+- Finding 8: crosswalk R8 now describes what D07-34 and D07-36 cover; R12 now names the store labels and consent
+  ledger (D15-01, D15-02, D09-05, Wave 5B); the purpose check and system-browser links moved to a new row R13.
+  Brand-safety reporting has no control yet; it is in `docs/BACKLOG.md` (Unscheduled) for the Wave 4 boundary.
+- The review report is committed as the reviewer wrote it.
+
+**Checked:** `node scripts/crosswalk-check.ts` (ok); `npm run check`: passed (Vitest 528 passed, 1 skipped; Jest 147).
+
+**Open, for the Wave 5A builder, in this order:** findings 1 and 2 (they reopen gates 6 and 4), then 3, 5, 6, 10 and
+11. Finding 4 is Wave 5B (D07-27). Finding 9 (brand fonts named but not shipped): the brief already says system fonts;
+the builder removes the unused names unless the owner asks for self-hosted fonts.
