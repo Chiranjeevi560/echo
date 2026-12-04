@@ -1367,3 +1367,7 @@ passed and left none behind.
 **Open:** finding 4 is Wave 5B (D07-27). The mutation runner leaks test Postgres servers when it stops a test run
 (above); for the advisor's backlog, not fixed in this wave. `docs/BACKLOG.md`'s first Wave 5A item (this WebKit test) is done; the
 advisor removes it at the boundary.
+
+**CI for the close:** run 47441207242 on `ed21819`: all 13 jobs green (check, browser in all three engines, eight
+mutation shards, native config, quarantine, scorecard). Quarantine: 20 runs, 18 passed, 2 known crashes (rate 0.1,
+recorded 0.35), 0 other errors.
