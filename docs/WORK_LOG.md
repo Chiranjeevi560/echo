@@ -1227,4 +1227,8 @@ Keep the 8 KB CSS and 5 KB extension budgets.
 **Continuity:** no new table. `feature_flags` was already in export, deletion and continuity. No consent default
 changed.
 
-**Open:** D01-11 goes back to VERIFIED_100 in the commit after a green CI run on this one.
+**CI:** run 47403138588 on `4ffcccd`: all 13 jobs green, mutation shards included. The quarantine job: 20 Firefox
+runs, 13 passed, 7 known crashes, 0 other errors. D01-11 is back to VERIFIED_100, citing this run.
+
+**Open:** nothing for Wave 2C or ADR 0015. The Firefox axe quarantine expires 2027-03-04, and `npm run check` fails
+from that day on. Next by ADR 0015's order: Wave 5A.
