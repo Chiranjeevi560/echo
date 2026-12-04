@@ -25,7 +25,7 @@ sprint (see `CLAUDE.md`). First audit: 2026-12-02, at commit `9c737b4` plus the 
 <!-- scores:start -->
 | Domain | Controls | Verified | Partial | Not started | External | Score |
 |---|---|---|---|---|---|---|
-| D01 Product core and architecture | 14 | 14 | 0 | 0 | 0 | 100 |
+| D01 Product core and architecture | 14 | 13 | 1 | 0 | 0 | 96 |
 | D02 Native mobile craft and OS integration | 22 | 2 | 15 | 4 | 1 | 36 |
 | D03 Web, edge and browser extension | 16 | 12 | 1 | 1 | 2 | 78 |
 | D04 Data platform and storage | 14 | 12 | 0 | 2 | 0 | 86 |
@@ -40,7 +40,7 @@ sprint (see `CLAUDE.md`). First audit: 2026-12-02, at commit `9c737b4` plus the 
 | D13 Observability and dashboards | 11 | 2 | 1 | 8 | 0 | 22 |
 | D14 Discovery, growth, SEO, GEO and ASO | 14 | 0 | 0 | 14 | 0 | 0 |
 | D15 Store release, FinOps, i18n and readiness | 16 | 0 | 2 | 11 | 3 | 5 |
-| **All** | 247 | 96 | 27 | 108 | 16 | **44** |
+| **All** | 247 | 95 | 28 | 108 | 16 | **43** |
 <!-- scores:end -->
 
 ## Owner decisions
@@ -64,7 +64,7 @@ notification access versus automatic capture (ADR 0007).
 | D01-08 | Typed error envelope | Every error is `{ error: CODE, message }` with a code from a shared list; a test sweeps routes for it | VERIFIED_100 | P1 | CI run 46966458323 on `d5b3f33`, all jobs green. `packages/shared/src/contracts/errors.ts`; one handler sends `{ error, message }`; a sweep test hits every route |
 | D01-09 | Idempotency keys on every mutation | `Idempotency-Key` replays return the first response; a property test replays random requests | VERIFIED_100 | P1 | CI run 46966458323 on `d5b3f33`, all jobs green. `Idempotency-Key` on signed-in mutations (`idempotency.ts`, `app.idempotency_keys`); replay, reuse, race and fast-check property tests; web and phone send keys |
 | D01-10 | Transactional outbox for side effects | Side effects written in the same transaction and delivered at least once by a worker; crash test | VERIFIED_100 | P2 | CI run 46966458323 on `d5b3f33`, all jobs green. `app.outbox_events` written by triggers in the same transaction; one event per transaction with SKIP LOCKED; crash, concurrency and partial-failure tests |
-| D01-11 | Feature flags | Typed flags, default off, changes audited; `FF_ADS_*` flags exist and are tested off by default | VERIFIED_100 | P1 | CI run 46966458323 on `d5b3f33`, all jobs green. `app.feature_flags`, six `FF_*` flags off by default; moderator-only, step-up, audited; database and API tests |
+| D01-11 | Feature flags | Typed flags, default on as kill switches (ADR 0015), changes audited; an on flag never bypasses consent, proven by a flags-on-versus-off consent trace | PARTIAL | P1 | Redefined by ADR 0015 (owner, 2026-12-04): was default off, VERIFIED_100 on CI run 46966458323. Now migration 0010 and `flagState` make every flag on unless a moderator turns it off (moderator-only, step-up, audited); database and API tests; "flags on never bypass consent" in `apps/api/test/api.test.ts` with nine mutations in `db/test/mutate.ts`. Waits for a green CI run. |
 | D01-12 | Every decision recorded | An ADR exists for each architectural choice and an index lists them | VERIFIED_100 | P1 | CI run 46966458323 on `d5b3f33`, all jobs green. `docs/adr/README.md` indexes every ADR (0001 to 0012 at the Wave 2B close-out); `apps/api/test/architecture.test.ts` fails when one is missing |
 | D01-13 | No hard-coded vendor in domain code | Lint bans vendor SDK imports outside adapters | VERIFIED_100 | P1 | CI run 46966458323 on `d5b3f33`, all jobs green. Lint bans `pg`, `jose`, WebAuthn, PGlite and other SDKs outside `infrastructure/adapters`; negative tests |
 | D01-14 | One request clock | Every request reads time from `app.clock()`, set once per transaction to the request time, so the server and the database agree across midnight | VERIFIED_100 | P1 | CI run 47199487626 on `80de8e3`, all 12 jobs green. `apps/api/test/ports.test.ts` "sets the database clock to the request time"; `apps/api/test/api.test.ts` midnight boundary (23:59 to 00:01 in Kolkata); four mutations replacing `app.clock()` with `now()` caught (`db/test/mutate.ts`). Added at the Wave 2B close-out (final review, finding 6): crosswalk row P1.4a named the ingest clamp D05-05 instead |

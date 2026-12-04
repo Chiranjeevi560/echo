@@ -35,7 +35,7 @@ every partition and would delete the wrong rows.
 - The outbox is written by triggers in the same transaction as the card or message. The worker claims rows with
   `SKIP LOCKED` and keeps them locked until it commits, so delivery is at least once and a crash loses nothing.
   Push recipients follow feed visibility, mutes and blocks.
-- Flags default off and only a moderator, freshly signed in, can change one; every change is audited.
+- Flags default off and only a moderator, freshly signed in, can change one; every change is audited. (Default off superseded by ADR 0015: flags now default on; consent is unchanged.)
 
 ## Live threads, timeouts, replicas
 

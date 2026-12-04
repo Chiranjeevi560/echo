@@ -644,15 +644,18 @@ describe('wave 2A: replica seam and flags', () => {
       expect((await pgDatabase(api).asUser(a, at, (c) => c.query("SELECT current_setting('application_name') n"), { readOnly: true })).rows[0].n).not.toBe('replica');
     } finally { await replica.end(); }
   });
-  it('flags default off; only a moderator changes them, and each change is audited', async () => {
-    expect((await asUser(api, a, (c) => c.query('SELECT * FROM app.flags()'))).rows.every((f) => f.enabled === false)).toBe(true);
-    await expect(asUser(api, a, (c) => c.query("SELECT app.set_flag('FF_TASTE_TWIN', true)"))).rejects.toThrow(/moderators only/);
+  it('flags default on (ADR 0015); only a moderator changes them, and each change is audited', async () => {
+    expect((await asUser(api, a, (c) => c.query('SELECT * FROM app.flags()'))).rows.every((f) => f.enabled === true)).toBe(true);
+    // A flag added later is on too, unless a moderator turns it off.
+    expect((await owner.query("INSERT INTO app.feature_flags (name) VALUES ('FF_LATER_FEATURE') RETURNING enabled")).rows[0].enabled).toBe(true);
+    await owner.query("DELETE FROM app.feature_flags WHERE name = 'FF_LATER_FEATURE'");
+    await expect(asUser(api, a, (c) => c.query("SELECT app.set_flag('FF_TASTE_TWIN', false)"))).rejects.toThrow(/moderators only/);
     await owner.query('INSERT INTO app.moderators VALUES ($1)', [a]);
-    await asUser(api, a, (c) => c.query("SELECT app.set_flag('FF_TASTE_TWIN', true)"));
-    await expect(asUser(api, a, (c) => c.query("SELECT app.set_flag('FF_NOPE', true)"))).rejects.toThrow(/no such flag/);
-    expect((await owner.query("SELECT enabled, updated_by FROM app.feature_flags WHERE name='FF_TASTE_TWIN'")).rows[0]).toEqual({ enabled: true, updated_by: String(a) });
-    expect((await owner.query("SELECT action, payload FROM app.audit_chain WHERE stream='FLAGS' ORDER BY seq DESC LIMIT 1")).rows[0]).toEqual({ action: 'ENABLE', payload: { flag: 'FF_TASTE_TWIN' } });
-    expect((await owner.query("SELECT app.audit_verify('FLAGS') ok")).rows[0].ok).toBe(true);
     await asUser(api, a, (c) => c.query("SELECT app.set_flag('FF_TASTE_TWIN', false)"));
+    await expect(asUser(api, a, (c) => c.query("SELECT app.set_flag('FF_NOPE', false)"))).rejects.toThrow(/no such flag/);
+    expect((await owner.query("SELECT enabled, updated_by FROM app.feature_flags WHERE name='FF_TASTE_TWIN'")).rows[0]).toEqual({ enabled: false, updated_by: String(a) });
+    expect((await owner.query("SELECT action, payload FROM app.audit_chain WHERE stream='FLAGS' ORDER BY seq DESC LIMIT 1")).rows[0]).toEqual({ action: 'DISABLE', payload: { flag: 'FF_TASTE_TWIN' } });
+    expect((await owner.query("SELECT app.audit_verify('FLAGS') ok")).rows[0].ok).toBe(true);
+    await asUser(api, a, (c) => c.query("SELECT app.set_flag('FF_TASTE_TWIN', true)"));
   });
 });

@@ -15,7 +15,7 @@ const A = 'packages/shared/src/math/anomalyCusumEwma.ts', C = 'packages/shared/s
   OB = 'apps/mobile/src/offline/outbox.ts', CI_ = 'apps/mobile/src/offline/cipher.ts', SI = 'apps/mobile/src/shareInbox.ts', SC = 'apps/mobile/src/screens.tsx',
   NO = 'apps/mobile/src/notifications.ts', AC = 'apps/mobile/app.config.ts', WS = 'apps/mobile/plugins/withShare.ts', UI = 'apps/mobile/src/ui.tsx', BIO = 'apps/mobile/src/biometric.ts', APPX = 'apps/mobile/App.tsx',
   PS = 'db/migrations/0008_push_session.sql', LDB = 'apps/mobile/src/offline/db.ts', SE = 'apps/mobile/src/session.ts',
-  SSRF = 'apps/api/src/infrastructure/adapters/http/safeFetch.ts', SR = 'scripts/score-rules.ts', WSC = 'scripts/wave-score.ts', RP = 'scripts/report.ts', GS = 'e2e/global-setup.ts', CS = 'scripts/check-steps.ts', V9 = 'db/migrations/0009_deleted_sessions.sql', CWC = 'scripts/crosswalk-check.ts', MT = 'scripts/mutation-targets.ts', QR = 'scripts/quarantine.ts', PWC = 'playwright.config.ts',
+  SSRF = 'apps/api/src/infrastructure/adapters/http/safeFetch.ts', SR = 'scripts/score-rules.ts', WSC = 'scripts/wave-score.ts', RP = 'scripts/report.ts', GS = 'e2e/global-setup.ts', CS = 'scripts/check-steps.ts', V9 = 'db/migrations/0009_deleted_sessions.sql', CWC = 'scripts/crosswalk-check.ts', MT = 'scripts/mutation-targets.ts', QR = 'scripts/quarantine.ts', PWC = 'playwright.config.ts', V10 = 'db/migrations/0010_flags_default_on.sql', ING = 'apps/api/src/modules/ingestion/http.ts',
   CT = 'packages/shared/src/contracts/api.ts', LK = 'apps/mobile/src/look.tsx', TH = 'apps/mobile/src/theme.ts', WEB = 'apps/web/src/app.ts', CSS = 'apps/web/src/app.css', SWF = 'apps/web/src/sw.ts', BLD = 'apps/web/build.ts';
 /* An entry is [file, text, replacement] and, for code only a browser test can reach (the web app), a fourth item:
    the Playwright test names (a -g pattern) that must catch it. Those run in Chromium after a fresh web build. */
@@ -99,7 +99,7 @@ const M: ([string, string, string] | [string, string, string, string])[] = [
   [S, "if (e.code === '57014') return fail(rep, 503, 'UNAVAILABLE');", ''], [S, 'rep.code(status).send({ error: code, message: ERRORS[code], ...extra })', 'rep.code(status).send({ error: code, ...extra })'],
   [O, 'AND NOT EXISTS (SELECT 1 FROM app.mutes m WHERE m.muter_id = app.uid() AND m.muted_id = t.user_id) ORDER BY t.message_id LIMIT 100', 'ORDER BY t.message_id LIMIT 100'],
   [O, "if (!visible) throw new HttpError(404, 'NOT_FOUND');", ''],
-  [DEP, 'if (!(n.sunsetAt.getTime() > n.deprecatedAt.getTime())) throw', 'if (false) throw'], [FL, 'r.enabled === true', 'true'],
+  [DEP, 'if (!(n.sunsetAt.getTime() > n.deprecatedAt.getTime())) throw', 'if (false) throw'], [FL, 'r.enabled === false', 'false'],
   [VS, '    if (i === skip) continue;\n', ''], [VS, 'for (const key of [h, ...Array.from({ length: this.bits }, (_, b) => h ^ (1 << b))])', 'for (const key of [h])'],
   [ESL, 'const firewall = { group: COMMERCE,', "const firewall = { group: ['**/nothing-here'],"], [PL, "await db.exec('SET ROLE echo_api');", ''],
   // Wave 2B: continuity gate, phone offline store and outbox, share inbox, step-up, notifications, native config.
@@ -278,6 +278,16 @@ const M: ([string, string, string] | [string, string, string, string])[] = [
   [PWC, ", grep: /@all/, grepInvert: out('firefox') }", ', grep: /@all/ }'], [PWC, ", grepInvert: out('chromium') }", ", grepInvert: /@quarantine-/ }"],
   [SR, ' && !nonBlocking.includes(t)', ''], [SR, "t === 'quarantine' && /^ {4}continue-on-error", '/^ {4}continue-on-error'], [SR, '/^ {4}continue-on-error: true\\s*$/m', '/continue-on-error/'],
   [CS, "  ['quarantine', 'node scripts/quarantine.ts --check'],\n", ''],
+  // ADR 0015: flags default on, and a flag never stands in for consent. The last six make one consent check give way
+  // when any flag is on; "flags on never bypass consent" (apps/api/test/api.test.ts) must catch each.
+  [V10, 'ALTER COLUMN enabled SET DEFAULT true', 'ALTER COLUMN enabled SET DEFAULT false'], [V10, 'UPDATE app.feature_flags SET enabled = true WHERE updated_by IS NULL;', ''],
+  [FL, '[f, !off.has(f)]', '[f, rows.some((r) => r.name === f && r.enabled === true)]'],
+  [ING, 'if (u.ghost_mode) throw', "if (u.ghost_mode && !(await c.query('SELECT 1 FROM app.flags() WHERE enabled')).rowCount) throw"],
+  [ING, 'if (!u.taste_consent) throw', "if (!u.taste_consent && !(await c.query('SELECT 1 FROM app.flags() WHERE enabled')).rowCount) throw"],
+  [ING, 'if (g.sensitive && !u.sensitive_consent) throw', "if (g.sensitive && !u.sensitive_consent && !(await c.query('SELECT 1 FROM app.flags() WHERE enabled')).rowCount) throw"],
+  [V, "u.ads_consent AND p_source = 'APP'", "(u.ads_consent OR EXISTS (SELECT 1 FROM app.flags() f WHERE f.enabled)) AND p_source = 'APP'"],
+  [V, 'WHERE u.sensitive_consent OR NOT e.sensitive', 'WHERE u.sensitive_consent OR NOT e.sensitive OR EXISTS (SELECT 1 FROM app.flags() f WHERE f.enabled)'],
+  [T, 'partner_consent = t AND NOT p_gpc AND', 'partner_consent = t AND (NOT p_gpc OR EXISTS (SELECT 1 FROM app.flags() f WHERE f.enabled)) AND'],
 ];
 // Vitest leaves apps/mobile out (vitest.config.ts) and no Vitest test imports it, so a mutation inside the phone app
 // can only be caught by the phone's Jest suite; skipping Vitest for those saves minutes without losing a catch.

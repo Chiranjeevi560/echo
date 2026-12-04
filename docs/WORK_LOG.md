@@ -1198,3 +1198,33 @@ Commits: `504a839`, `9d989c4`, `0123aa8`, `be11125`, `fc5dc64`, `d0dce99`, and t
 
 **Open:** ADR 0015 (the owner's build order and flags-on decisions) is next, in its own commit. The Firefox quarantine
 expires 2027-03-04. Nothing ran on a real phone.
+
+## 2026-12-05: ADR 0015, the owner's build order and flags-on decisions
+
+**Asked (owner, 2026-12-04):** after Wave 2C's CI is green, record two decisions in a new ADR. First, build every wave
+straight through (2C, 5A, 6, 3, 4, 5B) and launch when the owner's accounts and lawyer are ready. Second, every
+feature flag defaults to on with consent defaults unchanged, plus the test that an on flag never bypasses consent.
+Keep the 8 KB CSS and 5 KB extension budgets.
+
+**Done:**
+- `docs/adr/0015-straight-through-and-flags-on.md`, indexed. It supersedes the brief's launch-first order (Part 1.2,
+  Part 10 rows) and "flags default off" (ADR 0008 is annotated). The CSS and extension budgets are unchanged.
+- Migration `0010_flags_default_on.sql`: `enabled` defaults to true; flags no moderator has set are turned on, and a
+  moderator's off stays off. `flagState` reads a flag with no row as on.
+- Tests: the database and API flag tests now expect on by default; a moderator turns a flag off (step-up, audited
+  `DISABLE`); a later flag row defaults on; a missing row reads on. New "flags on never bypass consent"
+  (`apps/api/test/api.test.ts`) traces no-choice, Ghost Mode, sensitive, no-ads, extension and `Sec-GPC: 1` people
+  with every flag off and then every flag on. The traces must be identical, and each pinned value shows consent
+  holding.
+- Mutations: 9 new. Two break the default, one makes a missing row read off, and six make a consent check give way
+  when any flag is on (Ghost Mode, taste and sensitive consent on capture, sensitive events, ads eligibility, GPC).
+  One old mutation was retargeted to the new `flagState`. Filtered run: 11 of 11 caught.
+- Matrix: D01-11 is redefined ("default on as kill switches; an on flag never bypasses consent") and is PARTIAL until
+  CI passes on this commit; the score reads 43 until then. Crosswalk P1.4g now names ADR 0015.
+
+**Checked:** `npm run check` passes (Vitest 528 passed, 1 skipped as before). The flag tests ran locally.
+
+**Continuity:** no new table. `feature_flags` was already in export, deletion and continuity. No consent default
+changed.
+
+**Open:** D01-11 goes back to VERIFIED_100 in the commit after a green CI run on this one.

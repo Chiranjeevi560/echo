@@ -69,7 +69,7 @@ Wave column: `1` (Wave 1, Sprint 1, 1.5), `2A`, `2B`, `2C`, `5A`, `6`, `L` (laun
 | P1.4d | Transactional outbox | D01-10 | 2A |
 | P1.4e | OpenAPI 3.1 with drift check | D01-07 | 2A |
 | P1.4f | Deprecation and sunset headers | D01-06 | 2A |
-| P1.4g | Typed feature flags, ads and twin off by default | D01-11 | 2A |
+| P1.4g | Typed feature flags (default on as kill switches, consent unchanged: ADR 0015) | D01-11, ADR 0015 | 2A |
 | P1.4h | ADR index | D01-12 | 1 |
 | P1.5 | Branch protection, CODEOWNERS, dependency updates | D11-19 | 5A |
 

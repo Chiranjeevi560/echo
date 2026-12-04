@@ -748,17 +748,61 @@ describe('wave 2A: API platform', () => {
     expect((await call('POST', '/v1/auth/logout', a.ck, {})).status).toBe(200);
     expect((await owner.query('SELECT 1 FROM app.push_tokens WHERE token=$1', [t])).rowCount).toBe(0);
   });
-  it('flags read off by default; only a freshly signed-in moderator changes one', async () => {
+  it('flags read on by default (ADR 0015); only a freshly signed-in moderator turns one off', async () => {
     const a = await user(), mod = await user();
-    expect((await call('GET', '/v1/flags', a.ck)).body.flags).toEqual({ FF_ADS_SERVING: false, FF_ADS_AUDIENCES: false, FF_ADS_RETARGETING: false, FF_ADS_PARTNER_EXCHANGE: false, FF_TASTE_TWIN: false, FF_CULTURE_RADAR: false });
-    expect((await call('PUT', '/v1/ops/flags/FF_CULTURE_RADAR', a.ck, { enabled: true })).status).toBe(403);
+    expect((await call('GET', '/v1/flags', a.ck)).body.flags).toEqual({ FF_ADS_SERVING: true, FF_ADS_AUDIENCES: true, FF_ADS_RETARGETING: true, FF_ADS_PARTNER_EXCHANGE: true, FF_TASTE_TWIN: true, FF_CULTURE_RADAR: true });
+    expect((await call('PUT', '/v1/ops/flags/FF_CULTURE_RADAR', a.ck, { enabled: false })).status).toBe(403);
     await owner.query('INSERT INTO app.moderators VALUES ($1)', [mod.id]);
     await owner.query("UPDATE app.sessions SET auth_at = now() - interval '301 seconds' WHERE user_id=$1", [mod.id]);
-    expect((await call('PUT', '/v1/ops/flags/FF_CULTURE_RADAR', mod.ck, { enabled: true })).body.error).toBe('STEP_UP');
+    expect((await call('PUT', '/v1/ops/flags/FF_CULTURE_RADAR', mod.ck, { enabled: false })).body.error).toBe('STEP_UP');
     await owner.query('UPDATE app.sessions SET auth_at = now() WHERE user_id=$1', [mod.id]);
-    expect((await call('PUT', '/v1/ops/flags/FF_CULTURE_RADAR', mod.ck, { enabled: true })).body.flags.FF_CULTURE_RADAR).toBe(true);
-    expect((await call('PUT', '/v1/ops/flags/FF_NOT_REAL', mod.ck, { enabled: true })).status).toBe(400);
-    await call('PUT', '/v1/ops/flags/FF_CULTURE_RADAR', mod.ck, { enabled: false });
+    expect((await call('PUT', '/v1/ops/flags/FF_CULTURE_RADAR', mod.ck, { enabled: false })).body.flags.FF_CULTURE_RADAR).toBe(false);
+    expect((await call('PUT', '/v1/ops/flags/FF_NOT_REAL', mod.ck, { enabled: false })).status).toBe(400);
+    await call('PUT', '/v1/ops/flags/FF_CULTURE_RADAR', mod.ck, { enabled: true });
+    // A flag with no row reads as on: only an explicit off turns a feature off.
+    const row = (await owner.query("DELETE FROM app.feature_flags WHERE name = 'FF_CULTURE_RADAR' RETURNING *")).rows[0];
+    try { expect((await call('GET', '/v1/flags', a.ck)).body.flags.FF_CULTURE_RADAR).toBe(true); }
+    finally { await owner.query('INSERT INTO app.feature_flags (name, enabled, updated_at, updated_by) VALUES ($1, $2, $3, $4)', [row.name, row.enabled, row.updated_at, row.updated_by]); }
+  });
+  // ADR 0015: a flag never stands in for consent. Everything a person who has not agreed to a purpose can do is traced
+  // with every flag off and again with every flag on; the two traces must be identical, and each must show consent
+  // holding (ADR 0003): no capture or event before a choice, none in Ghost Mode, nothing sensitive without its own
+  // consent, no ads eligibility without ads consent or from the extension, no partner sharing under Sec-GPC: 1.
+  it('flags on never bypass consent: every flag on is traced exactly as every flag off', async () => {
+    const setAll = (on: boolean) => owner.query('UPDATE app.feature_flags SET enabled = $1', [on]);
+    const mine = async (u: U) => (await owner.query('SELECT (SELECT count(*) FROM app.captures WHERE user_id=$1)::int c, (SELECT count(*) FROM app.user_behavior_events WHERE user_id=$1)::int e', [u.id])).rows[0];
+    const trace = async () => {
+      const t: Record<string, unknown> = {};
+      const none = await user(null); // no choice made yet
+      t.noChoice = [(await cap(none)).body.error, (await call('POST', '/v1/events', none.ck, { events: [ev()] })).status, await mine(none)];
+      const ghost = await user({ taste: true, ghost: true });
+      t.ghost = [(await cap(ghost)).body.error, (await call('POST', '/v1/events', ghost.ck, { events: [ev()] })).body.stored ?? null, await mine(ghost)];
+      const taste = await user(); // taste only: no ads, partner or sensitive consent
+      t.sensitive = [(await call('POST', '/v1/capture', taste.ck, { url: 'https://youtu.be/abcdef1', title: 'My therapy' })).body.error,
+        (await call('POST', '/v1/events', taste.ck, { events: [ev({ type: 'SEARCH', query: 'depression help' })] })).status, await mine(taste)];
+      await call('POST', '/v1/events', taste.ck, { events: [ev({ type: 'DWELL', dwell_ms: 900, card_id: 1 })] });
+      t.noAds = (await stored(taste)).map((x) => x.ads_eligible);
+      const ext = await user({ taste: true, ads: true });
+      const token = (await call('POST', '/v1/extension/token', ext.ck)).body.token;
+      await call('POST', '/v1/events', {}, { events: [ev({ type: 'REPLAY' })] }, { authorization: `Bearer ${token}`, origin: 'chrome-extension://abc' });
+      t.extension = (await stored(ext)).map((x) => [x.source, x.ads_eligible]);
+      const gpc = await user({ taste: true });
+      t.gpc = [(await call('PUT', '/v1/privacy', gpc.ck, { partner: true }, { 'sec-gpc': '1' })).body.partner,
+        (await call('GET', '/v1/me', gpc.ck, undefined, { 'sec-gpc': '1' })).body.privacy.partner];
+      return t;
+    };
+    try {
+      await setAll(false); const off = await trace();
+      await setAll(true); const on = await trace();
+      expect(on).toEqual(off);
+      expect(on).toEqual({
+        // Events before a choice and sensitive searches are accepted and dropped (200, nothing stored); Ghost Mode stores 0.
+        noChoice: ['CONSENT_NEEDED', 200, { c: 0, e: 0 }],
+        ghost: ['GHOST_MODE', 0, { c: 0, e: 0 }],
+        sensitive: ['SENSITIVE_CONSENT_NEEDED', 200, { c: 0, e: 0 }],
+        noAds: [false], extension: [['EXTENSION', false]], gpc: [false, false],
+      });
+    } finally { await setAll(true); }
   });
   it('a live thread streams new messages to friends, respects mutes, resumes from Last-Event-ID, and hides unseen threads', async () => {
     const x = await user(), y = await user(), z = await user();

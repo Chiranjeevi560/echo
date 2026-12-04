@@ -70,8 +70,11 @@ thing within 72 hours their cards stack into a **Friend Collision**.
 
 ### 1.2 Owner decisions made so far (keep them)
 
-- **Order is launch-first:** Wave 2B, then **Wave 2C (design fidelity)**, then **Wave 5A** (launch-critical half of
-  Wave 5), then **Wave 6** (OWASP and security audit), then **launch**, then Wave 3 (ML), Wave 4 (ads), Wave 5B.
+- **Order is straight through (ADR 0015):** Wave 2C, then **Wave 5A**, **Wave 6**, **Wave 3**, **Wave 4** and
+  **Wave 5B**, with no pause for launch. Launch happens when the owner's accounts, domain, counsel and beta testers
+  are ready, whichever wave is being built then. (This replaced the earlier launch-first order.)
+- **Feature flags default on (ADR 0015):** every flag is a kill switch a moderator can turn off. A flag never stands
+  in for consent: Personalization, Ads and Partner still start off for every person (ADR 0003).
 - **Workflow:** one builder chat and one reviewer chat per wave, in the same folder. The next builder fixes the
   reviewer's findings first. Scorecards are computed, never typed.
 - **UI foundation:** `prototype/echo.html` is the look of Echo. Match it, with small upgrades. Show only real data.
@@ -625,11 +628,11 @@ with the exact owner action. Build the code side behind ports now (autonomy rule
 
 | When | Software | Infrastructure | Operations, legal, people |
 |---|---|---|---|
-| Now (Wave 2C) | Design fidelity to the prototype; clear validation errors; designed screen states | - | - |
-| Next (Wave 5A) | Legal workflows, opt-in public cards, SEO, store pack, observability, version gate, crash port | Domain and hosting when the owner is ready | Legal drafts for counsel |
+| Done (Wave 2C) | Design fidelity to the prototype; clear validation errors; designed screen states | - | - |
+| Now (Wave 5A) | Legal workflows, opt-in public cards, SEO, store pack, observability, version gate, crash port | Domain and hosting when the owner is ready | Legal drafts for counsel |
 | Before launch (Wave 6) | OWASP maps, audit, fuzzing, attestation, Access Transparency, restore drill | Managed Postgres with PITR, CDN | Pen test, counsel review, store accounts, beta with 12+ testers |
 | 100k people | Wave 3 ranking and experiments; anchored audit chain; KMS live | Read replica; Redis adapter if needed | On-call rota, part-time moderators, support inbox |
-| 1M people | Wave 4 ads (flags on gradually); DP Culture Radar | Partitioning review, queue adapter, multiple zones | Moderation team, transparency reports; India officers at 5M |
+| 1M people | Wave 4 ads (flags on by default, each person's ads consent decides); DP Culture Radar | Partitioning review, queue adapter, multiple zones | Moderation team, transparency reports; India officers at 5M |
 | 10M people | Statistical canaries, continuous profiling | Multi-region, dedicated vector store | ISO 27001 and SOC 2 if selling B2B; bug bounty |
 | 100M people | Custom infrastructure where it pays | Fleet-level systems | Large trust and safety and legal teams |
 
