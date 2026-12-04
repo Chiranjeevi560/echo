@@ -1,6 +1,8 @@
 // Breaks one rule at a time and checks that the suite notices.
 import { spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fingerprint, REPORTS, writeReport } from '../../scripts/report.ts';
 import { shadowedBy } from '../../scripts/mutation-targets.ts';
 const A = 'packages/shared/src/math/anomalyCusumEwma.ts', C = 'packages/shared/src/math/collisionStacker.ts', G = 'packages/shared/src/privacy/sensitiveCategoryGuard.ts',
@@ -13,8 +15,11 @@ const A = 'packages/shared/src/math/anomalyCusumEwma.ts', C = 'packages/shared/s
   OB = 'apps/mobile/src/offline/outbox.ts', CI_ = 'apps/mobile/src/offline/cipher.ts', SI = 'apps/mobile/src/shareInbox.ts', SC = 'apps/mobile/src/screens.tsx',
   NO = 'apps/mobile/src/notifications.ts', AC = 'apps/mobile/app.config.ts', WS = 'apps/mobile/plugins/withShare.ts', UI = 'apps/mobile/src/ui.tsx', BIO = 'apps/mobile/src/biometric.ts', APPX = 'apps/mobile/App.tsx',
   PS = 'db/migrations/0008_push_session.sql', LDB = 'apps/mobile/src/offline/db.ts', SE = 'apps/mobile/src/session.ts',
-  SSRF = 'apps/api/src/infrastructure/adapters/http/safeFetch.ts', SR = 'scripts/score-rules.ts', WSC = 'scripts/wave-score.ts', RP = 'scripts/report.ts', GS = 'e2e/global-setup.ts', CS = 'scripts/check-steps.ts', V9 = 'db/migrations/0009_deleted_sessions.sql', CWC = 'scripts/crosswalk-check.ts', MT = 'scripts/mutation-targets.ts';
-const M: [string, string, string][] = [
+  SSRF = 'apps/api/src/infrastructure/adapters/http/safeFetch.ts', SR = 'scripts/score-rules.ts', WSC = 'scripts/wave-score.ts', RP = 'scripts/report.ts', GS = 'e2e/global-setup.ts', CS = 'scripts/check-steps.ts', V9 = 'db/migrations/0009_deleted_sessions.sql', CWC = 'scripts/crosswalk-check.ts', MT = 'scripts/mutation-targets.ts',
+  CT = 'packages/shared/src/contracts/api.ts', LK = 'apps/mobile/src/look.tsx', TH = 'apps/mobile/src/theme.ts', WEB = 'apps/web/src/app.ts', CSS = 'apps/web/src/app.css', SWF = 'apps/web/src/sw.ts', BLD = 'apps/web/build.ts';
+/* An entry is [file, text, replacement] and, for code only a browser test can reach (the web app), a fourth item:
+   the Playwright test names (a -g pattern) that must catch it. Those run in Chromium after a fresh web build. */
+const M: ([string, string, string] | [string, string, string, string])[] = [
   [A, 'Math.max(0.25, 0.25 * mean)', '1e-4'], [A, 'cusumPos: fired ? 0 : pos', 'cusumPos: pos'], [A, 's.sampleCount >= p.warmup', 'true'], [A, 'const clipped = warm ?', 'const clipped = !warm ?'],
   [C, 'age < 0 ||', ''], [C, '`${c.userId}:${c.localDay}`', '`${c.userId}`'], [C, 'if (!held || better(c, held)) daily', 'daily'],
   [G, "if (FINANCE_HOST.test(host)) return no('FINANCE');", ''], [G, 'MEDICAL_HOST.test(host) ||', ''], [G, '|| MEDICAL_PATH.test(words)', ''], [G, 'CREDENTIAL_PATH.test(words) ||', ''], [G, 'isSecretText(title) ||', ''], [G, ' || luhn(asciiDigits(t))', ''],
@@ -219,6 +224,49 @@ const M: [string, string, string][] = [
   [CWC, " || new RegExp(`^${prefix.replace('.', '\\\\.')}[a-z]$`).test(r)", ''], [CWC, 'r === prefix || r.startsWith(`${prefix}.`)', 'r.startsWith(prefix)'],
   [SR, "proven: ids.length > 0 && ids.every(", 'proven: ids.some('], [SR, 'proven: ids.length > 0 && ', 'proven: '],
   [RP, "st.isSymbolicLink() ? `link:${readlinkSync(p)}` : ", ''],
+  // Wave 2C. Handles: capitals get a message with the handle to use; nothing is rewritten for the person.
+  [CT, "  if (/[A-Z]/.test(v)) return `Use lowercase letters: ${v.toLowerCase().slice(0, 20)}`;\n", ''],
+  [CT, '${v.toLowerCase().slice(0, 20)}', '${v.slice(0, 20)}'], [CT, "!/[a-zA-Z0-9_]/.test(ch)", "!/[a-zA-Z0-9_é]/.test(ch)"],
+  // Phone sheets: Close, system back and (only where allowed) the dimmed area; spring or fade.
+  [UI, 'onPress={scrimCloses ? onClose : undefined}', 'onPress={onClose}'], [UI, 'animationType="none" onRequestClose={onClose}', 'animationType="none" onRequestClose={() => undefined}'],
+  [UI, 'accessibilityLabel="Close" hitSlop={4} onPress={onClose}', 'accessibilityLabel="Close" hitSlop={4} onPress={() => undefined}'],
+  [UI, 'const motion = reduced ? { opacity: rise }', 'const motion = false ? { opacity: rise }'],
+  // Phone appearance, glass and their fallbacks.
+  [LK, ' && !opts.lessGlass', ''], [LK, ' && !opts.contrast', ''], [LK, "const glass = glassKind({ os: Platform.OS, available: isLiquidGlassAvailable(), lessGlass, contrast }) === 'glass';", 'const glass = isLiquidGlassAvailable();'],
+  [LK, 'void store.set(KEY, l)', "void store.set('look', l)"], [LK, "v === 'system' || v === 'light' || v === 'dark'", "typeof v === 'string'"],
+  [TH, "(look === 'system' ? sys === 'dark' : look === 'dark')", "(sys === 'dark')"],
+  // Phone states and the meaning of closing the sheets that must be answered.
+  [SC, "const off = failed instanceof ApiError && failed.message === 'OFFLINE';", 'const off = false;'],
+  [APPX, "onClose={() => void ctx.run(async () => { await ctx.signOut(); toast(", "onClose={() => void ctx.run(async () => { toast("], [APPX, 'scrimCloses={false} onClose={() => save({})}>', 'scrimCloses={false} onClose={() => undefined}>'],
+  // Web app, caught only in a browser: Close and Escape, their meanings, appearance, states, glass, motion, fidelity.
+  [WEB, "d.addEventListener('cancel', (e) => { e.preventDefault(); out(); });", "d.addEventListener('cancel', (e) => { e.preventDefault(); });", 'consent choices are equal'],
+  [WEB, '}, (close) => save({}, close));', '}, (close) => { close(); });', 'consent choices are equal'],
+  [WEB, "async (close) => { close(); await signOut();", 'async (close) => { close();', 'updated terms: closing'],
+  [WEB, "if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;", "if (t === 'light') document.documentElement.dataset.theme = t;", 'appearance: System'],
+  [WEB, "const off = e instanceof ApiError && e.message === 'OFFLINE';", 'const off = false;', 'designed states'],
+  [WEB, "if (!$('#main')) shell(", 'if (false) shell(', 'designed states'],
+  [WEB, '  pulse = false; // the pulse plays once', '  // the pulse plays once', 'glass only on the tab bar'],
+  [WEB, 'icon(k), l))));', 'l))));', 'glass only on the tab bar'],
+  [CSS, 'dialog[open]{animation:fade .15s}.pulse .art{animation:none}', '', 'glass only on the tab bar'],
+  [CSS, '@media (prefers-reduced-transparency:reduce),(prefers-contrast:more){nav,#ghost{background:var(--surface);-webkit-backdrop-filter:none;backdrop-filter:none}}', '', 'glass only on the tab bar'],
+  [CSS, ':root[data-theme=dark]{', ':root[data-theme=darker]{', 'appearance: System'],
+  [CSS, '.deck{position:relative;height:400px;', '.deck{position:relative;height:350px;', 'matches the prototype in light'],
+  [CSS, 'padding-top:max(16px,env(safe-area-inset-top));padding-bottom:8px}', 'padding-top:max(12px,env(safe-area-inset-top));padding-bottom:8px}', 'matches the prototype in dark'],
+  // Wave 2C, phone: a platform without some accessibility readers still starts (the phone web build crashed on load).
+  [LK, 'ask(A.isReduceTransparencyEnabled?.bind(A))', 'A.isReduceTransparencyEnabled!()'],
+  [LK, "try { return typeof read === 'function' ? read().then((v) => v === true, () => false) : Promise.resolve(false); } catch { return Promise.resolve(false); }", 'return read!().then((v) => v === true);'],
+  // The pulse never plays with Reduce Motion; the floating tab bar never covers the end of a page; a failed load says so.
+  [UI, 'play = pulse && !reduced', 'play = pulse'], [UI, 'useTabSpace = () => 88 + useSafeAreaInsets().bottom', 'useTabSpace = () => 88'],
+  [SC, '      setFailed(e);\n', ''],
+  // A denied notification permission is explained beside the switch, with a way to Settings.
+  [SC, "setDenied(r === 'DENIED');", 'setDenied(false);'], [SC, 'onPress={() => void Linking.openSettings().catch(() => undefined)}', 'onPress={() => undefined}'],
+  // The guard is cached with the shell; the web JavaScript is reported, and only the stylesheet and extension are capped.
+  [SWF, "'/app.js', '/guard.js', ", "'/app.js', "], [BLD, "'app.css': 8, 'content.js': 5 };", "'app.css': 8 };"], [BLD, 'if (over.length) throw', 'if (false) throw'],
+  // Phone fidelity, caught in the phone's web build: the ring geometry, the deck and the tab bar.
+  [UI, 'r = (i + 1) * step + w / 2;', 'r = (i + 1) * step;', 'phone:phone matches the prototype in light'],
+  [UI, 'cx = 300 / 350, cy = 148 / 376', 'cx = 0.86, cy = 0.4', 'phone:phone matches the prototype in dark'],
+  [SC, '<View style={{ height: 400 }}>', '<View style={{ height: 350 }}>', 'phone:phone matches the prototype in light'],
+  [APPX, "paddingTop: 6, paddingBottom: 6 }}>", "paddingTop: 6 }}>", 'phone:phone matches the prototype in dark'],
   // A mutation of a function body that a later migration re-creates is reported stale (close-out CI run 47223270647).
   [MT, "found = open >= 0 && close > at ? m[1]! : null;", 'found = m[1]!;'], [MT, 'if (m.index! > at) break;', ''],
   [MT, "f.endsWith('.sql') && f > name)", "f.endsWith('.sql'))"], [MT, "FUNCTION ${fn.replace('.', '\\\\.')}\\\\s*\\\\(`", "FUNCTION ${fn.replace('.', '\\\\.')}`"],
@@ -228,6 +276,17 @@ const M: [string, string, string][] = [
 const vitest = () => spawnSync('npx', ['vitest', 'run'], { stdio: 'ignore' }).status === 0;
 const jest = () => spawnSync('npx', ['jest', '--ci'], { cwd: 'apps/mobile', stdio: 'ignore' }).status === 0;
 const passes = (file = '') => (file.startsWith('apps/mobile/') || vitest()) && jest();
+/* Browser-caught mutations: rebuild the web app from the mutated source, then run the named tests. A grep that starts
+   with "phone:" rebuilds the phone app's web build instead and runs the phone tests. Their reports go to a scratch
+   folder and the reporter is the console only, so nothing measured on mutated code reaches reports/. */
+let scratch: string | null = null;
+const PHONE = 'phone:';
+const browser = (grep: string) => {
+  const phone = grep.startsWith(PHONE), g = phone ? grep.slice(PHONE.length) : grep;
+  const cmd = phone ? `npm run -w @echo/mobile export:web >/dev/null 2>&1 && npx playwright test e2e/mobile.spec.ts` : `npm run build >/dev/null 2>&1 && npx playwright test e2e/web.spec.ts`;
+  return spawnSync('sh', ['-c', `${cmd} --project=chromium --reporter=line -g ${JSON.stringify(g)}`],
+    { stdio: 'ignore', env: { ...process.env, ECHO_REPORTS_DIR: (scratch ??= mkdtempSync(join(tmpdir(), 'mutate-e2e-'))) } }).status === 0;
+};
 // MUTATE_DRY=1 lists the defined count and any mutation whose text is no longer in its file, without running tests.
 if (process.env.MUTATE_DRY === '1') {
   const MODS = ['identity/http', 'identity/auth', 'privacy/http', 'ingestion/http', 'feed/http', 'safety/http', 'taste-graph/http', 'release/http'].map((m) => `apps/api/src/modules/${m}.ts`);
@@ -253,20 +312,29 @@ const only = process.env.MUTATE_FILTER ? new RegExp(process.env.MUTATE_FILTER) :
 // MUTATE_SHARD=i/n runs every n-th mutation starting at i (1-based), so CI can split the run across machines.
 const shard = /^(\d+)\/(\d+)$/.exec(process.env.MUTATE_SHARD ?? '');
 const run = (only ? M.filter(([f, from]) => only.test(`${f} ${from}`)) : M).filter((_, i) => !shard || i % Number(shard[2]) === Number(shard[1]) - 1);
+// The browser tests this run relies on must pass on the unmodified code first, like the unit suites above.
+const greps = [...new Set(run.map((m) => m[3]).filter((g): g is string => !!g))];
+for (const [kind, gs] of [['web', greps.filter((g) => !g.startsWith(PHONE))], ['phone', greps.filter((g) => g.startsWith(PHONE)).map((g) => g.slice(PHONE.length))]] as const) {
+  if (gs.length && !browser(`${kind === 'phone' ? PHONE : ''}${gs.join('|')}`)) throw new Error(`the unmodified code must pass the ${kind} browser tests first: ${gs.join(' | ')}`);
+}
 let survived = 0;
 const survivors: string[] = [];
 // O ("ROUTES") means whichever HTTP module holds the text; the routes were split into modules in Wave 2A.
 const MODULES = ['identity/http', 'identity/auth', 'privacy/http', 'ingestion/http', 'feed/http', 'safety/http', 'taste-graph/http', 'release/http'].map((m) => `apps/api/src/modules/${m}.ts`)
   .filter((m) => { try { readFileSync(m); return true; } catch { return false; } });
-for (const [where, from, to] of run) {
+for (const [where, from, to, grep] of run) {
   const f = where === O ? (MODULES.find((m) => readFileSync(m, 'utf8').includes(from)) ?? MODULES[0]!) : where;
   const src = readFileSync(f, 'utf8');
   if (!src.includes(from)) { console.log('STALE   ', f, from); survived++; survivors.push(`STALE ${f} :: ${from.slice(0, 90)}`); continue; }
   try {
     writeFileSync(f, src.replace(from, () => to));
-    if (passes(f)) { survived++; survivors.push(`${f} :: ${from.slice(0, 90)}`); console.log('SURVIVED', f, '::', from.slice(0, 90)); }
+    if (grep ? browser(grep) : passes(f)) { survived++; survivors.push(`${f} :: ${from.slice(0, 90)}`); console.log('SURVIVED', f, '::', from.slice(0, 90)); }
   } finally { writeFileSync(f, src); }
 }
+// Builds back to the unmodified code.
+if (greps.some((g) => !g.startsWith(PHONE))) spawnSync('npm', ['run', 'build'], { stdio: 'ignore' });
+if (greps.some((g) => g.startsWith(PHONE))) spawnSync('npm', ['run', '-w', '@echo/mobile', 'export:web'], { stdio: 'ignore' });
+if (scratch) rmSync(scratch, { recursive: true, force: true });
 console.log(`${run.length - survived}/${run.length} mutations caught${only ? ' (filtered)' : ''}${shard ? ` (shard ${shard[1]} of ${shard[2]})` : ''}`);
 // Reports from another shard count can never complete a set with this one; remove them so they cannot mislead.
 const keep = shard ? new RegExp(`^mutation-\\d+-of-${shard[2]}\\.json$`) : /^mutation\.json$/;

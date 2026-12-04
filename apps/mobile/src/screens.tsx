@@ -3,7 +3,7 @@ import * as Haptics from 'expo-haptics';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Linking, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import { PURPOSES as SHARED_PURPOSES, REPORT_LABELS, REPORT_REASONS, type Draft as SharedDraft, type DraftsResponse, type FeedItem, type FeedResponse, type LogItem, type Me, type Message, type Person, type Privacy, type SafetyLists } from '@echo/shared/contracts';
-import { api, API_URL, track, withStepUp } from './api';
+import { api, API_URL, ApiError, explain, track, withStepUp } from './api';
 import { confirmIdentity } from './biometric';
 import { capture } from './capture';
 import { reminderIsOn, setReminder } from './notifications';
@@ -11,23 +11,44 @@ import { loadWithSnapshot, onReplay, offline, owner, queue } from './offline';
 import type { Item } from './offline/outbox';
 import { perfMarks, useMarkFirstFrame } from './perf';
 import { SwipeCard, type SwipeHandle } from './SwipeCard';
+import { LOOKS, useLook } from './look';
 import { COLLIDE, useTheme } from './theme';
-import { Btn, Card, Field, Panel, Rings, Screen, Sheet, T, Toggle, useToast, type CardData } from './ui';
+import { Btn, Card, Field, Panel, Rings, Screen, Sheet, T, Toggle, useTabSpace, useToast, type CardData } from './ui';
 
 export type { Me, Privacy };
 export interface Ctx { me: Me; setPrivacy: (p: Partial<Privacy>) => Promise<void>; go: (tab: string) => void; signOut: () => Promise<void>; run: (fn: () => Promise<unknown>) => Promise<void> }
 type Draft = SharedDraft & CardData;
 
-/* Loads on mount and when asked; errors become a toast. With a snapshot name, the last good copy is kept on the
-   phone and shown when offline (savedAt says when it was saved; null means the data is live). */
-function useLoad<T>(load: () => Promise<T>, ctx: Ctx, snapshot?: string): [T | null, () => Promise<void>, number | null] {
-  const [data, setData] = useState<T | null>(null), [savedAt, setSavedAt] = useState<number | null>(null);
+/* Loads on mount and when asked. With a snapshot name, the last good copy is kept on the phone and shown when
+   offline (savedAt says when it was saved; null means the data is live). A failure is returned as `failed`, so the
+   screen shows its own error page with Try again (D03-16) instead of a toast over an endless "Loading…"; a 401 still
+   ends the session through ctx.run. */
+function useLoad<T>(load: () => Promise<T>, ctx: Ctx, snapshot?: string): [T | null, () => Promise<void>, number | null, unknown] {
+  const [data, setData] = useState<T | null>(null), [savedAt, setSavedAt] = useState<number | null>(null), [failed, setFailed] = useState<unknown>(null);
   const reload = useCallback(() => ctx.run(async () => {
-    if (!snapshot) { setData(await load()); return; }
-    const r = await loadWithSnapshot(snapshot, load); setData(r.data); setSavedAt(r.savedAt);
+    try {
+      if (!snapshot) setData(await load());
+      else { const r = await loadWithSnapshot(snapshot, load); setData(r.data); setSavedAt(r.savedAt); }
+      setFailed(null);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) throw e;
+      setFailed(e);
+    }
   }), [load, ctx, snapshot]);
   useEffect(() => { void reload(); }, [reload]);
-  return [data, reload, savedAt];
+  return [data, reload, savedAt, failed];
+}
+/** A screen's first load, or what went wrong with it and a way to try again; worded for being offline. */
+export function Pending({ failed, what, retry }: { failed: unknown; what: string; retry: () => Promise<void> }) {
+  if (!failed) return <T muted live>Loading…</T>;
+  const off = failed instanceof ApiError && failed.message === 'OFFLINE';
+  return (
+    <View testID="failed" role="alert" style={{ gap: 12 }}>
+      <T kind="h1">{off ? 'You are offline' : `${what} did not load`}</T>
+      <T muted>{off ? 'This page loads again when you are back online. Nothing you saved is lost.' : explain(failed)}</T>
+      <Btn testID="retry" label="Try again" onPress={() => void retry()} />
+    </View>
+  );
 }
 /** Shown when a screen is reading its saved copy because the phone is offline. */
 function OfflineNote({ savedAt }: { savedAt: number | null }) {
@@ -39,7 +60,7 @@ const getDrafts = () => api<DraftsResponse>('GET', '/v1/drafts') as Promise<Draf
 
 export function Tonight({ ctx }: { ctx: Ctx }) {
   const p = ctx.me.privacy, toast = useToast(), card = useRef<SwipeHandle>(null);
-  const [r, reload, savedAt] = useLoad(getDrafts, ctx, 'drafts');
+  const [r, reload, savedAt, failed] = useLoad(getDrafts, ctx, 'drafts');
   const [hidden, setHidden] = useState<number | null>(null), [compose, setCompose] = useState<Draft | null>(null);
   const pending = useRef<{ id: number; timer: ReturnType<typeof setTimeout> } | null>(null);
   const commit = useCallback(async () => {
@@ -53,7 +74,7 @@ export function Tonight({ ctx }: { ctx: Ctx }) {
   useEffect(() => { if (top) track({ type: 'DRAFT_OPEN', surface: 'tonight' }); }, [top]);
   if (p.ghost) return <Screen><T kind="h1">Ghost Mode is on</T><T muted>Echo is not recording anything, and drafts are paused.</T><Btn label="Turn off Ghost Mode" onPress={() => void ctx.run(() => ctx.setPrivacy({ ghost: false }))} /></Screen>;
   if (!p.taste) return <Screen><T kind="h1">No drafts yet</T><T muted>Drafts need Personalization, which is off.</T><Btn label="Open privacy choices" onPress={() => ctx.go('you')} /></Screen>;
-  if (!r) return <Screen><T muted>Loading…</T></Screen>;
+  if (!r) return <Screen><Pending failed={failed} what="Tonight" retry={reload} /></Screen>;
   if (r.posted) return <Screen><T kind="h1">Posted for today</T><T muted>One card a day. Unposted drafts are deleted after midnight.</T><Btn label="See friends" onPress={() => ctx.go('friends')} /></Screen>;
   if (!r.open) return <Screen><T kind="h1">Drafts open at 9 PM</T><T muted>Only you will see them.</T><Btn label="Share something to Echo" onPress={() => ctx.go('log')} /></Screen>;
   if (!top) return <Screen><T kind="h1">Nothing unusual today</T><T muted>Echo makes a draft only when something stands out from your normal.</T></Screen>;
@@ -67,7 +88,7 @@ export function Tonight({ ctx }: { ctx: Ctx }) {
     <Screen>
       <OfflineNote savedAt={savedAt} />
       <View><T kind="h1">{drafts.length === 1 ? 'Only you can see this' : 'Only you can see these'}</T><T muted>{`${drafts.length} ${drafts.length === 1 ? 'draft' : 'drafts'}. Post one today, or none.`}</T></View>
-      <View style={{ height: 350 }}>
+      <View style={{ height: 400 }}>{/* the prototype's deck: 400 high, the card 376 */}
         {drafts.slice(1, 3).reverse().map((d) => <View key={d.id} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden style={[StyleSheet.absoluteFill, { bottom: 24, transform: [{ translateY: 12 }, { scale: 0.96 }] }]}><Card c={d} /></View>)}
         <SwipeCard key={top.id} ref={card} onRight={() => setCompose(top)} onLeft={del}><Card c={top} style={{ flex: 1 }} /></SwipeCard>
       </View>
@@ -80,6 +101,9 @@ export function Tonight({ ctx }: { ctx: Ctx }) {
     </Screen>
   );
 }
+/** Set by a publish; the next Friends page pulses the person's card (or the collision it joined) once. */
+const pulseDue = { set: false };
+const takePulse = (): boolean => { const due = pulseDue.set; pulseDue.set = false; return due; };
 function Compose({ d, ctx, onClose }: { d: Draft; ctx: Ctx; onClose: (posted: boolean) => void }) {
   const [theme, setTheme] = useState('rings'), [take, setTake] = useState(''), toast = useToast(), t = useTheme();
   return (
@@ -100,7 +124,7 @@ function Compose({ d, ctx, onClose }: { d: Draft; ctx: Ctx; onClose: (posted: bo
         <View style={{ flex: 1 }}><Btn testID="publish" label="Post to friends" onPress={() => void ctx.run(async () => {
           await api('POST', `/v1/drafts/${d.id}/publish`, { theme, take });
           void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
-          track({ type: 'PUBLISH', surface: 'tonight' }); onClose(true); toast('Posted to friends');
+          track({ type: 'PUBLISH', surface: 'tonight' }); pulseDue.set = true; onClose(true); toast('Posted to friends');
         })} /></View>
       </View>
     </Sheet>
@@ -138,9 +162,9 @@ const getFeed = () => api<FeedResponse>('GET', '/v1/feed');
 /** A feed row's key: the entity, which appears once per feed (D02-14). */
 export const feedKey = (i: FeedItem): string => String(i.entityId);
 export function Friends({ ctx }: { ctx: Ctx }) {
-  const [r, reload, savedAt] = useLoad(getFeed, ctx, 'feed'), toast = useToast();
+  const [r, reload, savedAt, failed] = useLoad(getFeed, ctx, 'feed'), toast = useToast(), space = useTabSpace();
   const [hidden, setHidden] = useState<number[]>([]), [thread, setThread] = useState<{ id: number; title: string } | null>(null), [reporting, setReporting] = useState<ReportTarget>(null);
-  const seen = useRef(new Set<number>());
+  const seen = useRef(new Set<number>()), [pulse] = useState(takePulse); // taken once, when Friends opens after a publish
   const items = (r?.items ?? []).filter((i) => !hidden.includes(i.entityId));
   useMarkFirstFrame('feed-ready', r !== null);
   useEffect(() => { for (const i of items) if (!seen.current.has(i.entityId)) { seen.current.add(i.entityId); track({ type: 'IMPRESSION', surface: 'feed', entity_id: i.entityId, card_id: i.cards[0]!.cardId }); } }, [items]);
@@ -151,7 +175,7 @@ export function Friends({ ctx }: { ctx: Ctx }) {
     return (
       <View style={{ gap: 10, paddingBottom: 16 }}>
         <T><Text style={{ fontWeight: '700' }}>{who}</Text>{stack ? ' collided' : ''}</T>
-        {stack ? <Collision i={i} /> : <Card c={c} theme={c.theme} style={{ minHeight: 270 }} />}
+        {stack ? <Collision i={i} pulse={pulse && i.cards.some((x) => x.mine)} /> : <Card c={c} theme={c.theme} style={{ minHeight: 270 }} pulse={pulse && c.mine} />}
         <View style={st.row}>
           <Btn small quiet label="Thread" a11y={`Thread about ${c.title}`} onPress={() => { track({ type: 'TAP', surface: 'thread', entity_id: i.entityId }); setThread({ id: i.entityId, title: c.title }); }} />
           <Btn small quiet label="Hide" a11y={`Hide ${c.title}`} onPress={() => { setHidden([...hidden, i.entityId]); track({ type: 'HIDE', surface: 'feed', entity_id: i.entityId }); toast('Hidden'); }} />
@@ -169,20 +193,20 @@ export function Friends({ ctx }: { ctx: Ctx }) {
   return (
     <View style={{ flex: 1 }}>
       <FlashList testID="feed" data={r ? items : []} keyExtractor={feedKey} getItemType={(i) => i.kind} renderItem={row}
-        contentContainerStyle={{ padding: 20, paddingBottom: 40 }} keyboardShouldPersistTaps="handled" scrollEventThrottle={250}
+        contentContainerStyle={{ padding: 20, paddingBottom: space }} keyboardShouldPersistTaps="handled" scrollEventThrottle={250}
         onScroll={(e) => { const n = e.nativeEvent; track({ type: 'SCROLL', surface: 'feed', scroll_pct: Math.min(100, Math.round(100 * (n.contentOffset.y + n.layoutMeasurement.height) / Math.max(1, n.contentSize.height))) }); }}
-        ListHeaderComponent={<View style={{ gap: 8, paddingBottom: 16 }}><OfflineNote savedAt={savedAt} /><T kind="h1">Friends</T>{!r && <T muted>Loading…</T>}</View>}
+        ListHeaderComponent={<View style={{ gap: 8, paddingBottom: 16 }}><OfflineNote savedAt={savedAt} />{!(r === null && failed) && <T kind="h1">Friends</T>}{!r && <Pending failed={failed} what="Friends" retry={reload} />}</View>}
         ListFooterComponent={r ? (items.length ? <T kind="small" muted>That is everyone. One card per friend per day.</T> : <T muted>No cards in the last 3 days. Add people in You, and ask them to add you.</T>) : null} />
       {thread && <Thread {...thread} ctx={ctx} onClose={() => setThread(null)} />}
       <ReportSheet target={reporting} ctx={ctx} onClose={() => setReporting(null)} />
     </View>
   );
 }
-function Collision({ i }: { i: FeedItem }) {
+function Collision({ i, pulse = false }: { i: FeedItem; pulse?: boolean }) {
   const c = i.cards[0]!, total = i.cards.reduce((n, x) => n + (x.explanation.count ?? 1), 0);
   return (
     <View accessible accessibilityLabel={`Collision: ${i.cards.length} people, ${c.title}. ${total} between you.`} style={st.collide}>
-      {i.cards.slice(0, 4).map((x, n) => <View key={x.cardId} style={StyleSheet.absoluteFill}><Rings n={Math.min(7, x.explanation.count ?? 1)} max={7} color={COLLIDE[n]} cx={0.25 + n * 0.22} cy={n % 2 ? 0.2 : 0.4} /></View>)}
+      {i.cards.slice(0, 4).map((x, n) => <View key={x.cardId} style={StyleSheet.absoluteFill}><Rings n={Math.min(7, x.explanation.count ?? 1)} max={7} color={COLLIDE[n]} cx={0.25 + n * 0.22} cy={n % 2 ? 0.2 : 0.4} pulse={pulse} /></View>)}
       <Text style={[st.cMeta]}>Collision · Last 3 days</Text>
       <View style={st.cFoot}>
         <Text style={st.cStat}>{i.cards.length}</Text><Text style={st.cUnit}>people, one thing</Text>
@@ -227,7 +251,7 @@ function useWaiting(): Item[] {
 export const saveCapture = (p: Parameters<typeof capture>[1]) => capture((m, path, body) => queue(m as 'POST', path, body, (body as { title?: string }).title), p);
 
 export function Log({ ctx }: { ctx: Ctx }) {
-  const [r, reload] = useLoad(getLog, ctx), [url, setUrl] = useState(''), [title, setTitle] = useState(''), toast = useToast(), t = useTheme();
+  const [r, reload, , failed] = useLoad(getLog, ctx), [url, setUrl] = useState(''), [title, setTitle] = useState(''), toast = useToast(), t = useTheme();
   const waiting = useWaiting().filter((i) => i.path === '/v1/capture');
   useEffect(() => onReplay((x) => { if (x.sent) void reload(); for (const i of x.rejected) toast(`Could not save “${i.label ?? 'a link'}”.`);
     // Final review of Wave 2B, finding 1: an item given up after 23 hours is never removed without a word.
@@ -250,6 +274,7 @@ export function Log({ ctx }: { ctx: Ctx }) {
         <T kind="h2">Waiting to send</T>
         {waiting.map((i) => <T key={i.id} kind="small">{`${i.label ?? 'A link'}${i.attempts ? ' (will try again)' : ''}`}</T>)}
       </Panel>}
+      {!r && <Pending failed={failed} what="Your log" retry={reload} />}
       {r && (r.items.length ? <Panel style={{ paddingVertical: 6, gap: 0 }}>{r.items.map((i, n) => (
         <View key={i.id} style={[st.row, { paddingVertical: 12, borderTopWidth: n ? StyleSheet.hairlineWidth : 0, borderColor: t.line }]}>
           <View style={{ flex: 1 }}><T>{i.title}</T><T kind="small" muted>{i.sensitive ? 'Sensitive' : i.proof === 'VERIFIED' ? 'Captured automatically' : 'Logged by hand'}</T></View>
@@ -260,10 +285,28 @@ export function Log({ ctx }: { ctx: Ctx }) {
 }
 
 export const PURPOSES = SHARED_PURPOSES;
+/* Appearance: System, Light or Dark (owner, Wave 2C), kept on this phone. */
+function Appearance() {
+  const t = useTheme(), { look, setLook } = useLook();
+  return (
+    <Panel>
+      <T kind="h2">Appearance</T>
+      <View accessibilityRole="radiogroup" accessibilityLabel="Appearance" style={st.three}>
+        {LOOKS.map(([k, l]) => (
+          <Pressable key={k} testID={`look-${k}`} accessibilityRole="radio" accessibilityLabel={l} aria-checked={look === k} accessibilityState={{ checked: look === k }} onPress={() => setLook(k)}
+            style={[st.choice, { borderColor: t.line, backgroundColor: look === k ? t.action : t.surface }]}>
+            <Text style={{ color: look === k ? t.on : t.fg, fontWeight: '600' }}>{l}</Text>
+          </Pressable>
+        ))}
+      </View>
+    </Panel>
+  );
+}
 const getCircle = () => Promise.all([api<{ people: Person[] }>('GET', '/v1/circle'), api<SafetyLists>('GET', '/v1/safety')]).then(([c, safety]) => ({ ...c, safety }));
 export function You({ ctx }: { ctx: Ctx }) {
-  const [r, reload] = useLoad(getCircle, ctx), [add, setAdd] = useState(''), [confirm, setConfirm] = useState(false), [codes, setCodes] = useState<string[] | null>(null), [reporting, setReporting] = useState<ReportTarget>(null), [open, setOpen] = useState<number | null>(null), toast = useToast(), t = useTheme();
+  const [r, reload, , failed] = useLoad(getCircle, ctx), [add, setAdd] = useState(''), [confirm, setConfirm] = useState(false), [codes, setCodes] = useState<string[] | null>(null), [reporting, setReporting] = useState<ReportTarget>(null), [open, setOpen] = useState<number | null>(null), toast = useToast(), t = useTheme();
   const [remind, setRemind] = useState<boolean | null>(null);
+  const [denied, setDenied] = useState(false);
   useEffect(() => { void reminderIsOn().then(setRemind).catch(() => setRemind(false)); }, []);
   /** Face ID, fingerprint or passcode first (D02-11); then the server's own step-up. */
   const guarded = (reason: string, fn: () => Promise<unknown>) => void ctx.run(async () => { if (!(await confirmIdentity(reason))) { toast('Not confirmed. Nothing was changed.'); return; } await fn(); });
@@ -271,6 +314,7 @@ export function You({ ctx }: { ctx: Ctx }) {
   return (
     <Screen>
       <T kind="h1">{`@${ctx.me.handle}`}</T>
+      {!r && <Pending failed={failed} what="Your people" retry={reload} />}
       <Panel>
         <T kind="h2">Who sees your cards</T>
         <View style={st.row}>
@@ -314,8 +358,15 @@ export function You({ ctx }: { ctx: Ctx }) {
       </Panel>
       <Panel style={{ gap: 0 }}>
         <Toggle testID="sw-remind" label="Remind me at 9 PM" text="A note on this phone when your drafts open. Nothing is sent to Echo." value={Boolean(remind)} disabled={remind === null}
-          onChange={(v) => void ctx.run(async () => { const r = await setReminder(v); setRemind(r === 'ON'); if (r === 'DENIED') toast('Notifications are off for Echo in Settings.'); })} />
+          onChange={(v) => void ctx.run(async () => { const r = await setReminder(v); setRemind(r === 'ON'); setDenied(r === 'DENIED'); })} />
+        {denied && (/* permission denied: say why it did not turn on, beside the switch, and the way to fix it (D03-16) */
+          <View testID="remind-denied" accessibilityLiveRegion="polite" style={{ gap: 8, paddingTop: 8 }}>
+            <T muted>Notifications are off for Echo on this phone, so the reminder cannot turn on. Allow them in Settings, then try again.</T>
+            <Btn quiet testID="open-settings" label="Open Settings" onPress={() => void Linking.openSettings().catch(() => undefined)} />
+          </View>
+        )}
       </Panel>
+      <Appearance />
       <Panel>
         <T kind="h2">Account</T>
         <Btn quiet testID="export" label="Share a copy of my data" onPress={() => guarded('Confirm it is you to export your data', async () => { const data = await withStepUp(() => api('GET', '/v1/export')); await Share.share({ title: 'echo-data.json', message: JSON.stringify(data, null, 2) }); })} />
@@ -330,7 +381,7 @@ export function You({ ctx }: { ctx: Ctx }) {
         <View style={st.two}><View style={{ flex: 1 }}><Btn label="Keep account" quiet onPress={() => setConfirm(false)} /></View>
           <View style={{ flex: 1 }}><Btn danger testID="delete-forever" label="Delete forever" onPress={() => guarded('Confirm it is you to delete your account', async () => { await withStepUp(() => api('DELETE', '/v1/me')); setConfirm(false); await ctx.signOut(); toast('Account deleted'); })} /></View></View>
       </Sheet>
-      <Sheet title="Your recovery codes" visible={codes !== null} onClose={() => setCodes(null)} canClose={false}>
+      <Sheet title="Your recovery codes" visible={codes !== null} onClose={() => setCodes(null)} scrimCloses={false}>
         <T>If you lose your way in, one of these signs you in. Each works once. They are shown only now, and older codes stop working.</T>
         <View testID="codes">{codes?.map((c) => <Text key={c} selectable style={{ color: t.fg, fontSize: 18, fontWeight: '600', fontVariant: ['tabular-nums'], lineHeight: 30 }}>{c}</Text>)}</View>
         <Btn label="I saved them" onPress={() => setCodes(null)} />

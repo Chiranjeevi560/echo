@@ -14,5 +14,7 @@
 | [0010](0010-wave-2b-review-fixes.md) | Wave 2B review fixes: one way a session ends (wipe, store ownership, session-bound push tokens), real store transactions, a scorecard that fails closed, every table classified | Accepted |
 | [0011](0011-expired-sessions-keep-captures.md) | Expired sessions keep the person's captures for them (owner decision); two-stage session-end marker; complete-report, no-bypass, no-round-up scorecard; SSRF total deadline and real-socket tests | Accepted |
 | [0012](0012-wave-2b-close-out.md) | Wave 2B close-out: the 23-hour rule starts only when the server may have applied a request; one waiting clock per person; postal PIN wordings never shelter a banking PIN; deleted accounts told apart from expiry; honest crosswalk claims | Accepted |
+| [0014](0014-speed-budget-not-size-budget.md) | A speed budget, not a size budget: no fixed web JavaScript size; throttled Core Web Vitals (LCP < 1.8 s, INP < 100 ms, CLS < 0.05) are the limit; gzip size reported only. Supersedes ADR 0006 decision 4 | Accepted |
+| [0013](0013-wave-2c-design-fidelity.md) | Wave 2C: the prototype as the measured reference for both apps, only real data, light and dark, spring motion and the ring pulse, glass only on the floating controls, every sheet closable, handles never rewritten, the guard split from the first load, browser-caught mutations | Accepted |
 
 A test (`apps/api/test/architecture.test.ts`) fails when an ADR file is missing from this index.

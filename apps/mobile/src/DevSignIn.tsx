@@ -22,14 +22,14 @@ export function DevSignIn({ onDone, run }: { onDone: () => Promise<void>; run: (
         <Text accessibilityRole="header" style={[st.logo, { fontSize: 56, color: t.fg, marginTop: 40 }]}>echo</Text>
         <T>What you are really into, one card a day.</T>
         <Field testID="handle" label="Handle" value={handle} hint={HANDLE_HINT} error={handleError} autoCapitalize="none" autoComplete="off" maxLength={20}
-          onChangeText={(v) => { setHandle(v.toLowerCase()); setTaken(null); }} onBlur={() => setLeft((l) => ({ ...l, handle: true }))} />
+          onChangeText={(v) => { setHandle(v); setTaken(null); }} onBlur={() => setLeft((l) => ({ ...l, handle: true }))} />
         <Field testID="country" label="Country code" value={country} hint={COUNTRY_HINT} error={countryError} autoCapitalize="characters" maxLength={2}
-          onChangeText={(v) => setCountry(v.toUpperCase())} onBlur={() => setLeft((l) => ({ ...l, country: true }))} />
+          onChangeText={setCountry} onBlur={() => setLeft((l) => ({ ...l, country: true }))} />
         <Toggle testID="adult" label="I am 18 or older" text="Echo is for adults." value={adult} onChange={setAdult} />
         <TermsToggle value={terms} onChange={setTerms} />
         <Btn testID="create" label="Create account" disabled={!ready} onPress={() => void run(async () => {
           try {
-            const r = await api<{ token: string }>('POST', '/v1/dev/session', { handle: handle.trim(), country, adult: true, terms: TERMS_VERSION, client: 'mobile' });
+            const r = await api<{ token: string }>('POST', '/v1/dev/session', { handle: handle.trim(), country: country.toUpperCase(), adult: true, terms: TERMS_VERSION, client: 'mobile' });
             await saveToken(r.token); await onDone();
           } catch (e) {
             // A taken handle is shown under the field it belongs to; anything else goes to the usual message.

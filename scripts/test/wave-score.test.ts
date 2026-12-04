@@ -22,7 +22,7 @@ function build(dir: string, fp: string): void {
   put('plans', { queries: [{ ms: 3, largeSeqScans: [], jit: false }], budgetMs: 50, rows: { captures: 10000 } });
   put('continuity', { tables: [{ table: 'users', rls: true, exported: true, deletion: 'cascade', retention: 'account lifetime', tested: true }],
     brief: [{ table: 'rate_windows', readableByPeople: false, agedOut: true, tested: true }], unclassified: [] });
-  put('bundle', { gzipKB: { 'app.js': 10 }, budgetKB: { 'app.js': 15 } });
+  put('bundle', { gzipKB: { 'app.js': 10, 'app.css': 3 }, budgetKB: { 'app.css': 8 } });
   put('playwright-run', { engines: ['chromium', 'firefox', 'webkit'], filtered: false });
   const tests = ['chromium', 'firefox', 'webkit'].map((projectName) => ({ projectName, status: 'expected' }));
   put('playwright', { suites: [{ file: 'web.spec.ts', specs: [{ title: 'keyboard only: consent and block', tests }, { title: 'screenshots', tests: [{ projectName: 'chromium', status: 'skipped' }] }] }, { file: 'mobile.spec.ts', specs: [{ title: 'phone app signs in', tests }] }] }, false);

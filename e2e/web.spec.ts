@@ -5,6 +5,7 @@ import type pg from 'pg';
 import { startPg } from '../db/test/pg.ts';
 import { appendReport, writeReport } from '../scripts/report.ts';
 import { buildServer } from '../apps/api/src/infrastructure/http/server.ts';
+import { NO_TEXT, pixelDiff, prototype, TOLERANCE } from './fidelity.ts';
 import { tlsHost } from './tls.ts';
 
 const BIG: [number, number] = [100_000, 60];
@@ -48,6 +49,8 @@ async function obsess(p: Page): Promise<void> {
   await p.reload();
 }
 async function axe(p: Page, where: string): Promise<void> {
+  // Scan the settled page: a sheet still rising (opacity below 1) would be judged on half-faded colors.
+  await p.evaluate(() => Promise.all(document.getAnimations().map((x) => x.finished.catch(() => undefined))));
   const r = await new AxeBuilder({ page: p }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
   appendReport('axe', { app: 'web', where, engine: p.context().browser()?.browserType().name(), rules: r.passes.length, violations: r.violations.map((v) => v.id) });
   expect(r.violations.map((v) => `${where}: ${v.id} ${v.nodes.map((x) => x.target.join(' ') + ' ' + x.any.map((a) => a.message).join()).join(' | ')}`)).toEqual([]);
@@ -87,20 +90,23 @@ test('passkey sign-up, sign-out, sign-in and step-up', async ({ browser, browser
   expect((await owner.query("SELECT 1 FROM app.users WHERE handle='passkey_fan'")).rowCount).toBe(0);
   await clean(p);
 });
-test('consent choices are equal, unselected and unavoidable @all', async ({ browser }) => {
+test('consent choices are equal and unselected; closing the sheet means Essential only @all', async ({ browser }) => {
   const { page: p, handle } = await dev(browser, {}, null);
   const ids = ['c-essential', 'c-choose', 'c-all'];
   const g = await p.evaluate((x) => x.map((i) => { const e = document.getElementById(i)!, r = e.getBoundingClientRect(), s = getComputedStyle(e); return { w: Math.round(r.width), h: Math.round(r.height), y: Math.round(r.y), font: s.fontSize + s.fontWeight, color: s.color, bg: s.backgroundColor, border: s.boxShadow }; }), ids);
   expect(g[1]).toEqual(g[0]); expect(g[2]).toEqual(g[0]); expect(g[0]!.h).toBeGreaterThanOrEqual(44);
   await axe(p, 'consent');
-  await p.keyboard.press('Escape');
-  await expect(p.locator('#c-all')).toBeVisible();
   await p.locator('#c-choose').click();
   expect(await p.locator('dialog [aria-checked=true]').count()).toBe(0);
-  await p.locator('#c-essential').click();
+  // Every sheet has a visible Close (D03-16); here it says what it does, and it records Essential only.
+  await expect(p.locator('dialog').getByText('Closing this keeps Essential only.', { exact: false })).toBeVisible();
+  await expect(p.locator('dialog').getByRole('button', { name: 'Close' })).toBeVisible();
+  await p.keyboard.press('Escape');
   await expect(p.locator('dialog')).toHaveCount(0);
   const u = (await owner.query('SELECT * FROM app.users WHERE handle=$1', [handle])).rows[0];
   expect([u.taste_consent, u.ads_consent, u.partner_consent, u.sensitive_consent]).toEqual([false, false, false, false]);
+  await p.reload(); await p.locator('#main').waitFor(); // the choice was recorded, so it is not asked again
+  await expect(p.locator('dialog')).toHaveCount(0);
   await p.getByRole('link', { name: 'Friends' }).click();
   await p.waitForTimeout(300);
   expect((await owner.query('SELECT 1 FROM app.user_behavior_events WHERE user_id=$1', [u.user_id])).rowCount).toBe(0);
@@ -330,8 +336,11 @@ test('sign-up says what is wrong under the field while you type', async ({ brows
   const p = await open(browser);
   await p.goto(ORIGIN);
   const handle = p.getByLabel('Handle');
-  await handle.fill('Chiru_18');
-  await expect(handle).toHaveValue('chiru_18');
+  await expect(p.locator('#handle-note')).toHaveText('3 to 20 characters: lowercase letters, numbers and underscores.');
+  await handle.pressSequentially('Chiru_18');
+  await expect(handle).toHaveValue('Chiru_18'); // never rewritten behind the person's back (owner, Wave 2C)
+  await expect(p.locator('#handle-note')).toHaveText('Use lowercase letters: chiru_18');
+  await expect(handle).toHaveAttribute('aria-invalid', 'true');
   await handle.fill('chiru-18');
   await expect(handle).toHaveAttribute('aria-invalid', 'true');
   await expect(p.locator('#handle-note')).toHaveText('\u201c-\u201d cannot be used. Use letters, numbers or underscores.');
@@ -500,3 +509,156 @@ test('keyboard only: consent, publish a draft, delete one, reply in a collision 
   await expect(p.getByText(`Blocked @${b.handle}`)).toBeVisible();
   await clean(p);
 });
+
+/* Wave 2C: design fidelity, appearance, motion, glass, close buttons and designed states (D03-15, D03-16). */
+test('updated terms: closing the sheet signs out instead of leaving the app half open', async ({ browser }) => {
+  const { page: p, handle } = await dev(browser);
+  await owner.query('UPDATE app.users SET terms_version = 0 WHERE handle = $1', [handle]);
+  await p.reload();
+  await p.locator('dialog').getByRole('button', { name: 'Close' }).click();
+  await expect(p.getByText('Signed out. Accept the updated terms to keep using Echo.')).toBeVisible();
+  await expect(p.getByRole('navigation')).toHaveCount(0);
+  expect(await call(p, 'GET', '/v1/me')).toBe(401);
+  expect((await owner.query('SELECT terms_version FROM app.users WHERE handle = $1', [handle])).rows[0].terms_version).toBe(0);
+  await clean(p);
+});
+
+test('every sheet has a visible Close that works the same as Escape', async ({ browser }) => {
+  const a = await dev(browser), b = await dev(browser), p = a.page;
+  await obsess(p); await call(p, 'POST', '/v1/circle', { handle: b.handle }); await call(b.page, 'POST', '/v1/circle', { handle: a.handle });
+  await obsess(b.page); await b.page.locator('#b-post').click(); await b.page.locator('#publish').click();
+  const closes = async (name: string, openIt: () => Promise<unknown>) => {
+    await openIt();
+    const d = p.locator('dialog');
+    await expect(d, name).toBeVisible();
+    const x = d.locator('#x'), box = (await x.boundingBox())!, dlg = (await d.boundingBox())!;
+    expect([name, box.width >= 44 && box.height >= 44, box.x + box.width > dlg.x + dlg.width - 60, box.y < dlg.y + 60]).toEqual([name, true, true, true]); // top right, full-size target
+    await x.click(); await expect(d, name).toHaveCount(0);
+  };
+  await closes('compose', () => p.locator('#b-post').click());
+  await p.waitForTimeout(600);
+  expect(await p.locator('.top-card').evaluate((e) => new DOMMatrix(getComputedStyle(e).transform).e)).toBeCloseTo(0, 0); // the card came home
+  await p.getByRole('link', { name: 'Friends' }).click();
+  await closes('thread', () => p.getByRole('button', { name: /^Thread about/ }).first().click());
+  await closes('report', () => p.getByRole('button', { name: /^Report .*card/ }).first().click());
+  await p.getByRole('link', { name: 'You' }).click();
+  await closes('delete account', () => p.getByRole('button', { name: 'Delete account' }).click());
+  expect(await call(p, 'GET', '/v1/me')).toBe(200);
+  await clean(p);
+});
+
+test('appearance: System follows the device, Light and Dark override it, the choice survives a reload, and both pass axe @all', async ({ browser }) => {
+  const { page: p } = await dev(browser, { colorScheme: 'dark' });
+  const bg = () => p.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  const darkBg = await bg();
+  await p.getByRole('link', { name: 'You' }).click();
+  await expect(p.locator('#look-system')).toHaveAttribute('aria-pressed', 'true');
+  await p.locator('#look-light').click();
+  await expect(p.locator('html')).toHaveAttribute('data-theme', 'light');
+  expect(await bg()).not.toBe(darkBg);
+  await axe(p, 'You, Light chosen on a dark device');
+  await p.reload(); await expect(p.locator('html')).toHaveAttribute('data-theme', 'light');
+  await expect(p.locator('#look-light')).toHaveAttribute('aria-pressed', 'true');
+  await p.locator('#look-dark').click(); expect(await bg()).toBe(darkBg);
+  await p.locator('#look-system').click();
+  await expect(p.locator('html')).not.toHaveAttribute('data-theme', /./);
+  expect(await bg()).toBe(darkBg);
+  await p.emulateMedia({ colorScheme: 'light' }); expect(await bg()).not.toBe(darkBg); // System follows the device live
+  await p.locator('#look-dark').click(); // Dark overrides a light device
+  await expect(p.locator('html')).toHaveAttribute('data-theme', 'dark');
+  expect(await bg()).toBe(darkBg);
+  await axe(p, 'You, Dark chosen on a light device');
+  await clean(p);
+});
+
+test('glass only on the tab bar and Ghost Mode, solid with more contrast; spring sheets and the ring pulse respect reduced motion', async ({ browser }) => {
+  const a = await dev(browser), b = await dev(browser), p = b.page;
+  await obsess(a.page); await obsess(p);
+  await call(a.page, 'POST', '/v1/circle', { handle: b.handle }); await call(p, 'POST', '/v1/circle', { handle: a.handle });
+  const blur = (sel: string) => p.locator(sel).evaluate((e) => { const s = getComputedStyle(e) as CSSStyleDeclaration & { webkitBackdropFilter?: string }; return s.backdropFilter || s.webkitBackdropFilter || 'none'; });
+  expect(await blur('nav')).toContain('blur'); expect(await blur('#ghost')).toContain('blur');
+  const glassy = await p.evaluate(() => [...document.querySelectorAll('*')].filter((e) => /blur/.test(getComputedStyle(e).backdropFilter || '')).map((e) => e.id || e.tagName));
+  expect(glassy.sort()).toEqual(['NAV', 'ghost']);
+  await p.emulateMedia({ contrast: 'more' });
+  expect(await blur('nav')).toBe('none'); expect(await blur('#ghost')).toBe('none');
+  await p.emulateMedia({ contrast: 'no-preference' });
+  // Every tab has its icon; the sheet rises on the spring.
+  expect(await p.locator('nav a svg.i').count()).toBe(4);
+  await p.locator('#b-post').click();
+  expect(await p.locator('dialog').evaluate((e) => [getComputedStyle(e).animationName, getComputedStyle(e).animationTimingFunction.startsWith('linear(')])).toEqual(['rise', true]);
+  await p.keyboard.press('Escape');
+  // Posting into a collision pulses its rings once.
+  await a.page.locator('#b-post').click(); await a.page.locator('#publish').click();
+  await p.locator('#b-post').click(); await p.locator('#publish').click();
+  await expect(p.locator('.card.collide.pulse')).toHaveCount(1);
+  expect(await p.locator('.card.collide.pulse .art').evaluate((e) => getComputedStyle(e).animationName)).toBe('pulse');
+  await p.getByRole('link', { name: 'Tonight' }).click(); await p.getByRole('link', { name: 'Friends' }).click();
+  await expect(p.locator('.card.collide')).toHaveCount(1); await expect(p.locator('.pulse')).toHaveCount(0); // once only
+  // Reduced motion: sheets fade, nothing pulses.
+  const q = (await dev(browser, { reducedMotion: 'reduce' })).page;
+  await obsess(q); await q.locator('#b-post').click();
+  expect(await q.locator('dialog').evaluate((e) => getComputedStyle(e).animationName)).toBe('fade');
+  await clean(p); await clean(q);
+});
+
+test('designed states: loading, offline and error pages say what happened and offer Try again', async ({ browser }) => {
+  const { page: p } = await dev(browser);
+  let mode: 'slow' | 'offline' | 'error' | 'ok' = 'slow', release = () => undefined as void;
+  await p.route('**/v1/feed', async (r) => {
+    if (mode === 'slow') { await new Promise<void>((res) => { release = res; }); return r.continue(); }
+    if (mode === 'offline') return r.abort('internetdisconnected');
+    if (mode === 'error') return r.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'UNAVAILABLE', message: 'x' }) });
+    return r.continue();
+  });
+  await p.goto(`${ORIGIN}/#friends`); await p.reload(); // a first load, not a tab change
+  await expect(p.getByRole('status').filter({ hasText: 'Loading…' })).toBeVisible();
+  await expect(p.getByRole('navigation')).toBeVisible(); // the shell is there while the page loads
+  release();
+  await expect(p.getByRole('heading', { name: 'Friends' })).toBeVisible();
+  mode = 'offline'; await p.getByRole('link', { name: 'Tonight' }).click(); await p.getByRole('link', { name: 'Friends' }).click();
+  await expect(p.getByRole('heading', { name: 'You are offline' })).toBeVisible();
+  await axe(p, 'offline state');
+  mode = 'error'; await p.getByRole('button', { name: 'Try again' }).click();
+  await expect(p.getByRole('heading', { name: 'Friends did not load' })).toBeVisible();
+  await expect(p.getByRole('alert')).toContainText('Try again');
+  mode = 'ok'; await p.getByRole('button', { name: 'Try again' }).click();
+  await expect(p.getByRole('heading', { name: 'Friends' })).toBeVisible();
+  // The only errors are the two this test caused on purpose.
+  expect(problems.get(p)!.filter((m) => !/ERR_INTERNET_DISCONNECTED|status of 503/.test(m))).toEqual([]);
+});
+
+test('only real data: no prototype sample names or Taste Twin in the shipped apps', async () => {
+  const { readFileSync, readdirSync } = await import('node:fs');
+  const files = [...readdirSync('apps/web/dist').filter((f) => /\.(js|html|css)$/.test(f)).map((f) => `apps/web/dist/${f}`),
+    ...readdirSync('apps/mobile/src', { recursive: true }).map(String).filter((f) => /\.tsx?$/.test(f)).map((f) => `apps/mobile/src/${f}`), 'apps/mobile/App.tsx'];
+  // The prototype's made-up people, titles and numbers (prototype/echo.html, DRAFTS, FRIENDS, SHARES, the log and messages).
+  const SAMPLE = /\b(Anuv Jain|Kota Factory|Project Hail Mary|Andy Weir|Hades II|Supergiant|Past Lives|Celine Song|Meera|Kabir|Zoya|Ira, from Pune|Sabrina Carpenter|Espresso|How pianos are tuned|Morning playlist|The Office|Taste Twin|taste twin|Who hurt you)\b/;
+  const hits = files.flatMap((f) => { const m = SAMPLE.exec(readFileSync(f, 'utf8')); return m ? [`${f}: ${m[0]}`] : []; });
+  expect(files.length).toBeGreaterThan(10);
+  expect(hits).toEqual([]);
+});
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`matches the prototype in ${scheme} mode: draft card, tab bar and header`, async ({ browser }) => {
+    const size = { viewport: { width: 390, height: 820 }, colorScheme: scheme };
+    const proto = await prototype(browser, size);
+    const { page: app } = await dev(browser, { ...size, bypassCSP: true }); // only so the test can hide text
+    await obsess(app); // seven plays of one song, like the prototype's first draft
+    await app.addStyleTag({ content: NO_TEXT });
+    for (const pg of [proto, app]) await pg.mouse.move(0, 0);
+    const pairs: [string, string, string][] = [['draft card', '.deck .top-card', '.deck .top-card'], ['tab bar', '.nav', 'nav'], ['header', '.top', 'header']];
+    const scores: Record<string, number> = {};
+    for (const [name, ps, as] of pairs) {
+      const [x, y] = [await proto.locator(ps).screenshot({ animations: 'disabled' }), await app.locator(as).screenshot({ animations: 'disabled' })];
+      scores[name] = +(await pixelDiff(browser, x, y)).toFixed(4);
+    }
+    // The measure must notice a real difference: the app's card against the prototype in the other scheme is not
+    // compared (cards keep their color), so the control is the tab bar against the prototype's other scheme.
+    await proto.emulateMedia({ colorScheme: scheme === 'light' ? 'dark' : 'light' });
+    const control = await pixelDiff(browser, await proto.locator('.nav').screenshot(), await app.locator('nav').screenshot());
+    appendReport('fidelity', { scheme, scores, control: +control.toFixed(4), tolerance: TOLERANCE });
+    expect(control).toBeGreaterThan(TOLERANCE * 5);
+    for (const [name, v] of Object.entries(scores)) expect(v, `${name} differs from the prototype in ${scheme}`).toBeLessThanOrEqual(TOLERANCE);
+    await clean(app);
+  });
+}

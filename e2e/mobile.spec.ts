@@ -9,6 +9,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import type pg from 'pg';
 import { startPg } from '../db/test/pg.ts';
 import { appendReport } from '../scripts/report.ts';
+import { CARD_TOLERANCE, NO_TEXT, pixelDiff, prototype, TOLERANCE } from './fidelity.ts';
 import { buildServer } from '../apps/api/src/infrastructure/http/server.ts';
 
 const ROOT = fileURLToPath(new URL('../apps/mobile/dist-web', import.meta.url)), PORT = 4174, ORIGIN = `http://localhost:${PORT}`, BIG: [number, number] = [100_000, 60];
@@ -70,6 +71,9 @@ async function drag(p: Page, dx: number): Promise<void> {
 async function axe(p: Page, where: string): Promise<void> {
   // React Native Web's Modal wraps our dialog in a role-less div carrying aria-modal. That wrapper exists only
   // in the web build, and our own dialog inside it has role=dialog, so it is left out of the scan.
+  // Judge a settled page: a sheet still fading in (its spring runs in JavaScript, not as a CSS animation) would be
+  // scanned at half opacity.
+  await p.waitForFunction(() => [...document.querySelectorAll('[data-testid=sheet]')].every((e) => getComputedStyle(e).opacity === '1'));
   const r = await new AxeBuilder({ page: p }).exclude('div[aria-modal]:not([role])').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
   appendReport('axe', { app: 'mobile-web', where, engine: p.context().browser()?.browserType().name(), rules: r.passes.length, violations: r.violations.map((v) => v.id) });
   expect(r.violations.map((v) => `${where}: ${v.id} ${v.nodes.slice(0, 3).map((x) => `${x.target.join(' ')} ${x.html.slice(0, 200)}`).join(' | ')}`)).toEqual([]);
@@ -250,3 +254,27 @@ test('phone: saves, mutes and profile visits are sent with a session id, and cha
   expect((await owner.query("SELECT count(*)::int n FROM app.idempotency_keys WHERE user_id=$1 AND route IN ('POST /v1/capture','POST /v1/mutes')", [id])).rows[0].n).toBe(2);
   clean(p);
 });
+
+/* Screenshot comparison against the prototype (D03-15, ADR 0013 §1), through the phone app's web build: the draft card
+   and the floating tab bar, in light and dark, with the same measure as the web app. */
+for (const scheme of ['light', 'dark'] as const) {
+  test(`phone matches the prototype in ${scheme} mode: draft card and tab bar`, async ({ browser }) => {
+    const size = { viewport: { width: 390, height: 820 }, colorScheme: scheme };
+    const proto = await prototype(browser, size);
+    const app = await open(browser, size); await signUp(app); await obsess(app); // seven plays of one song, like the prototype's first draft
+    await app.getByTestId('top-card').waitFor();
+    await app.addStyleTag({ content: NO_TEXT });
+    for (const pg of [proto, app]) await pg.mouse.move(0, 0);
+    const pairs: [string, string, string][] = [['draft card', '.deck .top-card', '[data-testid=top-card]'], ['tab bar', '.nav', '[data-testid=tabbar]']];
+    const scores: Record<string, number> = {};
+    for (const [name, ps, as] of pairs) {
+      const [x, y] = [await proto.locator(ps).screenshot({ animations: 'disabled' }), await app.locator(as).screenshot({ animations: 'disabled' })];
+      scores[name] = +(await pixelDiff(browser, x, y)).toFixed(4);
+    }
+    await proto.emulateMedia({ colorScheme: scheme === 'light' ? 'dark' : 'light' });
+    const control = await pixelDiff(browser, await proto.locator('.nav').screenshot(), await app.locator('[data-testid=tabbar]').screenshot());
+    appendReport('fidelity', { app: 'phone', scheme, scores, control: +control.toFixed(4), tolerance: { 'draft card': CARD_TOLERANCE, 'tab bar': TOLERANCE } });
+    expect(control).toBeGreaterThan(TOLERANCE * 5);
+    for (const [name, v] of Object.entries(scores)) expect(v, `${name} differs from the prototype in ${scheme}`).toBeLessThanOrEqual(name === 'draft card' ? CARD_TOLERANCE : TOLERANCE);
+  });
+}

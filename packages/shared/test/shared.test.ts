@@ -1,3 +1,4 @@
+import fc from 'fast-check';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { countryProblem, EVENT_TYPES, HANDLE_PATTERN, handleProblem, REPORT_REASONS } from '../src/contracts/api.ts';
@@ -39,16 +40,28 @@ describe('contracts', () => {
 
 describe('handle and country messages', () => {
   it('say exactly what is wrong, and agree with the rule the database enforces', () => {
-    expect(handleProblem('Chiru_18')).toBeNull(); // capitals are lowered as people type
+    // Capitals are not lowered behind the person's back: the message gives the handle to use (owner, Wave 2C).
+    expect(handleProblem('Chiru_18')).toBe('Use lowercase letters: chiru_18');
+    expect(handleProblem('CHIRU')).toBe('Use lowercase letters: chiru');
+    expect(handleProblem('chiru_18')).toBeNull();
     expect(handleProblem('chiru 18')).toMatch(/^Spaces cannot be used/);
     expect(handleProblem('chiru-18')).toBe('\u201c-\u201d cannot be used. Use letters, numbers or underscores.');
     expect(handleProblem('ch')).toBeNull(); // still typing
     expect(handleProblem('ch', true)).toBe('Use at least 3 characters. You have 2.');
     expect(handleProblem('', true)).toBe('Choose a handle.');
     expect(handleProblem('a'.repeat(21))).toBe('Use 20 characters or fewer.');
-    for (const v of ['abc', 'a_1', 'x'.repeat(20), 'ab', 'a b', 'é_x', 'a'.repeat(21), 'ok!', ''])
+    for (const v of ['abc', 'a_1', 'x'.repeat(20), 'ab', 'a b', 'é_x', 'a'.repeat(21), 'ok!', '', 'Abc', 'abC', 'ÄBC', 'İab'])
       expect([v, handleProblem(v, true) === null]).toEqual([v, new RegExp(HANDLE_PATTERN).test(v)]);
     expect(countryProblem('IN', true)).toBeNull(); expect(countryProblem('I', true)).toMatch(/two-letter/); expect(countryProblem('I1')).toMatch(/letters only/);
+  });
+  it('property: the message is empty exactly when the database would accept the handle, and the suggested fix is accepted', () => {
+    const ch = fc.constantFrom(...'abcxyzABCXYZ019_ -é'.split(''));
+    fc.assert(fc.property(fc.array(ch, { maxLength: 24 }).map((a) => a.join('')), (v) => {
+      const p = handleProblem(v, true);
+      expect(p === null).toBe(new RegExp(HANDLE_PATTERN).test(v));
+      const fix = /^Use lowercase letters: (.*)$/.exec(p ?? '')?.[1];
+      if (fix !== undefined) expect(fix).toBe(v.toLowerCase().slice(0, 20));
+    }), { numRuns: 500 });
   });
   it('error text is readable on both themes', () => {
     for (const p of [LIGHT, DARK]) for (const ground of [p.bg, p.surface]) expect(contrast(hex(p.alert), hex(ground))).toBeGreaterThanOrEqual(4.5);

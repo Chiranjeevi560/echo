@@ -1,6 +1,7 @@
-import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View, type TextInputProps, type ViewStyle } from 'react-native';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Animated, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View, type TextInputProps, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useReducedMotion } from './look';
 import { DOMAIN, INK, useTheme } from './theme';
 
 export interface Explain { count: number; usual: number; unit: string }
@@ -48,52 +49,79 @@ export function Panel({ children, style, testID }: { children: ReactNode; style?
   const t = useTheme();
   return <View testID={testID} style={[s.panel, { backgroundColor: t.surface }, style]}>{children}</View>;
 }
+/** Room under the last item for the floating tab bar, so nothing ends up behind its glass. */
+export const useTabSpace = () => 88 + useSafeAreaInsets().bottom;
 export function Screen({ children, onScroll }: { children: ReactNode; onScroll?: (pct: number) => void }) {
+  const space = useTabSpace();
   return (
-    <ScrollView contentContainerStyle={s.screen} keyboardShouldPersistTaps="handled" scrollEventThrottle={250}
+    <ScrollView contentContainerStyle={[s.screen, { paddingBottom: space }]} keyboardShouldPersistTaps="handled" scrollEventThrottle={250}
       onScroll={onScroll && ((e) => { const n = e.nativeEvent; onScroll(Math.min(100, Math.round(100 * (n.contentOffset.y + n.layoutMeasurement.height) / Math.max(1, n.contentSize.height)))); })}>
       {children}
     </ScrollView>
   );
 }
-/* A bottom sheet. On close the screen reader returns to the page behind. */
-export function Sheet({ title, visible, onClose, children, canClose = true }: { title: string; visible: boolean; onClose: () => void; children: ReactNode; canClose?: boolean }) {
-  const t = useTheme(), inset = useSafeAreaInsets();
+/* A bottom sheet. Every sheet has a visible Close at the top right, and Close, the system back gesture and (when
+   `scrimCloses`) a tap on the dimmed area all call onClose, which says what closing means for this sheet (D03-16).
+   It rises on a spring (the deck's: period 0.36 s, damping 0.78), or fades when the person asked for less motion.
+   On close the screen reader returns to the page behind. */
+export const SPRING = { stiffness: (2 * Math.PI / 0.36) ** 2, damping: 2 * 0.78 * (2 * Math.PI / 0.36), mass: 1 };
+export function Sheet({ title, visible, onClose, children, scrimCloses = true }: { title: string; visible: boolean; onClose: () => void; children: ReactNode; scrimCloses?: boolean }) {
+  const t = useTheme(), inset = useSafeAreaInsets(), reduced = useReducedMotion();
+  const [rise] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    if (!visible) { rise.setValue(0); return; }
+    const a = reduced ? Animated.timing(rise, { toValue: 1, duration: 150, useNativeDriver: true }) : Animated.spring(rise, { toValue: 1, ...SPRING, useNativeDriver: true });
+    a.start(); return () => a.stop();
+  }, [visible, reduced, rise]);
+  const motion = reduced ? { opacity: rise } : { opacity: rise.interpolate({ inputRange: [0, 0.4, 1], outputRange: [0, 1, 1] }), transform: [{ translateY: rise.interpolate({ inputRange: [0, 1], outputRange: [60, 0] }) }] };
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={() => { if (canClose) onClose(); }} statusBarTranslucent>
+    <Modal testID="sheet-modal" visible={visible} transparent animationType="none" onRequestClose={onClose} statusBarTranslucent>
       <View style={[s.scrim, { backgroundColor: t.scrim }]}>
-        {/* Tapping the dimmed area closes a sheet that may close; screen readers use the sheet's own Cancel or Close. */}
-        <Pressable testID="sheet-scrim" accessible={false} importantForAccessibility="no" style={StyleSheet.absoluteFill} onPress={canClose ? onClose : undefined} />
-        <View accessibilityViewIsModal role="dialog" aria-modal aria-label={title} style={[s.sheet, { backgroundColor: t.bg, paddingBottom: 20 + inset.bottom }]}>
+        <Pressable testID="sheet-scrim" accessible={false} importantForAccessibility="no" style={StyleSheet.absoluteFill} onPress={scrimCloses ? onClose : undefined} />
+        <Animated.View testID="sheet" accessibilityViewIsModal role="dialog" aria-modal aria-label={title} style={[s.sheet, { backgroundColor: t.bg, paddingBottom: 20 + inset.bottom }, motion]}>
           <ScrollView contentContainerStyle={{ gap: 16 }} keyboardShouldPersistTaps="handled">
-            <T kind="h2">{title}</T>
+            <T kind="h2" style={{ paddingRight: 48 }}>{title}</T>
             {children}
           </ScrollView>
-        </View>
+          <Pressable testID="sheet-close" accessibilityRole="button" accessibilityLabel="Close" hitSlop={4} onPress={onClose}
+            style={({ pressed }) => [s.close, { transform: [{ scale: pressed ? 0.94 : 1 }] }]}>
+            <View style={[s.xa, { backgroundColor: t.fg }]} /><View style={[s.xb, { backgroundColor: t.fg }]} />
+          </Pressable>
+        </Animated.View>
       </View>
     </Modal>
   );
 }
 
 /* Card art: one ring per repeat, up to twelve. */
-export function Rings({ n, color = INK, cx = 0.86, cy = 0.4, max = 12 }: { n: number; color?: string; cx?: number; cy?: number; max?: number }) {
-  const k = Math.max(1, Math.min(n, max)), step = k > 8 ? 21 : 28;
+/* The rings sit where the prototype's do on the draft card: its art is a 350 by 380 box, right-aligned and centred
+   vertically, with the centre at (300, 150), which lands at (300, 148) on a 350 by 376 card.
+   The ring pulse (blueprint: a soft success pulse on publishing or joining a collision): the rings breathe out once.
+   Nothing moves when the person asked for less motion. */
+export function Rings({ n, color = INK, cx = 300 / 350, cy = 148 / 376, max = 12, pulse = false }: { n: number; color?: string; cx?: number; cy?: number; max?: number; pulse?: boolean }) {
+  const k = Math.max(1, Math.min(n, max)), step = k > 8 ? 21 : 28, reduced = useReducedMotion(), play = pulse && !reduced, [grow] = useState(() => new Animated.Value(pulse ? 0 : 1));
+  useEffect(() => {
+    if (!play) { grow.setValue(1); return; }
+    const a = Animated.spring(grow, { toValue: 1, ...SPRING, useNativeDriver: true }); a.start(); return () => a.stop();
+  }, [play, grow]);
   return (
-    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+    <Animated.View testID={play ? 'pulse' : undefined} pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: grow.interpolate({ inputRange: [0, 1], outputRange: [0.35, 1] }), transform: [{ scale: grow.interpolate({ inputRange: [0, 1], outputRange: [0.86, 1] }) }] }]}>
       {Array.from({ length: k }, (_, i) => {
-        const r = (i + 1) * step;
-        return <View key={i} style={{ position: 'absolute', left: `${cx * 100}%`, top: `${cy * 100}%`, width: r * 2, height: r * 2, marginLeft: -r, marginTop: -r, borderRadius: r, borderWidth: k > 8 ? 7 : 10, borderColor: color, opacity: 0.5 - 0.3 * (i + 1) / k }} />;
+        // The prototype's rings are SVG strokes centred on the radius; a border is drawn inside its box, so the box
+        // grows by half the stroke to put the ring in the same place.
+        const w = k > 8 ? 7 : 10, r = (i + 1) * step + w / 2;
+        return <View key={i} style={{ position: 'absolute', left: `${cx * 100}%`, top: `${cy * 100}%`, width: r * 2, height: r * 2, marginLeft: -r, marginTop: -r, borderRadius: r, borderWidth: w, borderColor: color, opacity: 0.5 - 0.3 * (i + 1) / k }} />;
       })}
-    </View>
+    </Animated.View>
   );
 }
-export function Card({ c, theme = 'rings', style }: { c: CardData; theme?: string; style?: ViewStyle }) {
+export function Card({ c, theme = 'rings', style, pulse }: { c: CardData; theme?: string; style?: ViewStyle; pulse?: boolean }) {
   const color = DOMAIN[c.domain] ?? DOMAIN.LIFESTYLE!, n = c.explanation?.count ?? 1;
   const bg = theme === 'stub' ? '#fbfcfa' : theme === 'type' ? INK : color, fg = theme === 'type' ? color : INK;
   const label = `${c.title}. ${n} ${c.explanation?.unit ?? 'shares'} today. ${c.proof === 'VERIFIED' ? 'Captured automatically' : 'Logged by hand'}.${c.take ? ` Take: ${c.take}` : ''}`;
   return (
     <View accessible accessibilityLabel={label} style={[s.card, { backgroundColor: bg }, style]}>
-      {theme === 'rings' && <Rings n={n} />}
+      {theme === 'rings' && <Rings n={n} pulse={pulse} />}
       <View style={[theme === 'stub' && { backgroundColor: color, margin: -20, marginBottom: 0, padding: 18 }]}>
         <Text style={[s.meta, { color: fg }]}>{c.proof === 'VERIFIED' ? 'Captured automatically' : 'Logged by hand'}</Text>
       </View>
@@ -147,7 +175,9 @@ export const s = StyleSheet.create({
   screen: { padding: 20, paddingBottom: 32, gap: 16 },
   scrim: { flex: 1, justifyContent: 'flex-end' },
   sheet: { maxHeight: '94%', borderTopLeftRadius: 26, borderTopRightRadius: 26, padding: 20 },
-  card: { borderRadius: 22, padding: 20, minHeight: 320, justifyContent: 'space-between', overflow: 'hidden' },
+  close: { position: 'absolute', top: 12, right: 12, width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  xa: { position: 'absolute', width: 18, height: 2, borderRadius: 1, transform: [{ rotate: '45deg' }] }, xb: { position: 'absolute', width: 18, height: 2, borderRadius: 1, transform: [{ rotate: '-45deg' }] },
+  card: { borderRadius: 22, padding: 20, minHeight: 360, justifyContent: 'space-between', overflow: 'hidden' },
   meta: { fontSize: 13, fontWeight: '600' },
   stat: { fontWeight: '800', letterSpacing: -2 },
   unit: { fontSize: 22, fontWeight: '700', letterSpacing: -0.4 },

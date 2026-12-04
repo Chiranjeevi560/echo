@@ -47,14 +47,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: mutation 1 of 8, run: MUTATE_SHARD=1/8 npm run mutate }
-          - { name: mutation 2 of 8, run: MUTATE_SHARD=2/8 npm run mutate }
-          - { name: mutation 3 of 8, run: MUTATE_SHARD=3/8 npm run mutate }
-          - { name: mutation 4 of 8, run: MUTATE_SHARD=4/8 npm run mutate }
-          - { name: mutation 5 of 8, run: MUTATE_SHARD=5/8 npm run mutate }
-          - { name: mutation 6 of 8, run: MUTATE_SHARD=6/8 npm run mutate }
-          - { name: mutation 7 of 8, run: MUTATE_SHARD=7/8 npm run mutate }
-          - { name: mutation 8 of 8, run: MUTATE_SHARD=8/8 npm run mutate }
+          - { name: mutation 1 of 8, run: npx playwright install --with-deps chromium && MUTATE_SHARD=1/8 npm run mutate }
+          - { name: mutation 2 of 8, run: npx playwright install --with-deps chromium && MUTATE_SHARD=2/8 npm run mutate }
+          - { name: mutation 3 of 8, run: npx playwright install --with-deps chromium && MUTATE_SHARD=3/8 npm run mutate }
+          - { name: mutation 4 of 8, run: npx playwright install --with-deps chromium && MUTATE_SHARD=4/8 npm run mutate }
+          - { name: mutation 5 of 8, run: npx playwright install --with-deps chromium && MUTATE_SHARD=5/8 npm run mutate }
+          - { name: mutation 6 of 8, run: npx playwright install --with-deps chromium && MUTATE_SHARD=6/8 npm run mutate }
+          - { name: mutation 7 of 8, run: npx playwright install --with-deps chromium && MUTATE_SHARD=7/8 npm run mutate }
+          - { name: mutation 8 of 8, run: npx playwright install --with-deps chromium && MUTATE_SHARD=8/8 npm run mutate }
           - { name: browser, run: npx playwright install --with-deps chromium firefox webkit && npm run e2e }
           # expo prebuild for iOS and Android, then checks permissions, the share targets and SQLCipher (no compile)
           - { name: native config, run: node scripts/native-check.ts }

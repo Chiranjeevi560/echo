@@ -8,15 +8,17 @@ export interface Me { userId: number; handle: string; privacy: Privacy; needsCho
 export const TERMS_VERSION = 1;
 /** Handles: the same rule the database enforces. Capitals are lowered as people type, so they are never an error. */
 export const HANDLE_PATTERN = '^[a-z0-9_]{3,20}$';
-export const HANDLE_HINT = '3 to 20 letters, numbers or underscores.';
+export const HANDLE_HINT = '3 to 20 characters: lowercase letters, numbers and underscores.';
 export const COUNTRY_HINT = 'Two letters, like IN or US.';
 /** What is wrong with a handle, in words a person can act on, or null when it is fine. `done` says the person has
- *  finished typing (left the field or pressed the button), so "too short" waits until then. */
-export function handleProblem(raw: string, done = false): string | null {
-  const v = raw.toLowerCase();
+ *  finished typing (left the field or pressed the button), so "too short" waits until then. Nothing is changed for
+ *  the person: capitals get a message with the handle to use instead of being lowered behind their back (owner,
+ *  Wave 2C). */
+export function handleProblem(v: string, done = false): string | null {
   if (v.includes(' ')) return 'Spaces cannot be used. Try an underscore instead.';
-  const bad = [...v].find((ch) => !/[a-z0-9_]/.test(ch));
+  const bad = [...v].find((ch) => !/[a-zA-Z0-9_]/.test(ch));
   if (bad) return `“${bad}” cannot be used. Use letters, numbers or underscores.`;
+  if (/[A-Z]/.test(v)) return `Use lowercase letters: ${v.toLowerCase().slice(0, 20)}`;
   if (v.length > 20) return 'Use 20 characters or fewer.';
   if (done && v.length < 3) return v.length ? `Use at least 3 characters. You have ${v.length}.` : 'Choose a handle.';
   return null;

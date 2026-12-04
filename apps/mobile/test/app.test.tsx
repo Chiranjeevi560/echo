@@ -16,16 +16,19 @@ jest.mock('../src/api', () => ({
   api: jest.fn(async (_m: string, path: string) => (path === '/v1/me' ? mockMe : path === '/v1/drafts' ? { open: false, posted: false, drafts: [] } : {})),
   ApiError: class extends Error { status: number; reason: string | undefined; constructor(status: number, code: string, reason?: string) { super(code); this.status = status; this.reason = reason; } }, explain: (e: Error) => e.message, flush: jest.fn(), loadToken: jest.fn().mockResolvedValue(true), newSession: jest.fn(),
   saveToken: jest.fn(), setTelemetry: jest.fn(), track: jest.fn(), withStepUp: (f: () => unknown) => f(), API_URL: '',
+  store: { get: jest.fn().mockResolvedValue(null), set: jest.fn().mockResolvedValue(undefined) },
 }));
 /* eslint-disable @typescript-eslint/no-require-imports */
 const { discardHeldCaptures, heldCaptures, queue, setOwner } = require('../src/offline') as { discardHeldCaptures: jest.Mock; heldCaptures: jest.Mock; queue: jest.Mock; setOwner: jest.Mock };
+const { setReminder } = require('../src/notifications') as { setReminder: jest.Mock };
 const { endSession, finishPendingWipe, rememberOwner } = require('../src/session') as { endSession: jest.Mock; finishPendingWipe: jest.Mock; rememberOwner: jest.Mock };
 const { api, ApiError } = require('../src/api') as { api: jest.Mock; ApiError: new (s: number, c: string, r?: string) => Error };
 /* eslint-enable @typescript-eslint/no-require-imports */
+const apiDefault = api.getMockImplementation()!; // a test that changes the API's answers must not leak into the next
 const LINK = 'echo://share?text=Lofi%20set%20https%3A%2F%2Fyoutu.be%2Fabc&title=Lofi%20set';
 let urlHandler: ((e: { url: string }) => void) | null = null;
 beforeEach(() => {
-  jest.clearAllMocks(); mockMe.privacy.ghost = false; heldCaptures.mockResolvedValue({ count: 0, endingSoon: 0, nextRemovalAt: null });
+  jest.clearAllMocks(); api.mockImplementation(apiDefault); mockMe.privacy.ghost = false; mockMe.needsTerms = false; mockMe.needsChoice = false; heldCaptures.mockResolvedValue({ count: 0, endingSoon: 0, nextRemovalAt: null });
   jest.spyOn(Linking, 'getInitialURL').mockResolvedValue(LINK);
   jest.spyOn(Linking, 'addEventListener').mockImplementation(((_t: string, h: (e: { url: string }) => void) => { urlHandler = h; return { remove: () => undefined }; }) as never);
 });
@@ -129,5 +132,50 @@ describe('a session that ends with a 401', () => {
     api.mockImplementation(async (_m: string, path: string) => { if (path === '/v1/privacy') throw new ApiError(401, 'SIGN_IN'); return path === '/v1/me' ? mockMe : {}; });
     await fireEvent.press(await screen.findByTestId('ghost'));
     await waitFor(() => expect(endSession).toHaveBeenCalledWith('EXPIRED'));
+  });
+});
+
+describe('sheets that must be answered still have a Close, and closing has a stated meaning (Wave 2C, D03-16)', () => {
+  it('closing updated terms signs out; nothing is accepted', async () => {
+    (Linking.getInitialURL as jest.Mock).mockResolvedValue(null); mockMe.needsTerms = true;
+    await render(<App />);
+    expect(await screen.findByText('Updated guidelines and terms')).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText('Close'));
+    await waitFor(() => expect(endSession).toHaveBeenCalledWith('SIGN_OUT'));
+    expect(api).not.toHaveBeenCalledWith('POST', '/v1/terms', expect.anything());
+  });
+  it('closing the consent sheet records Essential only, and says so on the sheet', async () => {
+    (Linking.getInitialURL as jest.Mock).mockResolvedValue(null); mockMe.needsChoice = true;
+    await render(<App />);
+    expect(await screen.findByText(/Closing this keeps Essential only\./)).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText('Close'));
+    await waitFor(() => expect(api).toHaveBeenCalledWith('PUT', '/v1/privacy', { taste: false, ads: false, partner: false, sensitive: false }));
+  });
+  it('a page that fails to load says so, with Try again, instead of an endless Loading (D03-16)', async () => {
+    (Linking.getInitialURL as jest.Mock).mockResolvedValue(null);
+    api.mockImplementation(async (_m: string, path: string) => { if (path === '/v1/feed') throw new ApiError(503, 'UNAVAILABLE'); return path === '/v1/me' ? mockMe : path === '/v1/drafts' ? { open: false, posted: false, drafts: [] } : {}; });
+    await render(<App />);
+    await fireEvent.press(await screen.findByRole('tab', { name: 'Friends' }));
+    expect(await screen.findByText('Friends did not load')).toBeTruthy();
+    expect(screen.getByTestId('retry')).toBeTruthy();
+  });
+  it('a denied notification permission says why beside the switch, with a way to Settings (D03-16)', async () => {
+    (Linking.getInitialURL as jest.Mock).mockResolvedValue(null);
+    setReminder.mockResolvedValueOnce('DENIED');
+    api.mockImplementation(async (m: string, path: string) => (path === '/v1/circle' ? { people: [] } : path === '/v1/safety' ? { blocked: [], muted: [] } : apiDefault(m, path)));
+    const settings = jest.spyOn(Linking, 'openSettings').mockResolvedValue(undefined);
+    await render(<App />);
+    await fireEvent.press(await screen.findByRole('tab', { name: 'You' }));
+    await fireEvent(await screen.findByTestId('sw-remind'), 'valueChange', true);
+    expect(await screen.findByText(/Notifications are off for Echo on this phone/)).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('open-settings'));
+    expect(settings).toHaveBeenCalledTimes(1);
+  });
+  it('the tab bar names every tab, and the Ghost Mode control is there', async () => {
+    (Linking.getInitialURL as jest.Mock).mockResolvedValue(null);
+    await render(<App />);
+    await screen.findByTestId('tabbar');
+    for (const l of ['Tonight', 'Friends', 'Log', 'You']) expect(screen.getByRole('tab', { name: l })).toBeTruthy();
+    expect(screen.getByLabelText('Ghost, tap to pause recording')).toBeTruthy();
   });
 });

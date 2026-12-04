@@ -44,7 +44,8 @@ export default ({ config }: ConfigContext): ExpoConfig => withShare({
       backgroundImage: './assets/android-icon-background.png',
       monochromeImage: './assets/android-icon-monochrome.png',
     },
-    predictiveBackGestureEnabled: false,
+    // Predictive Back (D02-21): every sheet closes on system back (Sheet's onRequestClose), so the preview is honest.
+    predictiveBackGestureEnabled: true,
     // Stripped at prebuild even if a library asks for them; the CI native check fails if one survives.
     blockedPermissions: [...RESTRICTED_ANDROID_PERMISSIONS],
     allowBackup: false, // the offline store's key stays in the Keystore, so a restored backup could not open it anyway

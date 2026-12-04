@@ -2,7 +2,7 @@ import type { LogItem } from '@echo/shared/contracts';
 
 /**
  * Turns whatever another app shares into a link and a title. Apps share differently: some send a URL field,
- * most send one text blob like "Husn by Anuv Jain https://open.spotify.com/track/…". The native share extension
+ * most send one text blob like "Song title by Artist https://open.spotify.com/track/…". The native share extension
  * (iOS NSExtension, Android ACTION_SEND) will hand its payload to this same function.
  */
 export interface SharedPayload { url?: string | null; text?: string | null; title?: string | null }

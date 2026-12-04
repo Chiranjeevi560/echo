@@ -914,3 +914,62 @@ was run on a real phone. Native compile (D02-02) stays open under row P2.1.
 clean worktree at `9d989c4` from that run's merged `reports-*` artifacts: 100 / 100; 2 of 7 crosswalk rows proven.
 A first rebuild in the working tree scored 7.4 because the local `reports/` folder was not from that run; the
 card refuses evidence measured on other code, as designed. D05-04 evidence now cites this run. Step 1 is closed.
+
+## 2026-12-04: Wave 2C, design fidelity (with the owner's speed-budget decision)
+
+**Asked:** build every crosswalk row whose Wave column says 2C (S3.1 to S3.4, P2.3b, P2.3c, P2.4, P2.6b): the
+prototype as the UI foundation, only real data, Taste Twin hidden, light and dark, spring motion and the ring pulse,
+glass only on the tab bar and Ghost Mode, clear inline errors, a close button on every sheet, and screenshot
+comparison against the prototype. Mid-wave the owner decided there is no fixed web JavaScript size (ADR 0014).
+
+**Done (ADR 0013, ADR 0014):**
+- Fidelity: `e2e/fidelity.ts` compares both apps with `prototype/echo.html` in light and dark, text hidden and fonts
+  blocked, with a negative control. Web: draft card 3.9%, tab bar 0.1%, header 0%. Phone (its web build): card
+  0.02%, tab bar 3.9%. The phone gained the prototype's 400 px deck and tab bar padding. Its rings now sit where
+  the prototype's do: SVG strokes are centred on the radius, while a border sits inside its box, and the centre is
+  (300, 148) on the draft card.
+- Only real data: a test scans the built web app and the phone sources for the prototype's sample people, titles
+  and numbers, and for Taste Twin.
+- Appearance: System, Light and Dark under You in both apps, kept on the device only. Axe passes in both schemes.
+- Motion: spring sheets (web CSS `linear()`, phone `Animated.spring`, the deck's constants) and a one-time ring
+  pulse after a publish; both off with Reduce Motion.
+- Glass only on the floating tab bar and the Ghost Mode control, solid with Reduce Transparency or Increase Contrast.
+  The phone uses `expo-glass-effect` on iOS 26 only.
+- No dead ends: every sheet has a Close at the top right. Close, Escape, system back and (where safe) the scrim
+  agree. Closing consent means Essential only, and the sheet says so. Closing updated terms signs out with a
+  message. Every screen has loading, offline and error states with Try again. A denied notification permission
+  says why beside the switch, with Open Settings. Android Predictive Back is on, and `native-check` checks it.
+- Handles are never rewritten. Capitals get "Use lowercase letters: chiru_18"; the rule is shared by both apps and
+  recovery and property-tested.
+- The privacy guard loads with the Log tab (`/guard.js`), cached by the service worker.
+- ADR 0014 (owner): the 15 KB cap on the web JavaScript is gone. The throttled Core Web Vitals gates (LCP < 1.8 s,
+  INP < 100 ms, CLS < 0.05, Fast 3G and 4x CPU) are the limit. The gzip size is reported, and the scorecard shows it
+  as information only. The stylesheet (8 KB) and the extension script (5 KB) keep their caps. D03-01 is now "Speed
+  budget". ADR 0006 decision 4, the brief and crosswalk P3.1 are updated.
+- Mutations: the runner takes an optional Playwright grep per mutation (a `phone:` prefix runs the phone's web build),
+  and the CI mutation jobs install Chromium.
+
+**Checked, and how:** the readers test and the phone fidelity test were seen to fail on the old code; every other new
+test is proven by a mutation it catches. Wave 2C mutations: the first filtered run caught
+36 of 40. The survivors were real test gaps, closed by tightening the tests: Dark was never chosen on a light
+device; a header 4 px short passed the 4 px size allowance (now 2 px); the old ring centre scored 5.5% under a 6%
+tolerance (the phone card is now held to 1%). Re-run: 11 of 11, then the edited pulse mutation 1 of 1.
+`MUTATE_DRY=1`: 364 defined, 0 stale. `npm run check` passed (Vitest 513 passed with 1 skipped; Jest 147).
+`npm run e2e`: 44 of 45. The phone consent axe scan once caught the sheet mid-fade (muted text at partial
+opacity). The phone axe helper now waits until every open sheet is opaque. The phone suite then passed 13 of 13,
+three runs in a row. CI: see below.
+
+**Went wrong:**
+- The first full e2e run failed all 11 phone tests. The phone's web build crashed on load because react-native-web
+  has no `isReduceTransparencyEnabled`. A missing or throwing reader now counts as off, and a Jest test removes the
+  readers.
+- `npm run check` failed first on a stale matrix summary, then on 19 phone lint errors. One was a real bug: a hook
+  called after `&&` in `Rings`. The rest were refs read during render (now `useState`) and a module variable
+  reassigned during render (now taken once by a state initializer).
+- RNTL 14: keeping the result of an awaited `render` lost the tree in later queries, so tests call `cleanup()`
+  between renders. A test that changes the mocked API now has it reset in `beforeEach`.
+
+**Open:** glass, Predictive Back, haptics, 120 Hz, text scaling and screen readers need a native build on a device:
+D02-04, D02-05, D02-06, D02-17, D02-18 and D02-21 stay PARTIAL. The phone is compared with the prototype only
+through its web build. Decisions 1 (build order) and 2 (flags default on) of the owner's 2026-12-04 note are not
+recorded or built; they wait for the owner's go-ahead in chat.

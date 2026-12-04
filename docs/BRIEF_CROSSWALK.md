@@ -104,7 +104,7 @@ Wave column: `1` (Wave 1, Sprint 1, 1.5), `2A`, `2B`, `2C`, `5A`, `6`, `L` (laun
 
 | Ref | Brief item | Controls or ADR | Wave |
 |---|---|---|---|
-| P3.1 | 15 KB shell | D03-01 | 1 |
+| P3.1 | Small, fast shell (speed budget, ADR 0014) | D03-01 | 1 |
 | P3.2 | OKLCH tokens, system fonts | D03-05 | 1 |
 | P3.3 | Installable PWA with share target | D03-06 | 5A |
 | P3.4 | Offline shell | D03-07 | 2A |

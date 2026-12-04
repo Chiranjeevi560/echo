@@ -12,7 +12,8 @@ Section "Conflicts" is open and needs the owner. Date: 2026-12-02.
    neither raises the score nor hides it.
 3. **API paths (D01-06).** `/v1/*` is permanent, served from `api.echo.app/v1/*` once a domain exists. The blueprint's
    `/api/v1/*` is not adopted. Deprecation and sunset headers mark future changes.
-4. **Web budget (D03-01).** Core web JavaScript is capped at 15 KB gzip, enforced by `apps/web/build.ts`. The phone
+4. **Web budget (D03-01).** *Superseded by ADR 0014 (2026-12-04): no fixed JavaScript size; the throttled Core Web
+   Vitals gates are the limit.* Core web JavaScript is capped at 15 KB gzip, enforced by `apps/web/build.ts`. The phone
    app has its own budgets.
 
 ## Architecture (built in Wave 2A)

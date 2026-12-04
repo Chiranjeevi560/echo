@@ -79,11 +79,15 @@ describe('Sheets can always be left', () => {
 describe('Sign-up says what is wrong while you type', () => {
   const run = async (fn: () => Promise<unknown>) => { await fn(); };
   const ready = async () => { await fireEvent(screen.getByLabelText('I am 18 or older'), 'valueChange', true); await fireEvent(screen.getByLabelText('I agree to the community guidelines and terms'), 'valueChange', true); };
-  it('lowers capitals, explains a bad character, and waits for "too short" until you leave the field', async () => {
+  it('never rewrites what you type: capitals get a message with the handle to use; a bad character is named; "too short" waits until you leave', async () => {
     await wrap(<DevSignIn onDone={async () => undefined} run={run} />); await ready();
     const field = screen.getByTestId('handle');
+    expect(screen.getByText('3 to 20 characters: lowercase letters, numbers and underscores.')).toBeTruthy();
     await fireEvent.changeText(field, 'Chiru_18');
-    expect(field.props.value).toBe('chiru_18');
+    expect(field.props.value).toBe('Chiru_18');
+    expect(screen.getByText('Use lowercase letters: chiru_18')).toBeTruthy();
+    expect(screen.getByTestId('create').props.accessibilityState).toMatchObject({ disabled: true });
+    await fireEvent.changeText(field, 'chiru_18');
     expect(screen.getByTestId('create').props.accessibilityState).toMatchObject({ disabled: false });
     await fireEvent.changeText(field, 'chiru 18');
     expect(screen.getByText('Spaces cannot be used. Try an underscore instead.')).toBeTruthy();

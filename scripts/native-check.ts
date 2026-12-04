@@ -30,6 +30,7 @@ const perms = [...manifest.matchAll(/<uses-permission\s+android:name="([^"]+)"([
 const requested = perms.filter((p) => !p.removed).map((p) => p.name), removed = new Set(perms.filter((p) => p.removed).map((p) => p.name));
 ok(requested.every((p) => ALLOWED_ANDROID_PERMISSIONS.includes(p)), `Android app manifest asks only for allowed permissions (${requested.join(', ')})`);
 ok(!requested.some((p) => RESTRICTED_ANDROID_PERMISSIONS.includes(p)), 'Android app manifest asks for no restricted permission');
+ok(/<application[^>]*android:enableOnBackInvokedCallback="true"/.test(manifest), 'Android Predictive Back is on (enableOnBackInvokedCallback), D02-21');
 // Library manifests are merged at build time; any restricted permission one asks for must be marked for removal.
 const libs: string[] = [];
 const scan = (dir: string) => { for (const e of existsSync(dir) ? readdirSync(dir, { withFileTypes: true }) : []) {

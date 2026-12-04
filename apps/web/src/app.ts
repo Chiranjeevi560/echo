@@ -1,4 +1,3 @@
-import { guardCapture } from '../../../packages/shared/src/privacy/sensitiveCategoryGuard.ts';
 import { COUNTRY_HINT, countryProblem, ERROR_TEXT, errorText, HANDLE_HINT, handleProblem, PURPOSES, REPORT_LABELS, REPORT_REASONS, TERMS_VERSION, type Draft, type ModReport, type FeedItem, type Me, type Message, type Privacy, type SafetyLists } from '../../../packages/shared/src/contracts/api.ts';
 import { api, ApiError, explain, passkeyAssert, passkeyRegister, passkeysWork, setTelemetry, track } from './api.ts';
 
@@ -25,7 +24,15 @@ const svg = (cls: string, box: string, shapes: [string, Record<string, string | 
 };
 const btn = (label: string, fn: () => unknown, cls = 'btn', more: object = {}) => h('button', { type: 'button', class: cls, onclick: () => void act(fn), ...more }, label);
 const $ = (s: string) => document.querySelector<HTMLElement>(s);
-let me: Me | null = null, tab = 'tonight', toastT = 0;
+let me: Me | null = null, tab = 'tonight', toastT = 0, pulse = false;
+// The guard is its own file (see guard.ts); the path is a variable so the bundler leaves the import alone.
+const GUARD = '/guard.js', loadGuard = () => import(GUARD) as Promise<typeof import('./guard.ts')>;
+
+/* Appearance: System, Light or Dark, kept on this device only (nothing is sent). Applied before the first paint. */
+const THEMES = [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']] as const;
+const store = (k: string, v?: string): string | null => { try { if (v !== undefined) localStorage.setItem(k, v); return localStorage.getItem(k); } catch { return null; } };
+function applyTheme(): void { const t = store('theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme; }
+applyTheme();
 
 function toast(text: string, undo?: () => unknown): void {
   clearTimeout(toastT);
@@ -61,12 +68,18 @@ function cardEl(c: { title: string; domain: string; proof: string; explanation: 
     h('div', { class: 'foot' }, h('div', { class: 'title' }, c.title), c.take && h('div', { class: 'take' }, `“${c.take}”`)));
 }
 
-/* Dialogs use the native element, which traps focus and closes on Escape. */
-function dialog(title: string, build: (close: () => void) => Kid[], canCancel = true, onClose?: () => void): HTMLDialogElement {
+/* Dialogs use the native element, which traps focus. Every sheet has a visible Close button (D03-16), and Close and
+   Escape do the same thing: `dismiss`, which is plain closing unless the sheet says what closing means (closing the
+   consent sheet is Essential only; closing updated terms signs out). */
+const ICONS: Record<string, string> = { tonight: 'M12 9a3 3 0 1 0 0 6 3 3 0 1 0 0-6M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18', friends: 'M9 6a6 6 0 1 0 0 12 6 6 0 1 0 0-12M15 6a6 6 0 1 0 0 12 6 6 0 1 0 0-12',
+  log: 'M4 6h16M4 12h16M4 18h10', you: 'M12 4a4 4 0 1 0 0 8 4 4 0 1 0 0-8M4 21c1-5 4-7 8-7s7 2 8 7', ghost: 'M5 21V11a7 7 0 0 1 14 0v10l-3.5-2.5L12 21l-3.5-2.5zM9.5 11h.01M14.5 11h.01', x: 'M6 6l12 12M18 6 6 18' };
+const icon = (n: string) => svg('i', '0 0 24 24', [['path', { d: ICONS[n]! }]]);
+function dialog(title: string, build: (close: () => void) => Kid[], dismiss?: (close: () => void) => unknown, onClose?: () => void): HTMLDialogElement {
   const d = h('dialog', { 'aria-labelledby': 'dlg' }) as HTMLDialogElement;
-  const close = () => d.close();
-  d.append(h('h2', { id: 'dlg' }, title), ...build(close).filter((x): x is Node | string => Boolean(x)));
-  d.addEventListener('cancel', (e) => { if (!canCancel) e.preventDefault(); });
+  const close = () => d.close(), out = () => void act(() => (dismiss ?? close)(close));
+  // Close comes last in the DOM, so focus starts on the sheet's content; it is drawn top right.
+  d.append(h('h2', { id: 'dlg' }, title), ...build(close).filter((x): x is Node | string => Boolean(x)), h('button', { type: 'button', class: 'x', id: 'x', 'aria-label': 'Close', onclick: out }, icon('x')));
+  d.addEventListener('cancel', (e) => { e.preventDefault(); out(); });
   d.addEventListener('close', () => { d.remove(); onClose?.(); });
   document.body.append(d);
   d.showModal();
@@ -90,7 +103,8 @@ const termsCheck = () => h('label', { class: 'check', for: 'terms' }, h('input',
     '. Echo does not tolerate abuse or objectionable content.'));
 /* Says what is wrong under each field while people type, in the same words as the phone app. Returns true when
    everything is fine; with `done`, also reports "too short" and moves focus to the first field that needs work. */
-const CHECKS = [['handle', HANDLE_HINT, handleProblem, (v: string) => v.toLowerCase()], ['country', COUNTRY_HINT, countryProblem, (v: string) => v.toUpperCase()]] as const;
+// What people type is never rewritten for them: capitals in a handle get a message with the handle to use.
+const CHECKS = [['handle', HANDLE_HINT, handleProblem], ['country', COUNTRY_HINT, countryProblem]] as const;
 function showProblem(id: string, hint: string, problem: string | null): void {
   const input = $(`#${id}`) as HTMLInputElement, note = $(`#${id}-note`)!;
   note.textContent = problem ?? hint; note.className = problem ? 'small alert' : 'muted small';
@@ -109,10 +123,10 @@ function checkFields(done: boolean): boolean {
   return !first;
 }
 function liveChecks(): void {
-  for (const [id, , , shape] of CHECKS) {
+  for (const [id] of CHECKS) {
     const input = $(`#${id}`) as HTMLInputElement | null;
     if (!input) continue;
-    input.addEventListener('input', () => { const at = input.selectionStart; input.value = shape(input.value); input.setSelectionRange(at, at); checkFields(false); });
+    input.addEventListener('input', () => checkFields(false));
     input.addEventListener('blur', () => { input.dataset.left = '1'; checkFields(false); });
   }
 }
@@ -156,7 +170,7 @@ function recover(): void {
 function terms(): void {
   dialog('Updated guidelines and terms', (close) => [h('p', {}, 'Please read and accept them to keep using Echo.'),
     h('form', { class: 'stack', onsubmit: (e: Event) => { e.preventDefault(); void act(async () => { await api('POST', '/v1/terms', { version: TERMS_VERSION }); me!.needsTerms = false; close(); if (me!.needsChoice) consent(); }); } },
-      termsCheck(), h('button', { class: 'btn', id: 'accept-terms' }, 'Continue'))], false);
+      termsCheck(), h('button', { class: 'btn', id: 'accept-terms' }, 'Continue'))], async (close) => { close(); await signOut(); toast('Signed out. Accept the updated terms to keep using Echo.'); });
 }
 
 /* Consent: three equal choices, nothing pre-selected, none harder to reach than another. */
@@ -180,8 +194,8 @@ function consent(): void {
         btn('Essential only', () => save({}, close), 'choice', { id: 'c-essential' }),
         btn('Choose', () => { more.hidden = !more.hidden; }, 'choice', { id: 'c-choose' }),
         btn('Accept all', () => save({ taste: true, ads: true, partner: true }, close), 'choice', { id: 'c-all' })),
-      more, h('p', { class: 'muted small' }, 'Accept all does not include sensitive items. Without Personalization, Echo cannot make drafts.')];
-  }, false);
+      more, h('p', { class: 'muted small' }, 'Accept all does not include sensitive items. Without Personalization, Echo cannot make drafts. Closing this keeps Essential only.')];
+  }, (close) => save({}, close));
 }
 
 /* Tonight */
@@ -233,9 +247,9 @@ function compose(d: Draft, onCancel: () => void): void {
         // Posting a draft deleted a moment ago (inside its undo window) cancels that delete: posting is the newer choice.
         if (pendingDelete?.id === d.id) { clearTimeout(pendingDelete.timer); pendingDelete = null; } else await commitDelete();
         await api('POST', `/v1/drafts/${d.id}/publish`, { theme, take: val('take') });
-        track({ type: 'PUBLISH', surface: 'tonight' }); posted = true; close(); go('friends'); toast('Posted to friends');
+        track({ type: 'PUBLISH', surface: 'tonight' }); posted = true; pulse = true; close(); go('friends'); toast('Posted to friends');
       }, 'btn', { id: 'publish' }))];
-  }, true, () => { if (!posted) onCancel(); });
+  }, undefined, () => { if (!posted) onCancel(); });
 }
 /* 1:1 drag with velocity hand-off; grabbing again interrupts it. */
 function swipe(el: HTMLElement, right: () => void, left: () => void): () => void {
@@ -313,15 +327,15 @@ async function friends(isStale: () => boolean = () => false): Promise<Kid[]> {
   const { items } = await api<{ items: Item[] }>('GET', '/v1/feed');
   if (isStale()) return [];
   const out = items.filter((i) => !hidden.has(i.entityId)).map((i) => {
-    const c = i.cards[0]!, names = i.cards.map((x) => x.who), stack = i.kind === 'COLLISION_STACK';
+    const c = i.cards[0]!, names = i.cards.map((x) => x.who), stack = i.kind === 'COLLISION_STACK', fresh = pulse && i.cards.some((x) => x.mine) ? 'pulse' : '';
     const total = i.cards.reduce((s, x) => s + (x.explanation.count ?? 1), 0);
     const el = h('article', { class: 'post', 'aria-label': `${c.title}, ${names.join(', ')}` },
       h('p', {}, h('b', {}, names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]!), stack && ' collided'),
-      stack ? h('div', { class: 'card collide' }, svg('art', '0 0 350 340', i.cards.slice(0, 4).flatMap((x, n) => Array.from({ length: Math.min(7, x.explanation.count ?? 1) }, (_, k): [string, Record<string, string | number>] =>
+      stack ? h('div', { class: `card collide ${fresh}` }, svg('art', '0 0 350 340', i.cards.slice(0, 4).flatMap((x, n) => Array.from({ length: Math.min(7, x.explanation.count ?? 1) }, (_, k): [string, Record<string, string | number>] =>
         ['circle', { cx: 90 + n * 80, cy: n % 2 ? 60 : 130, r: (k + 1) * 22, fill: 'none', class: `c${n}`, 'stroke-width': 5, 'stroke-opacity': 1 - (k + 1) * 0.1 }]))),
         h('div', { class: 'meta' }, h('span', {}, 'Collision'), h('span', {}, 'Last 3 days')),
         h('div', { class: 'foot' }, h('div', { class: 'stat' }, String(names.length), h('small', {}, 'people, one thing')), h('div', { class: 'title' }, c.title), h('div', {}, `${total} between you.`),
-          ...i.cards.filter((x) => x.take).map((x) => h('div', { class: 'take' }, `${x.who}: “${x.take}”`)))) : cardEl(c, c.theme),
+          ...i.cards.filter((x) => x.take).map((x) => h('div', { class: 'take' }, `${x.who}: “${x.take}”`)))) : cardEl(c, c.theme, fresh),
       h('div', { class: 'row' }, btn('Thread', () => thread(i.entityId, c.title), 'btn quiet sm', { 'aria-label': `Thread about ${c.title}` }),
         btn('Hide', () => { hidden.add(i.entityId); track({ type: 'HIDE', surface: 'feed', entity_id: i.entityId }); el.remove(); toast('Hidden'); }, 'btn quiet sm', { 'aria-label': `Hide ${c.title}` }),
         ...i.cards.filter((x) => x.mine).map((x) => btn('Delete my card', async () => { await api('DELETE', `/v1/cards/${x.cardId}`); await render(); toast('Deleted'); }, 'btn quiet sm')),
@@ -332,6 +346,7 @@ async function friends(isStale: () => boolean = () => false): Promise<Kid[]> {
     observe(el, i.entityId, c.cardId);
     return el;
   });
+  pulse = false; // the pulse plays once, on the first Friends page after posting
   return [h('h1', {}, 'Friends'), ...out, out.length ? h('p', { class: 'muted small' }, 'That is everyone. One card per friend per day.')
     : h('p', { class: 'muted' }, 'No cards in the last 3 days. Add people in You, and ask them to add you.')];
 }
@@ -359,13 +374,14 @@ async function pendingShare(): Promise<{ url: string; title: string } | null> {
   return await r.json() as { url: string; title: string };
 }
 async function log(isStale: () => boolean = () => false): Promise<Kid[]> {
+  void loadGuard().catch(() => undefined); // fetched now, so Save does not wait for it
   const s = await pendingShare(), { items } = await api<{ items: { id: number; title: string; proof: string; sensitive: boolean }[] }>('GET', '/v1/log');
   if (isStale()) return [];
   return [h('h1', {}, 'Your log'), h('p', { class: 'muted' }, 'Friends never see this.'),
     h('form', { class: 'panel', onsubmit: (e: Event) => { e.preventDefault(); void act(async () => {
       // Checked here first, so a banking page, a medical record or a password never leaves the browser (E-8).
       // The server checks again.
-      const item = { url: val('url'), title: val('title') }, g = guardCapture(item);
+      const item = { url: val('url'), title: val('title') }, g = (await loadGuard()).guardCapture(item);
       if (!g.allowed) { toast(errorText('BLOCKED', g.reason)); return; }
       await api('POST', '/v1/capture', item); track({ type: 'SAVE', surface: 'log' }); await render(); toast('Saved to your log'); }); } },
       h('h2', {}, s ? 'Save this share?' : 'Share to Echo'), field('url', 'Link', { type: 'url', required: true, value: s?.url ?? '', maxlength: 2000 }), field('title', 'Title', { required: true, value: s?.title ?? '', maxlength: 200 }),
@@ -375,6 +391,7 @@ async function log(isStale: () => boolean = () => false): Promise<Kid[]> {
 }
 
 /* You */
+async function signOut(): Promise<void> { await api('POST', '/v1/auth/logout', {}); me = null; setTelemetry(false); await signIn(); }
 async function ghost(): Promise<void> { await setPrivacy({ ghost: !me!.privacy.ghost }); await render(); toast(me!.privacy.ghost ? 'Ghost Mode on. Nothing is recorded.' : 'Ghost Mode off'); }
 /* Moderators only: the API refuses everyone else (ADR 0005). */
 async function moderation(): Promise<HTMLElement> {
@@ -411,6 +428,11 @@ async function you(isStale: () => boolean = () => false): Promise<Kid[]> {
     h('section', { class: 'panel', 'aria-label': 'Privacy' }, h('h2', {}, 'Privacy choices'), me!.gpc && h('p', { class: 'note' }, 'Global Privacy Control honored: partner sharing stays off.'),
       toggles((k) => me!.privacy[k], async (k, v) => { await setPrivacy({ [k]: v }); for (const [p] of PURPOSES) $(`#sw-${p}`)?.setAttribute('aria-checked', String(me!.privacy[p])); }),
       h('p', { class: 'muted small' }, 'Turning off Personalization deletes your log, drafts and activity.')),
+    h('section', { class: 'panel', 'aria-label': 'Appearance' }, h('h2', {}, 'Appearance'), h('div', { class: 'three', role: 'group', 'aria-label': 'Appearance' },
+      ...THEMES.map(([k, l]) => h('button', { type: 'button', class: 'choice', id: `look-${k}`, 'aria-pressed': String((store('theme') ?? 'system') === k), onclick: (e: Event) => {
+        store('theme', k); applyTheme();
+        for (const b of (e.currentTarget as HTMLElement).parentElement!.children) b.setAttribute('aria-pressed', String(b === e.currentTarget));
+      } }, l)))),
     h('section', { class: 'panel', 'aria-label': 'Account' }, h('h2', {}, 'Account'),
       btn('Download my data', async () => {
         const data = await withStepUp(() => api('GET', '/v1/export')), a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })), download: 'echo-data.json' }) as HTMLAnchorElement;
@@ -424,9 +446,9 @@ async function you(isStale: () => boolean = () => false): Promise<Kid[]> {
       btn('Recovery codes', async () => {
         const { codes } = await withStepUp(() => api<{ codes: string[] }>('POST', '/v1/auth/recovery', {}));
         dialog('Your recovery codes', (close) => [h('p', {}, 'If you lose every passkey, one of these signs you in. Each works once. Keep them somewhere safe: they are shown only now, and any older codes no longer work.'),
-          h('ol', { class: 'codes', id: 'codes' }, ...codes.map((c) => h('li', {}, c))), btn('I saved them', close)], false);
+          h('ol', { class: 'codes', id: 'codes' }, ...codes.map((c) => h('li', {}, c))), btn('I saved them', close)]);
       }, 'btn quiet'),
-      btn('Sign out', async () => { await api('POST', '/v1/auth/logout', {}); me = null; setTelemetry(false); await signIn(); }, 'btn quiet'),
+      btn('Sign out', signOut, 'btn quiet'),
       btn('Delete account', () => { dialog('Delete your account?', (close) => [h('p', {}, 'This deletes your cards, log, activity and messages. It cannot be undone.'), h('div', { class: 'two' }, btn('Keep account', close, 'btn quiet'),
         btn('Delete forever', async () => { await withStepUp(() => api('DELETE', '/v1/me')); close(); me = null; setTelemetry(false); await signIn(); toast('Account deleted'); }, 'btn danger'))]); }, 'btn quiet'))];
 }
@@ -439,14 +461,27 @@ async function render(): Promise<void> {
   if (!me) return;
   // isStale tells a tab, once its data arrives, that a newer render has started, so it skips building a page
   // nobody will see; that wasted work would otherwise land in the frame after the person's next tap.
-  const mine = ++turn, kids = await TABS[tab]![1](() => mine !== turn);
+  const mine = ++turn;
+  // Designed states (D03-16): a loading page while the first data comes, and a page that says what failed with a way
+  // to try again, worded for being offline when there is no connection, instead of an empty screen and a toast.
+  if (!$('#main')) shell(h('main', { id: 'main', tabindex: '-1', 'aria-busy': 'true' }, h('p', { class: 'muted', role: 'status' }, 'Loading…')));
+  let kids: Kid[];
+  try { kids = await TABS[tab]![1](() => mine !== turn); } catch (e) {
+    if (e instanceof ApiError && e.status === 401) throw e;
+    const off = e instanceof ApiError && e.message === 'OFFLINE';
+    kids = [h('div', { class: 'state', role: 'alert' }, h('h1', {}, off ? 'You are offline' : `${TABS[tab]![0]} did not load`),
+      h('p', { class: 'muted' }, off ? 'This page loads again when you are back online. Nothing you saved is lost.' : explain(e)), btn('Try again', render, 'btn', { id: 'retry' }))];
+  }
   if (mine !== turn || !me) return;
   seen?.takeRecords();
   const main = h('main', { id: 'main', tabindex: '-1' }, ...kids);
   let deep = 0;
   main.addEventListener('scroll', () => { const p = Math.round(100 * (main.scrollTop + main.clientHeight) / main.scrollHeight); if (p >= deep + 25) { deep = p - p % 25; track({ type: 'SCROLL', surface: tab, scroll_pct: Math.min(100, p) }); } }, { passive: true });
-  $('#app')!.replaceChildren(h('header', {}, h('span', { class: 'logo' }, 'echo'), h('button', { type: 'button', class: 'btn quiet sm', id: 'ghost', 'aria-pressed': String(me.privacy.ghost), onclick: () => void act(ghost) }, me.privacy.ghost ? 'Ghost on' : 'Ghost')),
-    main, h('nav', { 'aria-label': 'Main' }, ...Object.entries(TABS).map(([k, [l]]) => h('a', { href: `#${k}`, id: `n-${k}`, 'aria-current': k === tab ? 'page' : null }, l))));
+  shell(main);
+}
+function shell(main: HTMLElement): void {
+  $('#app')!.replaceChildren(h('header', {}, h('span', { class: 'logo' }, 'echo'), h('button', { type: 'button', class: 'btn quiet sm', id: 'ghost', 'aria-pressed': String(me!.privacy.ghost), onclick: () => void act(ghost) }, icon('ghost'), me!.privacy.ghost ? 'Ghost on' : 'Ghost')),
+    main, h('nav', { 'aria-label': 'Main' }, ...Object.entries(TABS).map(([k, [l]]) => h('a', { href: `#${k}`, id: `n-${k}`, 'aria-current': k === tab ? 'page' : null }, icon(k), l))));
 }
 async function route(): Promise<void> {
   const t = location.hash.slice(1);
@@ -471,6 +506,7 @@ async function boot(): Promise<void> {
   if (me.needsTerms) terms(); else if (me.needsChoice) consent();
 }
 addEventListener('hashchange', () => void act(route));
+addEventListener('online', () => { if (me && $('#retry')) void act(render); });
 addEventListener('pagehide', () => { if (pendingDelete) void fetch(`/v1/drafts/${pendingDelete.id}`, { method: 'DELETE', keepalive: true }); });
 if ('serviceWorker' in navigator) void navigator.serviceWorker.register('/sw.js', { type: 'module' }).catch(() => undefined);
 void act(boot);

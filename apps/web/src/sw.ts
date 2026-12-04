@@ -5,7 +5,7 @@ const sw = self as unknown as ServiceWorkerGlobalScope;
 // __BUILD__ from a hash of the files), so a new release replaces the old copies instead of keeping the first
 // index.html forever (review finding 16).
 declare const __BUILD__: string;
-const SHELL = `shell-${__BUILD__}`, FILES = ['/', '/app.js', '/app.css', '/manifest.webmanifest', '/icon.svg', '/icon-192.png'];
+const SHELL = `shell-${__BUILD__}`, FILES = ['/', '/app.js', '/guard.js', '/app.css', '/manifest.webmanifest', '/icon.svg', '/icon-192.png'];
 const PAGES = ['/', '/terms', '/guidelines', '/delete-account'];
 const OFFLINE = '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Offline · Echo</title>'
   + '<body style="font-family:system-ui;padding:2rem;max-width:32rem;margin:auto"><h1>You are offline</h1><p>This page has not been saved on this device yet. Connect and try again.</p><p><a href="/">Open Echo</a></p></body></html>';

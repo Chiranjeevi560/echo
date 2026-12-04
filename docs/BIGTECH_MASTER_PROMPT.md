@@ -62,7 +62,7 @@ thing within 72 hours their cards stack into a **Friend Collision**.
 | Two layers: a clean draft-first public feed for friends, and full first-party telemetry inside Echo behind consent, `Sec-GPC: 1` and the 5-way commercial firewall | Blueprint, ADR 0003 |
 | At most 1 published card per person per day; 72 h collisions; Ghost Mode; provenance labels (Verified vs Logged) | Blueprint |
 | $0/month free-tier runtime: Postgres 17 primitives instead of paid Redis or Kafka, all behind ports so they can be swapped | Blueprint, ADR 0006 |
-| `/v1/*` API; web core shell at most 15 KB gzip; `apps/mobile` separate from `apps/web` | Blueprint |
+| `/v1/*` API; web shell held to a speed budget (throttled Core Web Vitals; ADR 0014 replaced the 15 KB size cap); `apps/mobile` separate from `apps/web` | Blueprint |
 | Browser extension data never used for ads (Chrome Web Store Limited Use) | ADR 0003 |
 | Topics API and Protected Audience dropped for good | ADR 0003 |
 | Telemetry and ads limits in ADR 0003 stay unless the owner says otherwise | `CLAUDE.md` |
@@ -350,10 +350,10 @@ XCTest metric templates; MASVS checks.
 
 ### Phase 3. Web, edge and browser extension (`apps/web`, `apps/extension`)
 
-**Echo today:** 15 KB shell, nonce CSP, offline service worker, PNG icons, keyboard-only and Core Web Vitals tests,
+**Echo today:** a small shell under a speed budget (ADR 0014), nonce CSP, offline service worker, PNG icons, keyboard-only and Core Web Vitals tests,
 WebKit over TLS. Not yet: public `/c/:id` and `/trend/...` pages, OG images, Web Share Target.
 
-Build: core shell at most 15 KB gzip; OKLCH tokens; system fonts; installable PWA with maskable icons and Web Share
+Build: a shell that meets LCP < 1.8 s, INP < 100 ms and CLS < 0.05 on Fast 3G and a 4x slower CPU (ADR 0014; gzip size reported only); OKLCH tokens; system fonts; installable PWA with maskable icons and Web Share
 Target; nonce CSP per response with no inline script; public server-rendered `/c/:id` (author opt-in) and
 `/trend/:region/:slug` with edge caching (`stale-while-revalidate`); Manifest V3 extension reading playback titles
 (YouTube, YouTube Music, Spotify, Netflix, Prime Video per ADR 0007) with the on-device sensitive blocklist,

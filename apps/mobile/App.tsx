@@ -14,6 +14,7 @@ import { mark, useMarkFirstFrame } from './src/perf';
 import { drainSharedFiles, shareFromLink } from './src/shareInbox';
 import { parseShare, type SharedPayload } from './src/capture';
 import { RecoverySignIn, TermsToggle } from './src/Recovery';
+import { Glass, LookProvider, TabIcon, useLook } from './src/look';
 import { useTheme } from './src/theme';
 import { Btn, Screen, Sheet, T, ToastHost, Toggle, useToast } from './src/ui';
 
@@ -95,17 +96,26 @@ function Shell() {
     <View style={{ flex: 1, backgroundColor: t.bg }}>
       <SafeAreaView edges={['top']} style={[st.header]}>
         <Text accessibilityRole="header" style={[st.logo, { color: t.fg }]}>echo</Text>
-        <Btn small quiet testID="ghost" label={ctx.me.privacy.ghost ? 'Ghost on' : 'Ghost'} a11y={ctx.me.privacy.ghost ? 'Ghost on, tap to turn off' : 'Ghost, tap to pause recording'}
-          onPress={() => void run(async () => { const on = !ctx.me.privacy.ghost; void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => undefined); await setPrivacy({ ghost: on }); toast(on ? 'Ghost Mode on. Nothing is recorded.' : 'Ghost Mode off'); })} />
+        {/* Glass on the floating controls only: this button and the tab bar (owner, Wave 2C). */}
+        <Glass solid={t.surface} style={[st.ghost, { borderColor: t.line }]}>
+          <Pressable testID="ghost" accessibilityRole="button" accessibilityState={{ selected: ctx.me.privacy.ghost }} accessibilityLabel={ctx.me.privacy.ghost ? 'Ghost on, tap to turn off' : 'Ghost, tap to pause recording'}
+            onPress={() => void run(async () => { const on = !ctx.me.privacy.ghost; void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => undefined); await setPrivacy({ ghost: on }); toast(on ? 'Ghost Mode on. Nothing is recorded.' : 'Ghost Mode off'); })}
+            style={({ pressed }) => [st.ghostIn, { transform: [{ scale: pressed ? 0.97 : 1 }] }]}>
+            <TabIcon name="ghost" color={t.fg} /><Text style={{ color: t.fg, fontWeight: '600', fontSize: 14 }}>{ctx.me.privacy.ghost ? 'Ghost on' : 'Ghost'}</Text>
+          </Pressable>
+        </Glass>
       </SafeAreaView>
       <View style={{ flex: 1 }}><Page key={`${tab}-${ctx.me.privacy.ghost}-${ctx.me.privacy.taste}`} ctx={ctx} /></View>
-      <SafeAreaView edges={['bottom']} accessibilityRole="tablist" style={[st.nav, { backgroundColor: t.surface, borderColor: t.line }]}>
-        {TABS.map(([k, l]) => (
-          <Pressable key={k} testID={`n-${k}`} accessibilityRole="tab" accessibilityState={{ selected: tab === k }} onPress={() => go(k)} style={[st.tab, tab === k && { borderTopColor: t.fg }]}>
-            <Text style={{ color: tab === k ? t.fg : t.muted, fontWeight: tab === k ? '700' : '500', fontSize: 14 }}>{l}</Text>
-          </Pressable>
-        ))}
-      </SafeAreaView>
+      <Glass testID="tabbar" solid={t.surface} style={[st.nav, { borderColor: t.line }]}>
+        <SafeAreaView edges={['bottom']} accessibilityRole="tablist" style={{ flexDirection: 'row', paddingTop: 6, paddingBottom: 6 }}>
+          {TABS.map(([k, l]) => (
+            <Pressable key={k} testID={`n-${k}`} accessibilityRole="tab" accessibilityLabel={l} accessibilityState={{ selected: tab === k }} onPress={() => go(k)} style={st.tab}>
+              <TabIcon name={k} color={tab === k ? t.fg : t.muted} />
+              <Text style={{ color: tab === k ? t.fg : t.muted, fontWeight: tab === k ? '700' : '500', fontSize: 12 }}>{l}</Text>
+            </Pressable>
+          ))}
+        </SafeAreaView>
+      </Glass>
       <Terms ctx={ctx} onAccepted={() => setMe((m) => (m ? { ...m, needsTerms: false } : m))} />
       <Consent ctx={ctx} />
       <Sheet title="Save to your log?" visible={asked !== null && !ctx.me.needsTerms && !ctx.me.needsChoice} onClose={() => setAsked(null)}>
@@ -168,9 +178,10 @@ function Held() {
 
 /* Asked again whenever the terms change. Consent waits until this is done. */
 function Terms({ ctx, onAccepted }: { ctx: Ctx; onAccepted: () => void }) {
-  const [ok, setOk] = useState(false);
+  const [ok, setOk] = useState(false), toast = useToast();
   return (
-    <Sheet title="Updated guidelines and terms" visible={ctx.me.needsTerms} onClose={() => undefined} canClose={false}>
+    <Sheet title="Updated guidelines and terms" visible={ctx.me.needsTerms} scrimCloses={false}
+      onClose={() => void ctx.run(async () => { await ctx.signOut(); toast('Signed out. Accept the updated terms to keep using Echo.'); })}>
       <T>Please read and accept them to keep using Echo.</T>
       <TermsToggle value={ok} onChange={setOk} />
       <Btn testID="accept-terms" label="Continue" disabled={!ok} onPress={() => void ctx.run(async () => { await api('POST', '/v1/terms', { version: TERMS_VERSION }); onAccepted(); })} />
@@ -178,7 +189,7 @@ function Terms({ ctx, onAccepted }: { ctx: Ctx; onAccepted: () => void }) {
   );
 }
 
-/* Three equal choices, nothing pre-selected, and no way past without choosing. */
+/* Three equal choices, nothing pre-selected. Closing the sheet is a choice too: Essential only. */
 function Consent({ ctx }: { ctx: Ctx }) {
   const t = useTheme(), [more, setMore] = useState(false), [pick, setPick] = useState<Partial<Privacy>>({});
   const save = (p: Partial<Privacy>) => void ctx.run(() => ctx.setPrivacy({ taste: false, ads: false, partner: false, sensitive: false, ...p }));
@@ -186,7 +197,7 @@ function Consent({ ctx }: { ctx: Ctx }) {
     <Pressable testID={id} accessibilityRole="button" onPress={onPress} style={[st.choice, { borderColor: t.line, backgroundColor: t.surface }]}><Text style={{ color: t.fg, fontWeight: '500' }}>{label}</Text></Pressable>
   );
   return (
-    <Sheet title="Your data, your choice" visible={ctx.me.needsChoice && !ctx.me.needsTerms} onClose={() => undefined} canClose={false}>
+    <Sheet title="Your data, your choice" visible={ctx.me.needsChoice && !ctx.me.needsTerms} scrimCloses={false} onClose={() => save({})}>
       <T>Echo can record your activity to make your nightly drafts, choose ads and share with partners. You can change this any time in You.</T>
       {ctx.me.gpc && <T kind="small">Global Privacy Control honored: partner sharing stays off.</T>}
       <View style={{ flexDirection: 'row', gap: 8 }}>
@@ -198,25 +209,30 @@ function Consent({ ctx }: { ctx: Ctx }) {
         {PURPOSES.map(([k, l, d]) => <Toggle key={k} label={l} text={d} value={Boolean(pick[k])} onChange={(v) => setPick((p) => ({ ...p, [k]: v }))} />)}
         <Btn testID="save-choices" label="Save choices" onPress={() => save(pick)} />
       </View>}
-      <T kind="small" muted>Accept all does not include sensitive items. Without Personalization, Echo cannot make drafts.</T>
+      <T kind="small" muted>Accept all does not include sensitive items. Without Personalization, Echo cannot make drafts. Closing this keeps Essential only.</T>
     </Sheet>
   );
 }
 
+/** The status bar follows the Appearance choice, not only the phone's setting. */
+function Bar() { const { look } = useLook(); return <StatusBar style={look === 'system' ? 'auto' : look === 'dark' ? 'light' : 'dark'} />; }
 export default function App() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
-        <ToastHost><Shell /></ToastHost>
-        <StatusBar style="auto" />
+        <LookProvider>
+          <ToastHost><Shell /></ToastHost>
+          <Bar />
+        </LookProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );
 }
 const st = StyleSheet.create({
-  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 20, paddingBottom: 8 },
+  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 20, paddingTop: 16, paddingBottom: 8 },
   logo: { fontSize: 24, fontWeight: '800', letterSpacing: -1 },
-  nav: { flexDirection: 'row', borderTopWidth: StyleSheet.hairlineWidth },
-  tab: { flex: 1, minHeight: 56, alignItems: 'center', justifyContent: 'center', borderTopWidth: 3, borderTopColor: 'transparent' },
+  nav: { position: 'absolute', left: 0, right: 0, bottom: 0, borderTopWidth: 1 }, // the prototype's bar: 1 + 6 + 48 + 6
+  tab: { flex: 1, minHeight: 48, alignItems: 'center', justifyContent: 'center', gap: 2, borderRadius: 12 },
+  ghost: { borderRadius: 22, borderWidth: 1.5, overflow: 'hidden' }, ghostIn: { minHeight: 44, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 6 },
   choice: { flex: 1, minHeight: 48, borderRadius: 14, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
 });

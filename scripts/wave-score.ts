@@ -214,8 +214,12 @@ if (plans) {
     target: `all under ${plans.budgetMs} ms`, score: pct(ok.length, q.length), gate: true, pass: ok.length === q.length, source: 'reports/plans.json' });
 } else absent('Performance', 'Hot query plans at scale', 'plans', 'run npm run check', 'all under 50 ms');
 if (bundle) {
-  const over = Object.entries(bundle.gzipKB as Record<string, number>).filter(([k, v]) => v > bundle.budgetKB[k]);
-  add({ cat: 'Performance', name: 'Web bundle, gzip', value: Object.entries(bundle.gzipKB as Json).map(([k, v]) => `${k} ${v} KB of ${bundle.budgetKB[k]}`).join(', '), target: 'within budget', score: over.length ? 0 : 100, gate: true, pass: !over.length, source: 'reports/bundle.json' });
+  // Files with a budget are a gate; the web app's JavaScript has none (ADR 0014) and is shown as information only.
+  const sizes = Object.entries(bundle.gzipKB as Record<string, number>), capped = sizes.filter(([k]) => bundle.budgetKB[k] !== undefined);
+  const over = capped.filter(([k, v]) => v > bundle.budgetKB[k]);
+  add({ cat: 'Performance', name: 'Stylesheet and extension script, gzip', value: capped.map(([k, v]) => `${k} ${v} KB of ${bundle.budgetKB[k]}`).join(', '), target: 'within budget', score: over.length ? 0 : 100, gate: true, pass: !over.length, source: 'reports/bundle.json' });
+  const free = sizes.filter(([k]) => bundle.budgetKB[k] === undefined);
+  if (free.length) add({ cat: 'Performance', name: 'Web JavaScript, gzip (speed budget instead, ADR 0014)', value: free.map(([k, v]) => `${k} ${v} KB`).join(', '), target: 'informational', score: null, source: 'reports/bundle.json' });
 } else absent('Performance', 'Web bundle size', 'bundle', 'run npm run build', 'within budget');
 if (vitals) {
   const b = vitals.budget as Json, ok = [vitals.lcp < b.lcp, vitals.inp < b.inp, vitals.cls < b.cls].filter(Boolean).length;
