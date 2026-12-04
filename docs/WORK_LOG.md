@@ -1291,3 +1291,8 @@ line). The advisor checked findings 1, 2, 7, 8 and 10 against the files: all hol
 **Open, for the Wave 5A builder, in this order:** findings 1 and 2 (they reopen gates 6 and 4), then 3, 5, 6, 10 and
 11. Finding 4 is Wave 5B (D07-27). Finding 9 (brand fonts named but not shipped): the brief already says system fonts;
 the builder removes the unused names unless the owner asks for self-hosted fonts.
+
+**CI for the review commit:** run 47420344536 on `ea77b7e` failed: one WebKit test, `e2e/web.spec.ts:93` (consent
+buttons equal), the middle button 1 px higher (718 against 719). The commit changed only docs, and the same code
+passed in run 47416408175, so this is an intermittent layout or rounding difference, not caused by the commit. Not
+re-run to get green (no retries, D11-22). Scheduled as the first Wave 5A item in `docs/BACKLOG.md`.

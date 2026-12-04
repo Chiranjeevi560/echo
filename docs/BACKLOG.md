@@ -16,6 +16,12 @@ Standards go to `docs/standards/REGISTER_GAPS.md` instead.
 
 ## Scheduled for Wave 5A
 
+- **First, before anything else:** CI run 47420344536 on `ea77b7e` (a docs-only commit) failed one browser test in
+  WebKit: `e2e/web.spec.ts:93`, "consent choices are equal and unselected". The middle consent button's top edge was
+  718 px against 719 px for the others; every other test passed, and the same code passed on `7d7df4d` (run
+  47416408175). Find the cause (a real half-pixel misalignment in the consent sheet's layout, or rounding in the
+  test) by `docs/WORKFLOW.md` section 4. Equal choices are a legal requirement (no dark patterns, D09-24), so fix a
+  real misalignment in the app; never loosen the equality, never add retries (D11-22).
 - Start the `docs/standards/` files for the Tier 1 sources with Wave 5A (register section 3), with the import
   script and the row-count check (D11-23, D11-24).
 - The seven-doors test: `/.env`, `/.env.local`, `/.git/config` return 404; no secrets in web or phone bundles;
