@@ -56,3 +56,16 @@ export interface PasskeyPort {
 export interface BidRequest { id: string; slot: string; floorMinor: number; segments: string[]; region: string | null }
 export interface Bid { bidder: string; priceMinor: number; creativeId: string }
 export interface AdExchangePort { bid(request: BidRequest, timeoutMs: number): Promise<Bid[]> }
+
+/** Local demo mode only (domain/demo.ts). A person in the sample world, acting through the real API as themselves. */
+export interface DemoActor { call<T = unknown>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, body?: object): Promise<T> }
+export interface DemoWorld {
+  /** A new sample account with this handle, signed in on a phone session. */
+  signUp(handle: string): Promise<DemoActor>;
+  /** A phone session for an account that exists. */
+  as(userId: number): Promise<DemoActor>;
+  /** Runs fn with the clock at hh:mm local time, `day` days from today (negative for the past). */
+  during<T>(day: number, hh: number, mm: number, fn: () => Promise<T>): Promise<T>;
+}
+/** Fills the sample world around an account that has just signed up on the demo server. */
+export interface DemoSeedPort { welcome(world: DemoWorld, userId: number): Promise<void> }

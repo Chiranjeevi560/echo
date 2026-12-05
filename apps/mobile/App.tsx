@@ -17,6 +17,7 @@ import { RecoverySignIn, TermsToggle } from './src/Recovery';
 import { Glass, LookProvider, TabIcon, useLook } from './src/look';
 import { useTheme } from './src/theme';
 import { Btn, Screen, Sheet, T, ToastHost, Toggle, useToast } from './src/ui';
+import { DemoBar } from './src/DemoBar';
 
 const TABS = [['tonight', 'Tonight'], ['friends', 'Friends'], ['log', 'Log'], ['you', 'You']] as const;
 type Tab = (typeof TABS)[number][0];
@@ -105,7 +106,8 @@ function Shell() {
           </Pressable>
         </Glass>
       </SafeAreaView>
-      <View style={{ flex: 1 }}><Page key={`${tab}-${ctx.me.privacy.ghost}-${ctx.me.privacy.taste}`} ctx={ctx} /></View>
+      {ctx.me.demo && <DemoBar at={ctx.me.demo.at} run={run} onChange={(at) => setMe((m) => (m ? { ...m, demo: { at } } : m))} />}
+      <View style={{ flex: 1 }}><Page key={`${tab}-${ctx.me.privacy.ghost}-${ctx.me.privacy.taste}-${ctx.me.demo?.at ?? ''}`} ctx={ctx} /></View>
       <Glass testID="tabbar" solid={t.surface} style={[st.nav, { borderColor: t.line }]}>
         <SafeAreaView edges={['bottom']} accessibilityRole="tablist" style={{ flexDirection: 'row', paddingTop: 6, paddingBottom: 6 }}>
           {TABS.map(([k, l]) => (

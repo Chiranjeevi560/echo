@@ -2,7 +2,8 @@ import type { ErrorCode } from '../../../../../packages/shared/src/contracts/err
 import { createHash, randomBytes } from 'node:crypto';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { TERMS_VERSION } from '../../../../../packages/shared/src/contracts/api.ts';
-import type { DatabasePort, OAuthProviderPort, PasskeyPort, Sql } from '../../application/ports.ts';
+import type { DatabasePort, DemoSeedPort, OAuthProviderPort, PasskeyPort, Sql } from '../../application/ports.ts';
+import type { DemoClock } from '../../domain/demo.ts';
 import type { PgPool } from '../adapters/postgres/database.ts';
 import type { DeprecationNotice } from './deprecation.ts';
 
@@ -22,9 +23,12 @@ export interface Options {
   limits?: Partial<Record<RateClass, [number, number]>>; trustProxy?: boolean; webRoot?: string;
   /** Where JSON logs go; off when absent. */ log?: { write(line: string): void };
   /** A mailto: or https: address for /.well-known/security.txt. */ securityContact?: string;
+  /** Local demo mode (domain/demo.ts): only ever set by main.ts after demoDecision, on a developer's machine. */
+  demo?: { clock: DemoClock; seed: DemoSeedPort };
 }
 /** What every HTTP module receives: the options plus the ports built from them in server.ts. */
-export interface Deps extends Options { db: DatabasePort; passkeys: PasskeyPort; oidc: OAuthProviderPort | null }
+export interface Deps extends Options { db: DatabasePort; passkeys: PasskeyPort; oidc: OAuthProviderPort | null;
+  /** Demo mode only: fills the sample world around an account made by development sign-in. */ welcome?: (userId: number) => Promise<void> }
 export interface Session { userId: number; sessionId: number; kind: 'WEB' | 'EXTENSION' | 'MOBILE'; fresh: boolean; tokenHash: Buffer }
 /** An error with an HTTP status and a code from the shared list; sent as { error, message } (D01-08). */
 export class HttpError extends Error {

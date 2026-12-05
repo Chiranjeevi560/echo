@@ -5,7 +5,7 @@ import { body, cookie, FLOW_COOKIE, hash, HttpError, MOBILE_SIGNUP, normalizeCod
 
 interface Signup { handle: string; country: string; adult: true; terms: number }
 /** Passkeys, recovery codes, OpenID Connect and, on a developer's machine only, development sign-in. */
-export function authRoutes(app: FastifyInstance, { db, passkeys, oidc, origin, devAuth, now = () => new Date() }: Deps): void {
+export function authRoutes(app: FastifyInstance, { db, passkeys, oidc, origin, devAuth, welcome, now = () => new Date() }: Deps): void {
   const pub = { public: true, rate: 'auth' as const };
   const begin = async (rep: FastifyReply, kind: string, data: object) => {
     const f = secret();
@@ -157,6 +157,7 @@ export function authRoutes(app: FastifyInstance, { db, passkeys, oidc, origin, d
   // Local development only: main.ts refuses to enable this off localhost.
   if (devAuth) app.post<{ Body: Signup & { client?: 'mobile' } }>('/v1/dev/session', { config: pub, schema: { body: body(SIGNUP_REQUIRED, MOBILE_SIGNUP) } }, async (req, rep) => {
     const u = await createUser(db, req.body);
+    await welcome?.(u); // local demo mode only: the sample world around this new account
     if (req.body.client === 'mobile') {
       const token = secret();
       await db.query("SELECT app.create_session($1,$2,'MOBILE')", [u, hash(token)]);

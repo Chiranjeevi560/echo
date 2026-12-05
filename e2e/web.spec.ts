@@ -5,6 +5,8 @@ import type pg from 'pg';
 import { startPg } from '../db/test/pg.ts';
 import { appendReport, writeReport } from '../scripts/report.ts';
 import { buildServer } from '../apps/api/src/infrastructure/http/server.ts';
+import { demoClock } from '../apps/api/src/domain/demo.ts';
+import { demoSeed } from '../db/demo.ts';
 import { NO_TEXT, pixelDiff, prototype, TOLERANCE } from './fidelity.ts';
 import { tlsHost } from './tls.ts';
 
@@ -646,6 +648,36 @@ test('designed states: loading, offline and error pages say what happened and of
   await expect(p.getByRole('heading', { name: 'Friends' })).toBeVisible();
   // The only errors are the two this test caused on purpose.
   expect(problems.get(p)!.filter((m) => !/ERR_INTERNET_DISCONNECTED|status of 503/.test(m))).toEqual([]);
+});
+
+test('local demo mode: every screen it fills says "Demo data", and the switch closes and opens the drafts', async ({ browser }) => {
+  // A second server, exactly as db/dev.ts --demo builds it, on its own port.
+  const clock = demoClock(), O = 'http://localhost:4176';
+  const demo = buildServer({ pool, origin: O, devAuth: true, demo: { clock, seed: demoSeed }, now: clock.now, webRoot: fileURLToPath(new URL('../apps/web/dist', import.meta.url)), limits: { auth: BIG, read: BIG, write: BIG, capture: BIG, events: BIG, account: BIG } });
+  await demo.listen({ port: 4176, host: 'localhost' });
+  try {
+    const p = await open(browser, { viewport: { width: 390, height: 820 } });
+    await p.goto(O);
+    expect(await call(p, 'POST', '/v1/dev/session', { handle: `demo_${++n}`, country: 'IN', adult: true, terms: 1 })).toBe(200);
+    await p.reload();
+    for (const tab of ['Tonight', 'Friends', 'Log', 'You']) {
+      await p.getByRole('link', { name: tab }).click();
+      await expect(p.locator('main')).not.toHaveAttribute('aria-busy', 'true');
+      await expect(p.locator('#demo').getByRole('status')).toHaveText('Demo data');
+    }
+    await p.getByRole('link', { name: 'Friends' }).click();
+    await expect(p.getByText('meera', { exact: false }).first()).toBeVisible();
+    await p.getByRole('link', { name: 'Tonight' }).click();
+    await expect(p.locator('.top-card')).toBeVisible();
+    await p.getByRole('button', { name: 'Before 9 PM' }).click();
+    await expect(p.getByRole('heading', { name: 'Drafts open at 9 PM' })).toBeVisible();
+    await expect(p.getByRole('button', { name: 'Before 9 PM' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(p.locator('#demo').getByRole('status')).toHaveText('Demo data');
+    await axe(p, 'demo bar');
+    await p.getByRole('button', { name: 'At 9 PM' }).click();
+    await expect(p.locator('.top-card')).toBeVisible();
+    await clean(p);
+  } finally { await demo.close(); }
 });
 
 test('only real data: no prototype sample names or Taste Twin in the shipped apps', async () => {

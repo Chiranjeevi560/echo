@@ -11,6 +11,7 @@ import { privacyRoutes } from '../../modules/privacy/http.ts';
 import { safetyRoutes } from '../../modules/safety/http.ts';
 import { circleRoutes } from '../../modules/taste-graph/http.ts';
 import { releaseRoutes } from '../../modules/release/http.ts';
+import { demoRoutes, demoWelcome } from '../../modules/demo/http.ts';
 import { oidcProvider } from '../adapters/oauth/oidc.ts';
 import { pgDatabase } from '../adapters/postgres/database.ts';
 import { webAuthnPasskeys } from '../adapters/webauthn/passkeys.ts';
@@ -113,8 +114,10 @@ export function buildServer(opts: Options) {
   idempotency(app, db, opts.now ?? (() => new Date()));
   // Composition: ports built once from the options, then every module's controllers (ADR 0006).
   const deps: Deps = { ...opts, db, passkeys: webAuthnPasskeys(origin), oidc: opts.oauth ? oidcProvider(opts.oauth) : null };
+  const welcome = demoWelcome(app, deps);
+  if (welcome) deps.welcome = welcome;
   authRoutes(app, deps);
-  for (const register of [identityRoutes, privacyRoutes, ingestionRoutes, feedRoutes, safetyRoutes, circleRoutes, releaseRoutes]) register(app, deps);
+  for (const register of [identityRoutes, privacyRoutes, ingestionRoutes, feedRoutes, safetyRoutes, circleRoutes, releaseRoutes, demoRoutes]) register(app, deps);
   app.get('/.well-known/gpc.json', { config: { public: true } }, async () => ({ gpc: true, lastUpdate: '2026-12-02' }));
   app.get('/healthz', { config: { public: true, probe: true } }, async () => ({ ok: true }));
   app.get('/readyz', { config: { public: true, probe: true } }, async (_req, rep) => {

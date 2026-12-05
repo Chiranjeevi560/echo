@@ -15,7 +15,7 @@ const A = 'packages/shared/src/math/anomalyCusumEwma.ts', C = 'packages/shared/s
   NO = 'apps/mobile/src/notifications.ts', AC = 'apps/mobile/app.config.ts', WS = 'apps/mobile/plugins/withShare.ts', UI = 'apps/mobile/src/ui.tsx', BIO = 'apps/mobile/src/biometric.ts', APPX = 'apps/mobile/App.tsx',
   PS = 'db/migrations/0008_push_session.sql', LDB = 'apps/mobile/src/offline/db.ts', SE = 'apps/mobile/src/session.ts',
   SSRF = 'apps/api/src/infrastructure/adapters/http/safeFetch.ts', SR = 'scripts/score-rules.ts', WSC = 'scripts/wave-score.ts', RP = 'scripts/report.ts', GS = 'e2e/global-setup.ts', CS = 'scripts/check-steps.ts', V9 = 'db/migrations/0009_deleted_sessions.sql', CWC = 'scripts/crosswalk-check.ts', MT = 'scripts/mutation-targets.ts', QR = 'scripts/quarantine.ts', PWC = 'playwright.config.ts', V10 = 'db/migrations/0010_flags_default_on.sql', ING = 'apps/api/src/modules/ingestion/http.ts',
-  RAP = 'db/test/reaper.ts', PGT = 'db/test/pg.ts',
+  RAP = 'db/test/reaper.ts', PGT = 'db/test/pg.ts', DEMO = 'apps/api/src/domain/demo.ts', DEMOH = 'apps/api/src/modules/demo/http.ts', IDH = 'apps/api/src/modules/identity/http.ts', DBAR = 'apps/mobile/src/DemoBar.tsx',
   CT = 'packages/shared/src/contracts/api.ts', LK = 'apps/mobile/src/look.tsx', TH = 'apps/mobile/src/theme.ts', WEB = 'apps/web/src/app.ts', CSS = 'apps/web/src/app.css', SWF = 'apps/web/src/sw.ts', BLD = 'apps/web/build.ts';
 /* An entry is [file, text, replacement] and, for code only a browser test can reach (the web app), a fourth item:
    the Playwright test names (a -g pattern) that must catch it. Those run in Chromium after a fresh web build. */
@@ -306,6 +306,13 @@ const M: ([string, string, string] | [string, string, string, string])[] = [
   [RAP, 'try { killChildren(); cleanup(); }', 'try { cleanup(); }'], [RAP, 'try { killChildren(); cleanup(); }', 'try { killChildren(); }'],
   [RAP, "process.once('exit', finish);", ''], [RAP, 'process.once(s, () => process.exit(128 + n));', ''],
   [PGT, "mkdtempSync(join(pgRoot(), 'echopg-'))", "mkdtempSync(join(process.env.TMPDIR ?? '/tmp', 'echopg-'))"],
+  // Local demo mode (Wave 5A): local only, refused in production, labelled on every screen it fills.
+  [DEMO, "if (env.ECHO_DEMO !== '1') return false;", "if (env.ECHO_DEMO !== '1') return true;"], [DEMO, "if (env.NODE_ENV === 'production' || !devAuth) throw", "if (env.NODE_ENV === 'production') throw"],
+  [DEMO, "if (env.NODE_ENV === 'production' || !devAuth) throw", 'if (!devAuth) throw'], [MAIN, 'const demo = demoDecision(process.env, devAuth) ?', 'const demo = process.env.ECHO_DEMO ?'],
+  [DEMO, "at === 'at' ? 21 : 20, at === 'at' ? 5 : 30", "21, 5"], [DEMO, 'const offset = Date.UTC(q.year!, q.month! - 1, q.day!, q.hour!, q.minute!, q.second!) - guess;', 'const offset = 0;'],
+  [DEMOH, '  if (!demo) return;\n  app.put', '  app.put'], [IDH, "...(deps.demo ? { demo: { at: deps.demo.clock.at } } : {})", "demo: { at: 'at' }"],
+  [WEB, "  if (!d) return null;\n  return h('div'", "  return null;\n  return h('div'", 'local demo mode'], [WEB, "h('strong', { role: 'status' }, DEMO_LABEL)", "h('strong', { role: 'status' }, '')", 'local demo mode'],
+  [APPX, '{ctx.me.demo && <DemoBar', '{false && <DemoBar'], [DBAR, '{DEMO_LABEL}</Text>', '</Text>'], [DBAR, "onChange(k); })}", "})}"],
 ];
 // Vitest leaves apps/mobile out (vitest.config.ts) and no Vitest test imports it, so a mutation inside the phone app
 // can only be caught by the phone's Jest suite; skipping Vitest for those saves minutes without losing a catch.

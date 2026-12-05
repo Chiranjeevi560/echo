@@ -2,7 +2,12 @@
 // shows every client and route that must follow.
 
 export interface Privacy { ghost: boolean; taste: boolean; ads: boolean; partner: boolean; sensitive: boolean }
-export interface Me { userId: number; handle: string; privacy: Privacy; needsChoice: boolean; needsTerms: boolean; moderator: boolean; gpc: boolean; fresh: boolean }
+export interface Me { userId: number; handle: string; privacy: Privacy; needsChoice: boolean; needsTerms: boolean; moderator: boolean; gpc: boolean; fresh: boolean;
+  /** Present only on a local demo server (apps/api/src/domain/demo.ts): every screen then says "Demo data". */ demo?: { at: DemoAt } }
+/** The local demo's "Before 9 PM / At 9 PM" switch. */
+export type DemoAt = 'before' | 'at';
+export const DEMO_LABEL = 'Demo data';
+export const DEMO_TIMES: readonly (readonly [DemoAt, string])[] = [['before', 'Before 9 PM'], ['at', 'At 9 PM']];
 
 /** Bump when the terms or community guidelines change; everyone is asked to accept again. */
 export const TERMS_VERSION = 1;

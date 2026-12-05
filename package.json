@@ -23,6 +23,7 @@
     "mutate": "node db/test/mutate.ts",
     "bench": "node scripts/bench-ingest.ts",
     "dev:phone": "npm run build && node db/dev.ts --phone",
+    "dev:demo": "npm run build && node db/dev.ts --phone --demo",
     "phone": "npm run -w @echo/mobile start",
     "openapi": "node scripts/openapi.ts"
   },

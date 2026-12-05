@@ -1,4 +1,4 @@
-import { COUNTRY_HINT, countryProblem, ERROR_TEXT, errorText, HANDLE_HINT, handleProblem, PURPOSES, REPORT_LABELS, REPORT_REASONS, TERMS_VERSION, type Draft, type ModReport, type FeedItem, type Me, type Message, type Privacy, type SafetyLists } from '../../../packages/shared/src/contracts/api.ts';
+import { COUNTRY_HINT, countryProblem, DEMO_LABEL, DEMO_TIMES, ERROR_TEXT, errorText, HANDLE_HINT, handleProblem, PURPOSES, REPORT_LABELS, REPORT_REASONS, TERMS_VERSION, type Draft, type ModReport, type FeedItem, type Me, type Message, type Privacy, type SafetyLists } from '../../../packages/shared/src/contracts/api.ts';
 import { api, ApiError, explain, passkeyAssert, passkeyRegister, passkeysWork, setTelemetry, track } from './api.ts';
 
 type Item = FeedItem;
@@ -479,9 +479,18 @@ async function render(): Promise<void> {
   main.addEventListener('scroll', () => { const p = Math.round(100 * (main.scrollTop + main.clientHeight) / main.scrollHeight); if (p >= deep + 25) { deep = p - p % 25; track({ type: 'SCROLL', surface: tab, scroll_pct: Math.min(100, p) }); } }, { passive: true });
   shell(main);
 }
+/* Local demo server only: a label on every screen it fills, and the "Before 9 PM / At 9 PM" switch. */
+function demoBar(): HTMLElement | null {
+  const d = me!.demo;
+  if (!d) return null;
+  return h('div', { class: 'demo', id: 'demo' }, h('strong', { role: 'status' }, DEMO_LABEL),
+    h('div', { class: 'seg', role: 'group', 'aria-label': 'Demo time' }, ...DEMO_TIMES.map(([at, label]) => h('button', { type: 'button', 'aria-pressed': String(d.at === at),
+      onclick: () => void act(async () => { await api('PUT', '/v1/demo/clock', { at }); d.at = at; await render(); }) }, label))));
+}
 function shell(main: HTMLElement): void {
+  const bar = demoBar();
   $('#app')!.replaceChildren(h('header', {}, h('span', { class: 'logo' }, 'echo'), h('button', { type: 'button', class: 'btn quiet sm', id: 'ghost', 'aria-pressed': String(me!.privacy.ghost), onclick: () => void act(ghost) }, icon('ghost'), me!.privacy.ghost ? 'Ghost on' : 'Ghost')),
-    main, h('nav', { 'aria-label': 'Main' }, ...Object.entries(TABS).map(([k, [l]]) => h('a', { href: `#${k}`, id: `n-${k}`, 'aria-current': k === tab ? 'page' : null }, icon(k), l))));
+    ...(bar ? [bar] : []), main, h('nav', { 'aria-label': 'Main' }, ...Object.entries(TABS).map(([k, [l]]) => h('a', { href: `#${k}`, id: `n-${k}`, 'aria-current': k === tab ? 'page' : null }, icon(k), l))));
 }
 async function route(): Promise<void> {
   const t = location.hash.slice(1);

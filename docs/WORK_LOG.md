@@ -1454,3 +1454,37 @@ db/test/mutate.ts` 9 of 9 caught, and afterwards no `echopg-`, `er-` folder and 
 **Went wrong:** my first mutated runs leaked five servers (mutated guard code inside the fixture, and nested roots
 whose socket paths were too long for macOS); I stopped exactly those servers by their data folders, then made the
 roots flat with link files and made every test clean up after itself.
+
+## 2026-12-05: Wave 5A slice 2: local demo mode
+
+**Asked:** the owner's demo mode (BACKLOG, Wave 5A): sample data on the local dev server only, so every screen can be
+seen on a phone in Expo Go, with three tested rules.
+
+**Done.**
+- `npm run dev:demo` (`db/dev.ts --phone --demo`), then `npm run phone` and create any account in Expo Go. Each new
+  account gets four friends in its circle (meera, kabir, zoya, ira), their cards from yesterday, a collision with
+  Meera on the same song and her message in its thread, Zoya in Ghost Mode, two drafts for today, a full log, and a
+  "Before 9 PM / At 9 PM" switch under the header. The sample world is `db/demo.ts`; it acts only through the real
+  API on each sample person's own phone session (`apps/api/src/modules/demo/http.ts`, `DemoWorld` port), so row-level
+  security, consent, Ghost Mode and the circle apply to it exactly as to real data. The demo clock
+  (`apps/api/src/domain/demo.ts`) starts at 20:30 or 21:05 India time and runs at real speed, so rate windows and
+  expiries still move; the seed holds it at past times to write yesterday.
+- Rule 1, local only: `demoDecision` turns it on only with development sign-in, which itself needs
+  `NODE_ENV=development` on localhost; `db/demo.ts` is loaded by `main.ts` only after that decision, and no shipped
+  file under `apps/` or `packages/` imports it (tested). Without demo mode there is no switch route (404), no demo
+  mark and no sample data (tested).
+- Rule 2, production refuses: `main.ts` throws before listening with `ECHO_DEMO=1` and `NODE_ENV=production`, empty,
+  or without development sign-in (four spawned-server tests). The "only real data" test still passes: the sample
+  names live in `db/`, never in the apps.
+- Rule 3, the label: `/v1/me` carries `demo: { at }` only on a demo server; the web shell and the phone shell then show
+  a "Demo data" bar on every tab (Chromium test on a real demo server with axe; Jest test on all four tabs).
+- `.env.example` documents `ECHO_DEMO`. 13 new mutations (decision, main's guard, clock, routes, `/v1/me` mark, web
+  and phone labels), all caught.
+
+**Checked:** `npx vitest run apps/api/test/demo.test.ts` 16 of 16; the new Chromium test passes; phone `app.test.tsx`
+18 of 18; filtered mutations 13 of 13; a manual run of the demo server (two accounts, the thread, the switch);
+`npm run check` passed (Vitest 560 passed, 1 skipped; Jest 149).
+
+**Went wrong:** the first seed had Meera post the same thread message once per account; it now posts once.
+
+**Open:** batches, the posting score and the wallets join the demo when the daily loop is built (slice 4).
