@@ -338,3 +338,16 @@ Added 2026-12-06, from the owner's decision recorded in ADR 0023.
 | A1 | Ads between a person's drafts, like ads between Reels, with no reflection and no accidental posting | D07-37, D07-26, ADR 0023 | 4 |
 | A2 | Single, 4-grid carousel and 6-grid collection ad formats | D07-38 | 4 |
 | A3 | Draft facts from the captured event, a confidence floor, a "This is wrong" control and auto-off templates | D06-27 | 5A |
+
+## The Echo model system (ADR 0024)
+
+Added 2026-12-06, from the owner's decision recorded in ADR 0024 and `docs/ml/MODEL_CATALOGUE.md`.
+
+| Ref | Brief item | Controls or ADR | Wave |
+|---|---|---|---|
+| M1 | Every model written in the catalogue and matched by the registry, with sleeping, shadow and serving gates | D06-28, D06-19, ADR 0024 | 5A |
+| M2 | A 95% floor on every guess a person sees | D06-29, D06-27 | 5A |
+| M3 | Pretrained bases and hierarchical fallback, so few users still get accurate guesses | D06-30, D06-31 | 5A |
+| M4 | Bandits that learn fast from few users | D06-32 | 5A |
+| M5 | Consent and deletion reach training data | D06-33 | 5A |
+| M6 | Ad models measured on normalized entropy, calibration and lift | D07-39 | 4 |

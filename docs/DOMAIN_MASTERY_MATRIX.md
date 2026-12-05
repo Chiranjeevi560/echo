@@ -30,8 +30,8 @@ sprint (see `CLAUDE.md`). First audit: 2026-12-02, at commit `9c737b4` plus the 
 | D03 Web, edge and browser extension | 16 | 12 | 1 | 1 | 2 | 78 |
 | D04 Data platform and storage | 15 | 12 | 0 | 3 | 0 | 80 |
 | D05 Telemetry, identity graph and feature store | 24 | 9 | 0 | 15 | 0 | 38 |
-| D06 ML, taste graph, ranking and experimentation | 27 | 3 | 0 | 24 | 0 | 11 |
-| D07 Advertising and commercial intelligence | 38 | 3 | 0 | 34 | 1 | 8 |
+| D06 ML, taste graph, ranking and experimentation | 33 | 3 | 0 | 30 | 0 | 9 |
+| D07 Advertising and commercial intelligence | 39 | 3 | 0 | 35 | 1 | 8 |
 | D08 Security and cryptography | 24 | 12 | 1 | 8 | 3 | 52 |
 | D09 Privacy engineering and legal compliance | 28 | 7 | 3 | 17 | 1 | 29 |
 | D10 Trust, safety and integrity | 18 | 8 | 1 | 8 | 1 | 47 |
@@ -40,7 +40,7 @@ sprint (see `CLAUDE.md`). First audit: 2026-12-02, at commit `9c737b4` plus the 
 | D13 Observability and dashboards | 12 | 2 | 1 | 9 | 0 | 20 |
 | D14 Discovery, growth, SEO, GEO and ASO | 15 | 0 | 0 | 15 | 0 | 0 |
 | D15 Store release, FinOps, i18n and readiness | 17 | 0 | 2 | 12 | 3 | 5 |
-| **All** | 331 | 96 | 28 | 192 | 15 | **34** |
+| **All** | 338 | 96 | 28 | 199 | 15 | **34** |
 <!-- scores:end -->
 
 ## Owner decisions
@@ -219,6 +219,12 @@ notification access versus automatic capture (ADR 0007).
 | D06-25 | Duo chemistry | A level that grows with a Duo's shared activity over time; needs Duo (D06-08); private to the pair; ends on a block | NOT_STARTED | P2 | Added by ADR 0020 (2026-12-05). Gap: Wave 3, with Duo. |
 | D06-26 | Rules of ML discipline | Every model-backed mechanic launches as a heuristic, logs its features, ships a model only after an A/B win, and has training-serving skew checks and a model card (Google Rules of Machine Learning; D06-21) | NOT_STARTED | P2 | Added by ADR 0020 (2026-12-05). Gap: Wave 5A. |
 | D06-27 | Draft accuracy | The facts in every draft come from the captured event, never a model; models pick order and the fun line only and drop the line below a confidence floor; a "This is wrong" control on every draft; per-template wrong-rate measured, and a template past its limit turns itself off (tests) | NOT_STARTED | P2 | Added by ADR 0023 (2026-12-06). Gap: Wave 5A, with the daily loop and D05-24. |
+| D06-28 | Model registry matches the catalogue | Every variant in `docs/ml/MODEL_CATALOGUE.md` is in the model registry with its measure, data threshold and state (sleeping, shadow, serving); a check fails if they differ; promotion only after offline and A/B wins; automatic rollback when the measure falls (tests) | NOT_STARTED | P2 | Added by ADR 0024 (2026-12-06). Gap: Wave 5A for the platform and the 5A families. |
+| D06-29 | The 95% floor on shown guesses | A guess a person sees is shown only when calibrated confidence is at least 0.95 and measured shown-precision is at least 95%; otherwise the plain fact; safety models fail closed; a mutation that lowers the floor is killed | NOT_STARTED | P2 | Added by ADR 0024 (2026-12-06). Gap: Wave 5A for the platform and the 5A families. |
+| D06-30 | Pretrained bases | Pinned, licence-checked pretrained encoders for text, music, images and products; on the device where they fit; evaluated on labelled sets in all 13 catalogue languages before use | NOT_STARTED | P2 | Added by ADR 0024 (2026-12-06). Gap: Wave 5A for the platform and the 5A families. |
+| D06-31 | Hierarchical fallback | A variant with little data uses its family, then the base, then the rule; property tests show a variant never serves worse than its parent on held-out data | NOT_STARTED | P2 | Added by ADR 0024 (2026-12-06). Gap: Wave 5A for the platform and the 5A families. |
+| D06-32 | Bandits for fast learning | Thompson-sampling contextual bandits for draft order, fun line and send time, with an exploration cap and the "worth it?" guardrail (ADR 0020); simulated-regret tests | NOT_STARTED | P2 | Added by ADR 0024 (2026-12-06). Gap: Wave 5A for the platform and the 5A families. |
+| D06-33 | Consent and deletion in training data | Training sets include only consented data and never Ghost Mode, sensitive items, Spotify data or receipt details beyond draft fields; a person's deletion reaches every training set and the next retrain within 30 days (tests) | NOT_STARTED | P2 | Added by ADR 0024 (2026-12-06). Gap: Wave 5A for the platform and the 5A families. |
 
 ## D07 — Advertising and commercial intelligence
 
@@ -264,6 +270,7 @@ All of D07 sits behind the ADR 0003 limits: consent, GPC, no sensitive, health o
 | D07-36 | Invalid-traffic filtration | General and sophisticated invalid traffic (bots, click farms, self-clicks) is filtered before any impression or click is billed, as MRC's invalid-traffic guidelines set out; filtered events are kept a year for audit; tested with simulated bot traffic | NOT_STARTED | P2 | Added from `docs/standards/BIG_THREE_PARITY.md` E13 (2026-12-05). Gap: Wave 4. |
 | D07-37 | Ads in the draft deck | At most one sponsored card per six drafts, none among the first two of a batch or when a batch has fewer than six, a daily cap; labelled "Sponsored" with a distinct frame; the post gesture does nothing on it and it is never stored as a draft; never chosen from the drafts or captures on screen (no reflection); only for verified adults (D09-11); tests for each | NOT_STARTED | P2 | Added by ADR 0023 (2026-12-06). Gap: Wave 4, with the ad stack. |
 | D07-38 | Three ad formats | Single image or video, 4-image carousel grid and 6-image collection, each with a "Sponsored" label, advertiser name and "Not interested"; rendered in the draft deck and the Friends feed; accessible (WCAG 2.2) and within the speed budget | NOT_STARTED | P2 | Added by ADR 0023 (2026-12-06). Gap: Wave 4, with the ad stack. |
+| D07-39 | Ad model measures | Ad models serve only on normalized entropy, calibration error at most 2% after calibrators, and online lift, never accuracy; gates tested | NOT_STARTED | P2 | Added by ADR 0024 (2026-12-06). Gap: Wave 4, with the ad stack. |
 
 ## D08 — Security and cryptography
 

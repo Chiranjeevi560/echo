@@ -61,9 +61,15 @@ The items of the previous list were checked in `docs/reviews/wave-5a-slices-1-3.
   accuracy (D06-27, ADR 0023 decision 6) is built with the fun drafts. Real accounts and devices wait for the
   owner (ADR 0007 step 1).
 
+- **The Echo model system (ADR 0024), after the capture sources:** the registry matching `docs/ml/MODEL_CATALOGUE.md`
+  (D06-28), the 95% floor (D06-29), pretrained bases (D06-30), hierarchical fallback (D06-31), bandits (D06-32),
+  consent and deletion in training data (D06-33), and the families Wave 5A features need (A01 to A12, B06, C03, E01 to
+  E03). Every other family exists as code with simulated-data tests (D06-19) and sleeps until its wave.
+
 ## Scheduled for Wave 4 (ads)
 
-- Ads between drafts (D07-37) and the three ad formats (D07-38), under ADR 0023, with the rest of the ad stack.
+- Ads between drafts (D07-37) and the three ad formats (D07-38), under ADR 0023, with the rest of the ad stack; ad
+  model measures (D07-39) and the ad families F01 to F17 of `docs/ml/MODEL_CATALOGUE.md`.
 
 ## Unscheduled
 

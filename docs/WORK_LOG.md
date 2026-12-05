@@ -1832,3 +1832,32 @@ commit message.
 **Went wrong:** nothing.
 
 **Open:** counsel on the DPDP notice and Apple 5.1.1 and 5.1.2 for ads between private drafts.
+
+## 2026-12-06 — ADR 0024: the Echo model system and its catalogue
+
+**Asked:** the owner wants hundreds or thousands of ML models for the app and for monetization ("you can use
+1000–2000"), guessing with more than 95% accuracy even while users are few.
+
+**Done:**
+- Wrote ADR 0024 and `docs/ml/MODEL_CATALOGUE.md`: 60 model families and 577 variants for India, generated with
+  computed counts, growing past 1,000 with new markets. The ADR sets out:
+  - pretrained bases first;
+  - sleeping, shadow and serving with A/B gates and rollback;
+  - hierarchical fallback;
+  - a 95% floor on every guess a person sees;
+  - bandits;
+  - ads measured on normalized entropy, calibration and lift;
+  - consent and deletion in training data;
+  - cost limits.
+- Added D06-28 to D06-33 and D07-39, crosswalk M1 to M6, the backlog items for Wave 5A and Wave 4, and the score
+  lines (34 over 338).
+- Recorded the advisor's correction with the decision: model count alone does not raise accuracy; pretrained
+  knowledge and showing only confident guesses do.
+
+**Checked:** `node scripts/matrix-score.ts --write` gives 34. The catalogue counts are computed by the script that
+wrote the table, not typed. `npm run check` was run before the commit; its result is in the commit message.
+
+**Went wrong:** I first typed 33 for the new score; the computed score is 34, and both lines were corrected before the
+commit.
+
+**Open:** licence checks for each pretrained base when it is chosen.
