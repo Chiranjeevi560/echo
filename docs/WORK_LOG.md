@@ -1591,3 +1591,19 @@ started 2 December). While the run was in progress the owner saw `database.ts`, 
 `score-rules.ts` modified: those are the runner's own temporary mutants, each restored; after the run all match HEAD.
 Committed by name, only this slice's files and these two log entries; the other session's ADR 0019 (CERT-In), ADR
 index, backlog, log entries and `research_notes/` are left uncommitted for it.
+
+## 2026-12-05 — Wave 5A slice 3: CI green on `f4f5e93`, D03-15 back to VERIFIED_100
+
+**Asked:** push slice 3 once the mutation run passes, confirm every GitHub Actions job is green, move D03-15 if the
+run proves it, log it, remove `~/.cache/echo-linux`, then stop before slice 4 (owner).
+
+**Done:** pushed `f4f5e93` (the test-font fix, committed by name with only this slice's files and log entries). CI run
+47532496682 on `f4f5e93` is **green, all 13 jobs**: check, quarantine, native config, browser, mutation 1 to 8 of 8,
+scorecard. D03-15 moved to `VERIFIED_100` in `docs/DOMAIN_MASTERY_MATRIX.md`, its evidence naming the committed test
+font and this run; `npm run matrix -- --write` recomputed the scores (D03 74 to 78; all controls 37 to 38, 96
+verified). `PROJECT_REPORT.md` updated. Removed `~/.cache/echo-linux`, the temporary Ubuntu staging copy.
+
+**Checked:** `gh run view 47532496682` (conclusion success, head `f4f5e93`, every job success).
+
+**Open:** slice 4 (daily loop, ADR 0018) and the rest of Wave 5A wait for the amended frozen prompt. The other
+session's ADR 0019 (CERT-In), ADR index, backlog and log entries are still uncommitted in the working tree, left for it.
