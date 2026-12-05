@@ -2,7 +2,7 @@
 
 Status: Accepted, 2026-12-06, product owner decision ("we add some other apps like Reddit, Letterboxd, BMS,
 District, Zomato, Swiggy, FB ... write"), amended the same day ("the echo should track and automatically draft
-accurate fun drafts"; "ok remove instagram"): decision 7. Recorded before the rest of Wave 5A starts. It decides the source list that
+accurate fun drafts"; "ok remove instagram"; "fb also remove ... email also no problem"): decision 7. Recorded before the rest of Wave 5A starts. It decides the source list that
 ADR 0007 left open. ADR 0007 stays proposed for the parts that need accounts and the owner: the Apple and Google
 developer programs, EAS builds, and the Play declaration for notification access.
 
@@ -32,7 +32,7 @@ exactly those.
    |---|---|---|---|---|
    | YouTube | Yes | Liked videos and subscriptions only; the Data API has no watch history | Android | Google Takeout watch history |
    | Instagram | Not a source (owner, 2026-12-06): Meta gives no live access to any app; a shared Instagram link becomes a plain link draft | — | — | — |
-   | Facebook | Yes | None for viewing history | No | Meta "Download your information" |
+   | Facebook | Not a source (owner, 2026-12-06), for the same reason as Instagram; a shared link becomes a plain link draft | — | — | — |
    | Songs | Yes | Apple Music (MusicKit), Spotify (5 testers, then 250k MAU; no training or ads, D09-26) | Android, any player that publishes (JioSaavn, Gaana, YouTube Music, Spotify) | Spotify data download |
    | Reddit | Yes | Saved and upvoted posts by OAuth; commercial use needs Reddit's agreement (*verify*) | No | Reddit data request |
    | Letterboxd | Yes | The API is invite-only; the person's public diary feed, after they prove it is theirs | No | Letterboxd export |
@@ -97,8 +97,7 @@ exactly those.
      - it never guesses health, religion or other sensitive traits from orders (D05-04, D09-02);
      - it never shames (D09-24);
      - every draft stays private until posted and can be edited or skipped.
-   - **Not automatic:** Facebook keeps Share to Echo only, for the same reason as Instagram. YouTube on iPhone covers
-     liked videos only.
+   - **Not automatic:** YouTube on iPhone covers liked videos only. Instagram and Facebook are not sources.
 
 ## Consequences
 

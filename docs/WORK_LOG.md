@@ -1795,3 +1795,16 @@ when built.
 
 **Open:** counsel on forwarded receipts and Android notification access (law map Q17); Play's review of notification
 access.
+
+## 2026-12-06 — ADR 0022: Facebook removed, forwarded receipts confirmed
+
+**Asked:** the owner: "fb also remove no problem, email also no problem".
+
+**Done:** removed Facebook as a source, as Instagram was (a shared link becomes a plain link draft). The owner
+confirmed forwarded receipts (decision 7). Updated D05-17, crosswalk C1 and the ADR index.
+
+**Checked:** `npm run check` before the commit (result in the commit message).
+
+**Went wrong:** nothing.
+
+**Open:** nothing new.
