@@ -64,7 +64,9 @@ export const glassKind = (opts: { os: string; available: boolean; lessGlass: boo
 
 /* The prototype's tab icons (prototype/echo.html, P), drawn with plain views: no SVG library is needed for four
    shapes. 22 points, the stroke in the label's color. */
-export function TabIcon({ name, color }: { name: string; color: string }) {
+/** `size` scales the 22-point drawing, so the header's Ghost control can use the prototype's 18. */
+export function TabIcon({ name, color, size = 22 }: { name: string; color: string; size?: number }) {
+  if (size !== 22) return <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}><View style={{ transform: [{ scale: size / 22 }] }}><TabIcon name={name} color={color} /></View></View>;
   const ring = (d: number, extra: ViewStyle = {}) => <View style={[{ position: 'absolute', width: d, height: d, borderRadius: d / 2, borderWidth: 2, borderColor: color }, extra]} />;
   const line = (w: number, top: number) => <View style={{ position: 'absolute', left: 3, top, width: w, height: 2, borderRadius: 1, backgroundColor: color }} />;
   return (

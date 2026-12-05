@@ -9,7 +9,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import type pg from 'pg';
 import { startPg } from '../db/test/pg.ts';
 import { appendReport } from '../scripts/report.ts';
-import { CARD_TOLERANCE, NO_TEXT, pixelDiff, prototype, TOLERANCE } from './fidelity.ts';
+import { CARD_TOLERANCE, comparer, NO_TEXT, pixelDiff, prototype, TOLERANCE } from './fidelity.ts';
 import { buildServer } from '../apps/api/src/infrastructure/http/server.ts';
 
 const ROOT = fileURLToPath(new URL('../apps/mobile/dist-web', import.meta.url)), PORT = 4174, ORIGIN = `http://localhost:${PORT}`, BIG: [number, number] = [100_000, 60];
@@ -276,5 +276,82 @@ for (const scheme of ['light', 'dark'] as const) {
     appendReport('fidelity', { app: 'phone', scheme, scores, control: +control.toFixed(4), tolerance: { 'draft card': CARD_TOLERANCE, 'tab bar': TOLERANCE } });
     expect(control).toBeGreaterThan(TOLERANCE * 5);
     for (const [name, v] of Object.entries(scores)) expect(v, `${name} differs from the prototype in ${scheme}`).toBeLessThanOrEqual(name === 'draft card' ? CARD_TOLERANCE : TOLERANCE);
+  });
+}
+
+/* Every prototype screen and sheet the phone app has (D03-15, Wave 5A), through its web build, in light and dark.
+   Not compared: the share-card sheet, the You page's calendar, Taste Twin and sources (not built), and switches,
+   which on a phone are the platform's own control (Apple HIG, Material), not the prototype's drawing of one. */
+const PHONE_NOT_BUILT = ['share-card sheet', 'You: calendar', 'You: Taste Twin', 'You: sources', 'switches: the platform control'] as const;
+for (const scheme of ['light', 'dark'] as const) {
+  test(`phone: every screen and sheet matches the prototype in ${scheme} mode`, async ({ browser }) => {
+    test.setTimeout(240_000);
+    const size = { viewport: { width: 390, height: 844 }, colorScheme: scheme, reducedMotion: 'reduce' as const };
+    const proto = await prototype(browser, size);
+    await proto.addStyleTag({ content: '#toast{display:none}' }); // its toasts would cover what is compared
+    const act = (sel: string) => proto.evaluate((x) => (document.querySelector(x) as HTMLElement).click(), sel);
+    const scores: Record<string, number> = {}, contrast: Record<string, number> = {}, compare = comparer(browser, proto, scores, contrast);
+    const id = (t: string) => `[data-testid=${t}]`, hide = (p: Page) => p.addStyleTag({ content: NO_TEXT });
+    const capture = async (p: Page, url: string, title: string, times = 1) => { for (let i = 0; i < times; i++) await call(p, 'POST', '/v1/capture', { url, title }); };
+    // Tonight with three drafts in the prototype's three colors, then the compose sheet.
+    const a = await open(browser, size); await signUp(a);
+    for (const u of ['https://open.spotify.com/track/', 'https://www.netflix.com/title/', 'https://www.goodreads.com/book/show/']) {
+      for (let i = 0; i < 6; i++) await capture(a, `${u}w${i}`, `W ${i}`);
+      await capture(a, `${u}x`, 'X', 7);
+    }
+    await a.reload(); await a.getByTestId('top-card').waitFor(); await hide(a);
+    await compare('Tonight: draft deck', '.deck', a, id('deck'));
+    await compare('Tonight: Delete and Post', '.main .choices', a, id('tonight-actions'));
+    await act('#b-post'); await a.getByTestId('b-post').click(); await a.getByTestId('compose-card').waitFor();
+    await compare('Compose: preview card', '#preview .card', a, id('compose-card'));
+    await compare('Compose: theme choice', '.sheet .seg', a, id('themes'));
+    await compare('Compose: take field', '#take', a, id('take'), true);
+    await compare('Compose: Back and Post', '.sheet .choices', a, id('compose-actions'));
+    await act('[data-act=close]');
+    // Before 9 PM: an account in London, where the server's 15:30 UTC is mid-afternoon.
+    const early = await open(browser, size);
+    await early.getByLabel('Handle').fill(`m_${++n}`); await early.getByLabel('Country code').fill('GB');
+    await early.getByTestId('adult').click(); await early.getByTestId('terms').click(); await early.getByTestId('create').click(); await early.getByTestId('c-all').click();
+    await expect(early.getByText('Drafts open at 9 PM')).toBeVisible(); await hide(early);
+    await act('[data-act=time][data-v=before]');
+    await compare('Tonight before 9 PM: action', '.main > .btn', early, id('state-action'));
+    await act('[data-act=reset]');
+    // Ghost Mode on: the header control pressed, and the Tonight page's one action.
+    await call(early, 'PUT', '/v1/privacy', { ghost: true }); await early.reload(); await early.getByText('Ghost Mode is on').waitFor(); await hide(early);
+    await act('#ghostbtn');
+    await compare('Ghost Mode: header control', '#ghostbtn', early, id('ghost-control'));
+    await compare('Ghost Mode: Tonight action', '.main > .btn', early, id('state-action'));
+    await act('#ghostbtn');
+    // Friends: a friend's card (eleven runs of a game, like the prototype's) and a collision, then its thread.
+    const b = await open(browser, size), c = await open(browser, size), d = await open(browser, size);
+    const [hb, hc, hd] = [await signUp(b), await signUp(c), await signUp(d)];
+    for (const [x, y] of [[b, hc], [c, hb], [b, hd], [d, hb]] as const) await call(x, 'POST', '/v1/circle', { handle: y });
+    await obsess(b); await obsess(c);
+    for (let i = 0; i < 6; i++) await capture(d, `https://store.steampowered.com/app/w${i}`, `G ${i}`);
+    await capture(d, 'https://store.steampowered.com/app/x', 'Game', 11); await d.reload();
+    for (const x of [b, c, d]) { await x.getByTestId('b-post').click(); await x.getByTestId('publish').click(); await x.getByRole('heading', { name: 'Friends' }).waitFor(); }
+    const entity = await b.evaluate(async () => (await (await fetch('/v1/feed', { headers: { authorization: `Bearer ${localStorage.getItem('echo-token')}` } })).json()).items.find((i: { kind: string }) => i.kind === 'COLLISION_STACK').entityId);
+    await call(c, 'POST', `/v1/threads/${entity}`, { body: 'Who hurt you, Kabir' }); // the prototype's first message, so the bubbles are the same width
+    await b.reload(); await b.getByTestId('n-friends').click(); await b.getByTestId('collision').waitFor(); await hide(b);
+    await act('#n-friends');
+    await compare('Friends: a friend\'s card', '.post > .card', b, id('feed-card'));
+    await compare('Friends: collision', '.collide .card', b, id('collision'));
+    await act('.collide'); await b.getByRole('button', { name: /^Thread about/ }).first().click(); await b.getByTestId('bubble').first().waitFor();
+    await compare('Thread: message', '.msg p', b, id('bubble'));
+    await compare('Thread: message field and Send', '#say', b, id('say'), true);
+    await act('[data-act=close]'); await b.getByTestId('sheet-close').click();
+    // Log: the prototype's five lines (music, a show, a book, music, a show).
+    const e = await open(browser, size); await signUp(e);
+    for (const [u, t] of [['https://open.spotify.com/track/a', 'A'], ['https://www.netflix.com/title/b', 'B'], ['https://www.goodreads.com/book/show/c', 'C'], ['https://open.spotify.com/track/d', 'D'], ['https://www.netflix.com/title/e', 'E']].reverse()) await capture(e, u!, t!);
+    await act('#n-log'); await e.getByTestId('n-log').click(); await e.getByTestId('log-list').waitFor(); await hide(e);
+    await compare('Log: list', '.main .panel', e, id('log-list'));
+    appendReport('fidelity', { app: 'phone', scheme, scope: 'screens', scores, contrast, tolerance: TOLERANCE, notBuilt: PHONE_NOT_BUILT });
+    for (const [name, v] of Object.entries(scores)) expect.soft(v, `${name} differs from the prototype in ${scheme}`).toBeLessThanOrEqual(TOLERANCE);
+    for (const [name, v] of Object.entries(contrast)) expect.soft(v, `${name}: the outline must keep 3:1 (WCAG 1.4.11) in ${scheme}`).toBeGreaterThanOrEqual(3);
+    await e.getByTestId('n-you').click(); await e.getByText('Appearance').first().waitFor();
+    for (const [sel, what] of [['[data-testid=calendar]', 'You: calendar'], ['[data-testid=sw-twin]', 'You: Taste Twin'], ['[data-testid=sources]', 'You: sources'], ['[data-testid=story]', 'share-card sheet']] as const) {
+      expect(PHONE_NOT_BUILT).toContain(what);
+      expect(await e.locator(sel).count(), `${what} is built now: compare it with the prototype`).toBe(0);
+    }
   });
 }

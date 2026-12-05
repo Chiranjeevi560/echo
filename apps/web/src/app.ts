@@ -58,12 +58,15 @@ async function withStepUp<T>(fn: () => Promise<T>): Promise<T> {
 
 function art(n: number): SVGElement {
   const k = Math.max(1, Math.min(n, 12)), step = k > 8 ? 21 : 28;
-  return svg('art', '0 0 350 380', Array.from({ length: k }, (_, i) => ['circle', { cx: 300, cy: 150, r: (i + 1) * step, fill: 'none', stroke: '#14171c', 'stroke-opacity': (0.5 - 0.3 * (i + 1) / k).toFixed(2), 'stroke-width': k > 8 ? 7 : 10 }]));
+  // As the prototype: the rings keep their size and the art covers the card, anchored right, whatever its height.
+  const s = svg('art', '0 0 350 380', Array.from({ length: k }, (_, i) => ['circle', { cx: 300, cy: 150, r: (i + 1) * step, fill: 'none', stroke: '#14171c', 'stroke-opacity': (0.5 - 0.3 * (i + 1) / k).toFixed(2), 'stroke-width': k > 8 ? 7 : 10 }]));
+  s.setAttribute('preserveAspectRatio', 'xMaxYMid slice');
+  return s;
 }
 function cardEl(c: { title: string; domain: string; proof: string; explanation: Explain; take?: string | null }, theme = 'rings', cls = ''): HTMLElement {
   const n = c.explanation.count ?? 1;
   return h('div', { class: `card ${theme} d-${c.domain.toLowerCase()} ${cls}` }, art(n),
-    h('div', { class: 'meta' }, h('span', {}, c.proof === 'VERIFIED' ? 'Captured automatically' : 'Logged by hand')),
+    h('div', { class: 'meta' }, h('span', { class: 'proof' }, icon(c.proof === 'VERIFIED' ? 'check' : 'hand'), c.proof === 'VERIFIED' ? 'Captured automatically' : 'Logged by hand')),
     h('div', { class: 'stat' }, String(n), h('small', {}, `${c.explanation.unit ?? 'shares'} today`)),
     h('div', { class: 'foot' }, h('div', { class: 'title' }, c.title), c.take && h('div', { class: 'take' }, `“${c.take}”`)));
 }
@@ -72,7 +75,8 @@ function cardEl(c: { title: string; domain: string; proof: string; explanation: 
    Escape do the same thing: `dismiss`, which is plain closing unless the sheet says what closing means (closing the
    consent sheet is Essential only; closing updated terms signs out). */
 const ICONS: Record<string, string> = { tonight: 'M12 9a3 3 0 1 0 0 6 3 3 0 1 0 0-6M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18', friends: 'M9 6a6 6 0 1 0 0 12 6 6 0 1 0 0-12M15 6a6 6 0 1 0 0 12 6 6 0 1 0 0-12',
-  log: 'M4 6h16M4 12h16M4 18h10', you: 'M12 4a4 4 0 1 0 0 8 4 4 0 1 0 0-8M4 21c1-5 4-7 8-7s7 2 8 7', ghost: 'M5 21V11a7 7 0 0 1 14 0v10l-3.5-2.5L12 21l-3.5-2.5zM9.5 11h.01M14.5 11h.01', x: 'M6 6l12 12M18 6 6 18' };
+  log: 'M4 6h16M4 12h16M4 18h10', you: 'M12 4a4 4 0 1 0 0 8 4 4 0 1 0 0-8M4 21c1-5 4-7 8-7s7 2 8 7', ghost: 'M5 21V11a7 7 0 0 1 14 0v10l-3.5-2.5L12 21l-3.5-2.5zM9.5 11h.01M14.5 11h.01', x: 'M6 6l12 12M18 6 6 18',
+  check: 'M5 12l5 5 9-10', hand: 'M12 20V5M6 11l6-6 6 6' };
 const icon = (n: string) => svg('i', '0 0 24 24', [['path', { d: ICONS[n]! }]]);
 function dialog(title: string, build: (close: () => void) => Kid[], dismiss?: (close: () => void) => unknown, onClose?: () => void): HTMLDialogElement {
   const d = h('dialog', { 'aria-labelledby': 'dlg' }) as HTMLDialogElement;
@@ -238,7 +242,7 @@ function compose(d: Draft, onCancel: () => void): void {
   dialog('Post this card', (close) => {
     const view = h('div', {});
     const draw = () => view.replaceChildren(cardEl({ ...d, take: ($('#take') as HTMLInputElement | null)?.value ?? null }, theme));
-    const seg = h('div', { class: 'three', role: 'group', 'aria-label': 'Card theme' }, ...['rings', 'stub', 'type'].map((t) => h('button', { type: 'button', class: 'choice', 'aria-pressed': String(t === theme), onclick: (e: Event) => {
+    const seg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Card theme' }, ...['rings', 'stub', 'type'].map((t) => h('button', { type: 'button', 'aria-pressed': String(t === theme), onclick: (e: Event) => {
       theme = t; for (const b of seg.children) b.setAttribute('aria-pressed', String(b === e.currentTarget)); draw();
     } }, t[0]!.toUpperCase() + t.slice(1))));
     draw();
@@ -323,6 +327,15 @@ function observe(el: HTMLElement, entity: number, card: number): void {
   seen.observe(el);
 }
 const hidden = new Set<number>();
+/** One set of seven rings per person in a collision, placed as the prototype places them (two side by side, a third
+ *  above between them, a fourth below), covering the card from its center. */
+const COLLIDE_AT = [[90, 130], [260, 130], [175, 60], [175, 210]] as const;
+function collisionArt(counts: number[]): SVGElement {
+  const s = svg('art', '0 0 350 340', counts.slice(0, 4).flatMap((_c, n) => Array.from({ length: 7 }, (_, k): [string, Record<string, string | number>] =>
+    ['circle', { cx: COLLIDE_AT[n]![0], cy: COLLIDE_AT[n]![1], r: (k + 1) * 22, fill: 'none', class: `c${n}`, 'stroke-width': 5, 'stroke-opacity': (1 - (k + 1) * 0.1).toFixed(1) }])));
+  s.setAttribute('preserveAspectRatio', 'xMidYMid slice');
+  return s;
+}
 async function friends(isStale: () => boolean = () => false): Promise<Kid[]> {
   const { items } = await api<{ items: Item[] }>('GET', '/v1/feed');
   if (isStale()) return [];
@@ -331,8 +344,7 @@ async function friends(isStale: () => boolean = () => false): Promise<Kid[]> {
     const total = i.cards.reduce((s, x) => s + (x.explanation.count ?? 1), 0);
     const el = h('article', { class: 'post', 'aria-label': `${c.title}, ${names.join(', ')}` },
       h('p', {}, h('b', {}, names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]!), stack && ' collided'),
-      stack ? h('div', { class: `card collide ${fresh}` }, svg('art', '0 0 350 340', i.cards.slice(0, 4).flatMap((x, n) => Array.from({ length: Math.min(7, x.explanation.count ?? 1) }, (_, k): [string, Record<string, string | number>] =>
-        ['circle', { cx: 90 + n * 80, cy: n % 2 ? 60 : 130, r: (k + 1) * 22, fill: 'none', class: `c${n}`, 'stroke-width': 5, 'stroke-opacity': 1 - (k + 1) * 0.1 }]))),
+      stack ? h('div', { class: `card collide ${fresh}` }, collisionArt(i.cards.map((x) => x.explanation.count ?? 1)),
         h('div', { class: 'meta' }, h('span', {}, 'Collision'), h('span', {}, 'Last 3 days')),
         h('div', { class: 'foot' }, h('div', { class: 'stat' }, String(names.length), h('small', {}, 'people, one thing')), h('div', { class: 'title' }, c.title), h('div', {}, `${total} between you.`),
           ...i.cards.filter((x) => x.take).map((x) => h('div', { class: 'take' }, `${x.who}: “${x.take}”`)))) : cardEl(c, c.theme, fresh),
@@ -375,7 +387,7 @@ async function pendingShare(): Promise<{ url: string; title: string } | null> {
 }
 async function log(isStale: () => boolean = () => false): Promise<Kid[]> {
   void loadGuard().catch(() => undefined); // fetched now, so Save does not wait for it
-  const s = await pendingShare(), { items } = await api<{ items: { id: number; title: string; proof: string; sensitive: boolean }[] }>('GET', '/v1/log');
+  const s = await pendingShare(), { items } = await api<{ items: { id: number; title: string; proof: string; sensitive: boolean; domain: string }[] }>('GET', '/v1/log');
   if (isStale()) return [];
   return [h('h1', {}, 'Your log'), h('p', { class: 'muted' }, 'Friends never see this.'),
     h('form', { class: 'panel', onsubmit: (e: Event) => { e.preventDefault(); void act(async () => {
@@ -386,8 +398,10 @@ async function log(isStale: () => boolean = () => false): Promise<Kid[]> {
       await api('POST', '/v1/capture', item); track({ type: 'SAVE', surface: 'log' }); await render(); toast('Saved to your log'); }); } },
       h('h2', {}, s ? 'Save this share?' : 'Share to Echo'), field('url', 'Link', { type: 'url', required: true, value: s?.url ?? '', maxlength: 2000 }), field('title', 'Title', { required: true, value: s?.title ?? '', maxlength: 200 }),
       h('button', { class: 'btn', id: 'save' }, 'Save')),
-    items.length ? h('ul', { class: 'list panel' }, ...items.map((i) => h('li', {}, h('div', {}, i.title, h('p', { class: 'muted small' }, i.sensitive ? 'Sensitive' : i.proof === 'VERIFIED' ? 'Captured automatically' : 'Logged by hand')),
-      btn('Delete', async () => { await api('DELETE', `/v1/captures/${i.id}`); await render(); }, 'btn quiet sm', { 'aria-label': `Delete ${i.title}` })))) : h('p', { class: 'muted' }, 'Nothing saved yet.')];
+    // One line a capture, as the prototype's log: its kind's color, what it was, and how it was recorded.
+    items.length ? h('ul', { class: 'list panel log' }, ...items.map((i) => h('li', {}, h('div', { class: 'row' }, h('span', { class: `dot d-${i.domain.toLowerCase()}` }), h('span', {}, i.title)),
+      h('div', { class: 'row' }, h('span', { class: 'muted small' }, i.sensitive ? 'Sensitive' : i.proof === 'VERIFIED' ? 'Captured' : 'Logged'),
+        btn('Delete', async () => { await api('DELETE', `/v1/captures/${i.id}`); await render(); }, 'btn quiet sm', { 'aria-label': `Delete ${i.title}` }))))) : h('p', { class: 'muted' }, 'Nothing saved yet.')];
 }
 
 /* You */

@@ -98,8 +98,14 @@ export function Sheet({ title, visible, onClose, children, scrimCloses = true }:
    vertically, with the centre at (300, 150), which lands at (300, 148) on a 350 by 376 card.
    The ring pulse (blueprint: a soft success pulse on publishing or joining a collision): the rings breathe out once.
    Nothing moves when the person asked for less motion. */
-export function Rings({ n, color = INK, cx = 300 / 350, cy = 148 / 376, max = 12, pulse = false }: { n: number; color?: string; cx?: number; cy?: number; max?: number; pulse?: boolean }) {
-  const k = Math.max(1, Math.min(n, max)), step = k > 8 ? 21 : 28, reduced = useReducedMotion(), play = pulse && !reduced, [grow] = useState(() => new Animated.Value(pulse ? 0 : 1));
+/* Where ring sets sit. A card's rings sit as the prototype's art does (viewBox 350x380, "xMaxYMid slice"): 50 from the
+   right edge and 40 above the middle, so they stay put whatever the card's height. A collision's sets sit as its art
+   does (viewBox 350x340, "xMidYMid slice"), measured from the card's center. Rings keep their size. */
+export type RingsAt = { dx: number; dy: number; from: 'right' | 'center' };
+const CARD_RINGS: RingsAt = { dx: -50, dy: -40, from: 'right' };
+export const COLLIDE_AT: readonly RingsAt[] = [[90, 130], [260, 130], [175, 60], [175, 210]].map(([x, y]) => ({ dx: x! - 175, dy: y! - 170, from: 'center' as const }));
+export function Rings({ n, color = INK, at = CARD_RINGS, max = 12, pulse = false, collision = false }: { n: number; color?: string; at?: RingsAt; max?: number; pulse?: boolean; collision?: boolean }) {
+  const k = collision ? 7 : Math.max(1, Math.min(n, max)), step = collision ? 22 : k > 8 ? 21 : 28, reduced = useReducedMotion(), play = pulse && !reduced, [grow] = useState(() => new Animated.Value(pulse ? 0 : 1));
   useEffect(() => {
     if (!play) { grow.setValue(1); return; }
     const a = Animated.spring(grow, { toValue: 1, ...SPRING, useNativeDriver: true }); a.start(); return () => a.stop();
@@ -109,18 +115,19 @@ export function Rings({ n, color = INK, cx = 300 / 350, cy = 148 / 376, max = 12
       {Array.from({ length: k }, (_, i) => {
         // The prototype's rings are SVG strokes centred on the radius; a border is drawn inside its box, so the box
         // grows by half the stroke to put the ring in the same place.
-        const w = k > 8 ? 7 : 10, r = (i + 1) * step + w / 2;
-        return <View key={i} style={{ position: 'absolute', left: `${cx * 100}%`, top: `${cy * 100}%`, width: r * 2, height: r * 2, marginLeft: -r, marginTop: -r, borderRadius: r, borderWidth: w, borderColor: color, opacity: 0.5 - 0.3 * (i + 1) / k }} />;
+        const w = collision ? 5 : k > 8 ? 7 : 10, r = (i + 1) * step + w / 2;
+        const opacity = collision ? 1 - (i + 1) * 0.1 : 0.5 - 0.3 * (i + 1) / k;
+        return <View key={i} style={{ position: 'absolute', left: at.from === 'right' ? '100%' : '50%', top: '50%', width: r * 2, height: r * 2, marginLeft: at.dx - r, marginTop: at.dy - r, borderRadius: r, borderWidth: w, borderColor: color, opacity }} />;
       })}
     </Animated.View>
   );
 }
-export function Card({ c, theme = 'rings', style, pulse }: { c: CardData; theme?: string; style?: ViewStyle; pulse?: boolean }) {
+export function Card({ c, theme = 'rings', style, pulse, testID }: { c: CardData; theme?: string; style?: ViewStyle; pulse?: boolean; testID?: string }) {
   const color = DOMAIN[c.domain] ?? DOMAIN.LIFESTYLE!, n = c.explanation?.count ?? 1;
   const bg = theme === 'stub' ? '#fbfcfa' : theme === 'type' ? INK : color, fg = theme === 'type' ? color : INK;
   const label = `${c.title}. ${n} ${c.explanation?.unit ?? 'shares'} today. ${c.proof === 'VERIFIED' ? 'Captured automatically' : 'Logged by hand'}.${c.take ? ` Take: ${c.take}` : ''}`;
   return (
-    <View accessible accessibilityLabel={label} style={[s.card, { backgroundColor: bg }, style]}>
+    <View testID={testID} accessible accessibilityLabel={label} style={[s.card, { backgroundColor: bg }, style]}>
       {theme === 'rings' && <Rings n={n} pulse={pulse} />}
       <View style={[theme === 'stub' && { backgroundColor: color, margin: -20, marginBottom: 0, padding: 18 }]}>
         <Text style={[s.meta, { color: fg }]}>{c.proof === 'VERIFIED' ? 'Captured automatically' : 'Logged by hand'}</Text>

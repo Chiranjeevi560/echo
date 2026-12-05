@@ -7,7 +7,7 @@ import { appendReport, writeReport } from '../scripts/report.ts';
 import { buildServer } from '../apps/api/src/infrastructure/http/server.ts';
 import { demoClock } from '../apps/api/src/domain/demo.ts';
 import { demoSeed } from '../db/demo.ts';
-import { NO_TEXT, pixelDiff, prototype, TOLERANCE } from './fidelity.ts';
+import { comparer, NO_TEXT, pixelDiff, prototype, TOLERANCE } from './fidelity.ts';
 import { tlsHost } from './tls.ts';
 
 const BIG: [number, number] = [100_000, 60];
@@ -713,5 +713,88 @@ for (const scheme of ['light', 'dark'] as const) {
     expect(control).toBeGreaterThan(TOLERANCE * 5);
     for (const [name, v] of Object.entries(scores)) expect(v, `${name} differs from the prototype in ${scheme}`).toBeLessThanOrEqual(TOLERANCE);
     await clean(app);
+  });
+}
+
+/* Every prototype screen and sheet the web app has (D03-15, Wave 5A): the parts each screen shares with the prototype,
+   compared in light and dark with the measure above. Each pair names what is compared; what the web app does not
+   have (the share-card sheet, the You page's calendar, Taste Twin and sources, the capture sheet, which is a form on
+   the Log page here) is listed in FIDELITY_NOT_BUILT and checked to stay absent, so the list cannot go stale. */
+const FIDELITY_NOT_BUILT = ['share-card sheet', 'You: calendar', 'You: Taste Twin', 'You: sources', 'capture sheet'] as const;
+for (const scheme of ['light', 'dark'] as const) {
+  test(`every screen and sheet matches the prototype in ${scheme} mode`, async ({ browser }) => {
+    test.setTimeout(180_000);
+    const size = { viewport: { width: 390, height: 820 }, colorScheme: scheme, reducedMotion: 'reduce' as const };
+    const proto = await prototype(browser, size);
+    await proto.addStyleTag({ content: '#toast{display:none}' }); // its toasts would cover what is compared
+    const act = (sel: string) => proto.evaluate((s) => (document.querySelector(s) as HTMLElement).click(), sel);
+    const scores: Record<string, number> = {};
+    const contrast: Record<string, number> = {}, compare = comparer(browser, proto, scores, contrast);
+    const hide = (p: Page) => p.addStyleTag({ content: NO_TEXT });
+    // Tonight with three drafts in the prototype's three colors (music, watch, read).
+    const a = await dev(browser, { ...size, bypassCSP: true });
+    for (const [u, t] of [['https://open.spotify.com/track/', 'Song'], ['https://www.netflix.com/title/', 'Show'], ['https://www.goodreads.com/book/show/', 'Book']]) {
+      for (let i = 0; i < 6; i++) await call(a.page, 'POST', '/v1/capture', { url: `${u}w${i}`, title: `${t} ${i}` });
+      for (let i = 0; i < 7; i++) await call(a.page, 'POST', '/v1/capture', { url: `${u}x`, title: t });
+    }
+    await a.page.reload(); await a.page.locator('.top-card').waitFor(); await hide(a.page);
+    await compare('Tonight: draft deck', '.deck', a.page, '.deck');
+    await compare('Tonight: Delete and Post', '.main .choices', a.page, 'main .two');
+    // Compose sheet.
+    await act('#b-post'); await a.page.locator('#b-post').click(); await a.page.locator('dialog .card').waitFor();
+    await compare('Compose: preview card', '#preview .card', a.page, 'dialog .card');
+    await compare('Compose: theme choice', '.sheet .seg', a.page, 'dialog .seg');
+    await compare('Compose: take field', '#take', a.page, '#take', true);
+    await compare('Compose: Back and Post', '.sheet .choices', a.page, 'dialog .two');
+    await act('[data-act=close]'); await a.page.keyboard.press('Escape');
+    // Before 9 PM: an account in London, where the server's 15:30 UTC is mid-afternoon.
+    const early = await open(browser, { ...size, bypassCSP: true }); await early.goto(ORIGIN);
+    expect(await call(early, 'POST', '/v1/dev/session', { handle: `e_${++n}`, country: 'GB', adult: true, terms: 1 })).toBe(200);
+    await call(early, 'PUT', '/v1/privacy', { taste: true }); await early.reload();
+    await expect(early.getByRole('heading', { name: 'Drafts open at 9 PM' })).toBeVisible(); await hide(early);
+    await act('[data-act=time][data-v=before]');
+    await compare('Tonight before 9 PM: action', '.main > .btn', early, 'main > .btn');
+    await act('[data-act=reset]');
+    // Ghost Mode on: the header control pressed, and the Tonight page's one action.
+    const g = await dev(browser, { ...size, bypassCSP: true }, { taste: true, ghost: true }); await hide(g.page);
+    await act('#ghostbtn');
+    await compare('Ghost Mode: header control', '#ghostbtn', g.page, '#ghost');
+    await compare('Ghost Mode: Tonight action', '.main > .btn', g.page, 'main > .btn');
+    await act('#ghostbtn');
+    // Friends: a single card and a collision, then its thread.
+    const b = await dev(browser, { ...size, bypassCSP: true }), c = await dev(browser, { ...size, bypassCSP: true });
+    for (const [x, y] of [[b, c], [c, b]] as const) await call(x.page, 'POST', '/v1/circle', { handle: y.handle });
+    await obsess(b.page); await obsess(c.page);
+    for (const x of [b, c]) { await x.page.locator('#b-post').click(); await x.page.locator('#publish').click(); await x.page.getByRole('heading', { name: 'Friends' }).waitFor(); }
+    const d = await dev(browser, { ...size, bypassCSP: true });
+    for (const [x, y] of [[b, d], [d, b]] as const) await call(x.page, 'POST', '/v1/circle', { handle: y.handle });
+    for (let i = 0; i < 6; i++) await call(d.page, 'POST', '/v1/capture', { url: `https://store.steampowered.com/app/w${i}`, title: `Game ${i}` });
+    for (let i = 0; i < 11; i++) await call(d.page, 'POST', '/v1/capture', { url: 'https://store.steampowered.com/app/x', title: 'Game' }); // Dev's eleven runs
+    await d.page.reload(); await d.page.locator('#b-post').click(); await d.page.locator('#publish').click();
+    await call(c.page, 'POST', `/v1/threads/${(await (await b.page.request.get(`${ORIGIN}/v1/feed`)).json()).items.find((i: { kind: string }) => i.kind === 'COLLISION_STACK').entityId}`, { body: 'Who hurt you, Kabir' }); // the prototype's first message, so the bubbles are the same width
+    await b.page.reload(); await b.page.locator('.card.collide').waitFor(); await hide(b.page);
+    await act('#n-friends');
+    await compare('Friends: a friend\'s card', '.post > .card', b.page, '.post > .card:not(.collide)');
+    await compare('Friends: collision', '.collide .card', b.page, '.card.collide');
+    await act('.collide'); await b.page.getByRole('button', { name: /^Thread about/ }).first().click(); await b.page.locator('dialog .msg').waitFor();
+    await compare('Thread: message', '.msg p', b.page, 'dialog .msg p');
+    await compare('Thread: message field and Send', '#say', b.page, 'dialog form.row', true);
+    await act('[data-act=close]'); await b.page.keyboard.press('Escape');
+    // Log and You.
+    // The prototype's log has five lines: music, a show, a book, music and a show.
+    const e = await dev(browser, { ...size, bypassCSP: true });
+    for (const [u, t] of [['https://open.spotify.com/track/a', 'A'], ['https://www.netflix.com/title/b', 'B'], ['https://www.goodreads.com/book/show/c', 'C'], ['https://open.spotify.com/track/d', 'D'], ['https://www.netflix.com/title/e', 'E']].reverse()) await call(e.page, 'POST', '/v1/capture', { url: u, title: t });
+    await act('#n-log'); await e.page.getByRole('link', { name: 'Log' }).click(); await e.page.locator('ul.list').waitFor(); await hide(e.page);
+    await compare('Log: list', '.main .panel', e.page, 'ul.list.panel');
+    await act('#n-you'); await b.page.getByRole('link', { name: 'You' }).click(); await b.page.locator('#sw-taste').waitFor();
+    await compare('You: a switch, on', '#sw-srcSpotify', b.page, '#sw-taste');
+    appendReport('fidelity', { scheme, scope: 'screens', scores, contrast, tolerance: TOLERANCE, notBuilt: FIDELITY_NOT_BUILT });
+    for (const [name, v] of Object.entries(scores)) expect.soft(v, `${name} differs from the prototype in ${scheme}`).toBeLessThanOrEqual(TOLERANCE);
+    for (const [name, v] of Object.entries(contrast)) expect.soft(v, `${name}: the outline must keep 3:1 (WCAG 1.4.11) in ${scheme}`).toBeGreaterThanOrEqual(3);
+    // The parts the web app does not have stay absent, so this list is kept true.
+    for (const [sel, what] of [['.story', 'share-card sheet'], ['.cal', 'You: calendar'], ['#sw-twin', 'You: Taste Twin'], ['[aria-label=Sources]', 'You: sources']] as const) {
+      expect(FIDELITY_NOT_BUILT).toContain(what);
+      expect(await b.page.locator(sel).count(), `${what} is built now: compare it with the prototype`).toBe(0);
+    }
   });
 }

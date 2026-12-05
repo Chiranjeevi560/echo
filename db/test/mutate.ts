@@ -267,8 +267,17 @@ const M: ([string, string, string] | [string, string, string, string])[] = [
   [SWF, "'/app.js', '/guard.js', ", "'/app.js', "], [BLD, "'app.css': 8, 'content.js': 5 };", "'app.css': 8 };"], [BLD, 'if (over.length) throw', 'if (false) throw'],
   // Phone fidelity, caught in the phone's web build: the ring geometry, the deck and the tab bar.
   [UI, 'r = (i + 1) * step + w / 2;', 'r = (i + 1) * step;', 'phone:phone matches the prototype in light'],
-  [UI, 'cx = 300 / 350, cy = 148 / 376', 'cx = 0.86, cy = 0.4', 'phone:phone matches the prototype in dark'],
-  [SC, '<View style={{ height: 400 }}>', '<View style={{ height: 350 }}>', 'phone:phone matches the prototype in light'],
+  [UI, "const CARD_RINGS: RingsAt = { dx: -50, dy: -40, from: 'right' };", "const CARD_RINGS: RingsAt = { dx: -20, dy: -40, from: 'right' };", 'phone:phone matches the prototype in dark'],
+  [SC, '<View testID="deck" style={{ height: 400 }}>', '<View testID="deck" style={{ height: 350 }}>', 'phone:phone matches the prototype in light'],
+  // Slice 3 (D03-15): each fix that brought a screen or sheet to the prototype is held by the fidelity test.
+  [UI, '[[90, 130], [260, 130], [175, 60], [175, 210]]', '[[60, 130], [290, 130], [175, 60], [175, 210]]', 'phone:phone: every screen and sheet matches the prototype in light'],
+  [APPX, "<TabIcon name=\"ghost\" color={t.fg} size={18} />", "<TabIcon name=\"ghost\" color={t.fg} />", 'phone:phone: every screen and sheet matches the prototype in light'],
+  [APPX, "ghostLine: { borderRadius: 22, borderWidth: 1.5 },", "ghostLine: { borderRadius: 22, borderWidth: 0 },", 'phone:phone: every screen and sheet matches the prototype in light'],
+  [SC, 'minHeight: n ? 47.5 : 46.5', 'minHeight: n ? 52 : 46.5', 'phone:phone: every screen and sheet matches the prototype in light'],
+  [WEB, "s.setAttribute('preserveAspectRatio', 'xMaxYMid slice');", "s.setAttribute('preserveAspectRatio', 'xMidYMid meet');", 'every screen and sheet matches the prototype in light'],
+  [WEB, 'const COLLIDE_AT = [[90, 130], [260, 130], [175, 60], [175, 210]] as const;', 'const COLLIDE_AT = [[60, 130], [290, 130], [175, 60], [175, 210]] as const;', 'every screen and sheet matches the prototype in light'],
+  [CSS, '.post .card.collide{min-height:340px}', '.post .card.collide{min-height:300px}', 'every screen and sheet matches the prototype in light'],
+  [CSS, '.list.log li{padding-block:1px;min-height:46.5px}', '.list.log li{padding-block:1px;min-height:52px}', 'every screen and sheet matches the prototype in light'],
   [APPX, "paddingTop: 6, paddingBottom: 6 }}>", "paddingTop: 6 }}>", 'phone:phone matches the prototype in dark'],
   // A mutation of a function body that a later migration re-creates is reported stale (close-out CI run 47223270647).
   [MT, "found = open >= 0 && close > at ? m[1]! : null;", 'found = m[1]!;'], [MT, 'if (m.index! > at) break;', ''],

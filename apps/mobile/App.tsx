@@ -98,12 +98,15 @@ function Shell() {
       <SafeAreaView edges={['top']} style={[st.header]}>
         <Text accessibilityRole="header" style={[st.logo, { color: t.fg }]}>echo</Text>
         {/* Glass on the floating controls only: this button and the tab bar (owner, Wave 2C). */}
-        <Glass solid={t.surface} style={[st.ghost, { borderColor: t.line }]}>
+        {/* The outline is drawn inside the control, as the prototype's inset shadow is, so the 44-point target and the
+            prototype's size both hold. */}
+        <Glass testID="ghost-control" solid={t.surface} style={st.ghost}>
           <Pressable testID="ghost" accessibilityRole="button" accessibilityState={{ selected: ctx.me.privacy.ghost }} accessibilityLabel={ctx.me.privacy.ghost ? 'Ghost on, tap to turn off' : 'Ghost, tap to pause recording'}
             onPress={() => void run(async () => { const on = !ctx.me.privacy.ghost; void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => undefined); await setPrivacy({ ghost: on }); toast(on ? 'Ghost Mode on. Nothing is recorded.' : 'Ghost Mode off'); })}
             style={({ pressed }) => [st.ghostIn, { transform: [{ scale: pressed ? 0.97 : 1 }] }]}>
-            <TabIcon name="ghost" color={t.fg} /><Text style={{ color: t.fg, fontWeight: '600', fontSize: 14 }}>{ctx.me.privacy.ghost ? 'Ghost on' : 'Ghost'}</Text>
+            <TabIcon name="ghost" color={t.fg} size={18} /><Text style={{ color: t.fg, fontWeight: '600', fontSize: 14 }}>{ctx.me.privacy.ghost ? 'Ghost on' : 'Ghost'}</Text>
           </Pressable>
+          <View pointerEvents="none" style={[StyleSheet.absoluteFill, st.ghostLine, { borderColor: t.line }]} />
         </Glass>
       </SafeAreaView>
       {ctx.me.demo && <DemoBar at={ctx.me.demo.at} run={run} onChange={(at) => setMe((m) => (m ? { ...m, demo: { at } } : m))} />}
@@ -235,6 +238,6 @@ const st = StyleSheet.create({
   logo: { fontSize: 24, fontWeight: '800', letterSpacing: -1 },
   nav: { position: 'absolute', left: 0, right: 0, bottom: 0, borderTopWidth: 1 }, // the prototype's bar: 1 + 6 + 48 + 6
   tab: { flex: 1, minHeight: 48, alignItems: 'center', justifyContent: 'center', gap: 2, borderRadius: 12 },
-  ghost: { borderRadius: 22, borderWidth: 1.5, overflow: 'hidden' }, ghostIn: { minHeight: 44, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  ghost: { borderRadius: 22, overflow: 'hidden' }, ghostLine: { borderRadius: 22, borderWidth: 1.5 }, ghostIn: { minHeight: 44, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 6 },
   choice: { flex: 1, minHeight: 48, borderRadius: 14, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
 });

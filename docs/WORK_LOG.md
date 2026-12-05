@@ -1488,3 +1488,40 @@ seen on a phone in Expo Go, with three tested rules.
 **Went wrong:** the first seed had Meera post the same thread message once per account; it now posts once.
 
 **Open:** batches, the posting score and the wallets join the demo when the daily loop is built (slice 4).
+
+## 2026-12-05 — Wave 5A slice 3: every prototype screen and sheet the apps have, compared in light and dark (D03-15)
+
+**Asked:** prototype fidelity tests in light and dark for every prototype screen and sheet the apps have (Tonight deck
+states, Friends, Log, You, compose, share, capture, thread), so D03-15 can return to VERIFIED_100.
+
+**Done.**
+- `e2e/web.spec.ts` "every screen and sheet matches the prototype" and `e2e/mobile.spec.ts` "phone: every screen and
+  sheet matches the prototype", each in light and dark, compare 14 parts (web 15, with a You switch): Tonight before
+  9 PM, the draft deck and its Delete and Post, Ghost Mode's Tonight action and header control, the compose preview
+  card, theme choice, take field and Back and Post, a friend's card, a collision card, the thread's message and its
+  field and Send, and the Log list. The Wave 2C tests still compare the card, tab bar and header.
+- `e2e/fidelity.ts` gains `comparer` (both sides scrolled to the middle of the screen, clear of floating bars, and
+  settled) and `edgeContrast`. Where an app keeps a field outline of at least 3:1 (WCAG 1.4.11) and the prototype's is
+  fainter, only the inside is compared and the ratio is asserted (6.6 light, 8.27 dark on the web).
+- Parts of the prototype the apps do not have (share-card sheet, calendar, Taste Twin, sources; the web capture
+  sheet) are listed as not built and checked absent, so the list cannot go stale. The phone's switch is the
+  platform's own control by design.
+- Fixes found by the comparison: card art anchored right and cropped as the prototype's; the collision art with the
+  prototype's four ring centres and seven rings; collision card 340 high; the proof mark (check or hand) on card meta;
+  compose themes as a segmented control; thread bubble at 15/22.5 and a visible "Message" field with Send; Log rows
+  with a domain dot, status and Delete in a padded panel; the phone header's Ghost icon at the prototype's 18 points
+  with its outline drawn inside, so the 44-point target and the prototype's size both hold.
+- Mutations: 2 stale entries retargeted (the phone's ring position, the deck height), 8 new browser-caught ones on
+  the fixes above (web and phone); `MUTATE_DRY=1` reports 432 defined, 0 stale.
+
+**Checked:** both fidelity tests pass in both schemes; filtered mutation run 10 of 10 caught; `npm run e2e` 51
+passed (Chromium); `npm run check` passed on the second run (Vitest 560 passed, 1 skipped; Jest 149; scorecard all
+100).
+
+**Went wrong:** the first `npm run check` failed at the audit: I edited the matrix while it ran, docs are in the code
+fingerprint, so the continuity and plans reports were stamped with an older fingerprint and refused. Rerun with no
+edits passed. The phone's Ghost control first differed by 7.6% in light: its outline sat outside the 44-point
+button; it is now drawn inside, as the prototype's inset shadow is.
+
+**Open:** D03-15 stays PARTIAL in the matrix until CI is green on this proof; the full `npm run mutate` runs before
+the push.

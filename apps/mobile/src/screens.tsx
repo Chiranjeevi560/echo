@@ -1,7 +1,7 @@
 import { FlashList } from '@shopify/flash-list';
 import * as Haptics from 'expo-haptics';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Linking, Pressable, Share, StyleSheet, Text, View } from 'react-native';
+import { Linking, Pressable, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { PURPOSES as SHARED_PURPOSES, REPORT_LABELS, REPORT_REASONS, type Draft as SharedDraft, type DraftsResponse, type FeedItem, type FeedResponse, type LogItem, type Me, type Message, type Person, type Privacy, type SafetyLists } from '@echo/shared/contracts';
 import { api, API_URL, ApiError, explain, track, withStepUp } from './api';
 import { confirmIdentity } from './biometric';
@@ -12,8 +12,8 @@ import type { Item } from './offline/outbox';
 import { perfMarks, useMarkFirstFrame } from './perf';
 import { SwipeCard, type SwipeHandle } from './SwipeCard';
 import { LOOKS, useLook } from './look';
-import { COLLIDE, useTheme } from './theme';
-import { Btn, Card, Field, Panel, Rings, Screen, Sheet, T, Toggle, useTabSpace, useToast, type CardData } from './ui';
+import { COLLIDE, DOMAIN, useTheme } from './theme';
+import { Btn, Card, COLLIDE_AT, Field, Panel, Rings, Screen, Sheet, T, Toggle, useTabSpace, useToast, type CardData } from './ui';
 
 export type { Me, Privacy };
 export interface Ctx { me: Me; setPrivacy: (p: Partial<Privacy>) => Promise<void>; go: (tab: string) => void; signOut: () => Promise<void>; run: (fn: () => Promise<unknown>) => Promise<void> }
@@ -72,11 +72,11 @@ export function Tonight({ ctx }: { ctx: Ctx }) {
   useEffect(() => () => { void commit(); }, [commit]);
   const drafts = (r?.drafts ?? []).filter((d) => d.id !== hidden), top = drafts[0];
   useEffect(() => { if (top) track({ type: 'DRAFT_OPEN', surface: 'tonight' }); }, [top]);
-  if (p.ghost) return <Screen><T kind="h1">Ghost Mode is on</T><T muted>Echo is not recording anything, and drafts are paused.</T><Btn label="Turn off Ghost Mode" onPress={() => void ctx.run(() => ctx.setPrivacy({ ghost: false }))} /></Screen>;
+  if (p.ghost) return <Screen><T kind="h1">Ghost Mode is on</T><T muted>Echo is not recording anything, and drafts are paused.</T><Btn testID="state-action" label="Turn off Ghost Mode" onPress={() => void ctx.run(() => ctx.setPrivacy({ ghost: false }))} /></Screen>;
   if (!p.taste) return <Screen><T kind="h1">No drafts yet</T><T muted>Drafts need Personalization, which is off.</T><Btn label="Open privacy choices" onPress={() => ctx.go('you')} /></Screen>;
   if (!r) return <Screen><Pending failed={failed} what="Tonight" retry={reload} /></Screen>;
   if (r.posted) return <Screen><T kind="h1">Posted for today</T><T muted>One card a day. Unposted drafts are deleted after midnight.</T><Btn label="See friends" onPress={() => ctx.go('friends')} /></Screen>;
-  if (!r.open) return <Screen><T kind="h1">Drafts open at 9 PM</T><T muted>Only you will see them.</T><Btn label="Share something to Echo" onPress={() => ctx.go('log')} /></Screen>;
+  if (!r.open) return <Screen><T kind="h1">Drafts open at 9 PM</T><T muted>Only you will see them.</T><Btn testID="state-action" label="Share something to Echo" onPress={() => ctx.go('log')} /></Screen>;
   if (!top) return <Screen><T kind="h1">Nothing unusual today</T><T muted>Echo makes a draft only when something stands out from your normal.</T></Screen>;
   const del = () => void ctx.run(async () => {
     await commit();
@@ -88,11 +88,11 @@ export function Tonight({ ctx }: { ctx: Ctx }) {
     <Screen>
       <OfflineNote savedAt={savedAt} />
       <View><T kind="h1">{drafts.length === 1 ? 'Only you can see this' : 'Only you can see these'}</T><T muted>{`${drafts.length} ${drafts.length === 1 ? 'draft' : 'drafts'}. Post one today, or none.`}</T></View>
-      <View style={{ height: 400 }}>{/* the prototype's deck: 400 high, the card 376 */}
+      <View testID="deck" style={{ height: 400 }}>{/* the prototype's deck: 400 high, the card 376 */}
         {drafts.slice(1, 3).reverse().map((d) => <View key={d.id} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden style={[StyleSheet.absoluteFill, { bottom: 24, transform: [{ translateY: 12 }, { scale: 0.96 }] }]}><Card c={d} /></View>)}
         <SwipeCard key={top.id} ref={card} onRight={() => setCompose(top)} onLeft={del}><Card c={top} style={{ flex: 1 }} /></SwipeCard>
       </View>
-      <View style={st.two}>
+      <View testID="tonight-actions" style={st.two}>
         <View style={{ flex: 1 }}><Btn testID="b-del" label="Delete" quiet onPress={() => card.current?.fling(-1)} /></View>
         <View style={{ flex: 1 }}><Btn testID="b-post" label="Post" onPress={() => setCompose(top)} /></View>
       </View>
@@ -108,18 +108,18 @@ function Compose({ d, ctx, onClose }: { d: Draft; ctx: Ctx; onClose: (posted: bo
   const [theme, setTheme] = useState('rings'), [take, setTake] = useState(''), toast = useToast(), t = useTheme();
   return (
     <Sheet title="Post this card" visible onClose={() => onClose(false)}>
-      <Card c={{ ...d, take }} theme={theme} style={{ minHeight: 270 }} />
-      <View accessibilityRole="radiogroup" accessibilityLabel="Card theme" style={st.three}>
+      <Card testID="compose-card" c={{ ...d, take }} theme={theme} style={{ minHeight: 290 }} />
+      <View testID="themes" accessibilityRole="radiogroup" accessibilityLabel="Card theme" style={st.three}>
         {['rings', 'stub', 'type'].map((k) => (
           <Pressable key={k} accessibilityRole="radio" aria-checked={theme === k} accessibilityState={{ checked: theme === k }} onPress={() => setTheme(k)}
-            style={[st.choice, { borderColor: t.line, backgroundColor: theme === k ? t.action : t.surface }]}>
+            style={[st.choice, { minHeight: 44, borderWidth: theme === k ? 0 : 1.5, borderColor: t.line, backgroundColor: theme === k ? t.action : 'transparent' }]}>
             <Text style={{ color: theme === k ? t.on : t.fg, fontWeight: '600' }}>{k[0]!.toUpperCase() + k.slice(1)}</Text>
           </Pressable>
         ))}
       </View>
-      <Field label="Your one-line take (optional)" value={take} onChangeText={setTake} maxLength={180} />
+      <Field testID="take" label="Your one-line take (optional)" value={take} onChangeText={setTake} maxLength={180} />
       <T kind="small" muted>This is your one card for today. People you added will see it.</T>
-      <View style={st.two}>
+      <View testID="compose-actions" style={st.two}>
         <View style={{ flex: 1 }}><Btn label="Back" quiet onPress={() => onClose(false)} /></View>
         <View style={{ flex: 1 }}><Btn testID="publish" label="Post to friends" onPress={() => void ctx.run(async () => {
           await api('POST', `/v1/drafts/${d.id}/publish`, { theme, take });
@@ -175,7 +175,7 @@ export function Friends({ ctx }: { ctx: Ctx }) {
     return (
       <View style={{ gap: 10, paddingBottom: 16 }}>
         <T><Text style={{ fontWeight: '700' }}>{who}</Text>{stack ? ' collided' : ''}</T>
-        {stack ? <Collision i={i} pulse={pulse && i.cards.some((x) => x.mine)} /> : <Card c={c} theme={c.theme} style={{ minHeight: 270 }} pulse={pulse && c.mine} />}
+        {stack ? <Collision i={i} pulse={pulse && i.cards.some((x) => x.mine)} /> : <Card testID="feed-card" c={c} theme={c.theme} style={{ minHeight: 270 }} pulse={pulse && c.mine} />}
         <View style={st.row}>
           <Btn small quiet label="Thread" a11y={`Thread about ${c.title}`} onPress={() => { track({ type: 'TAP', surface: 'thread', entity_id: i.entityId }); setThread({ id: i.entityId, title: c.title }); }} />
           <Btn small quiet label="Hide" a11y={`Hide ${c.title}`} onPress={() => { setHidden([...hidden, i.entityId]); track({ type: 'HIDE', surface: 'feed', entity_id: i.entityId }); toast('Hidden'); }} />
@@ -205,13 +205,13 @@ export function Friends({ ctx }: { ctx: Ctx }) {
 function Collision({ i, pulse = false }: { i: FeedItem; pulse?: boolean }) {
   const c = i.cards[0]!, total = i.cards.reduce((n, x) => n + (x.explanation.count ?? 1), 0);
   return (
-    <View accessible accessibilityLabel={`Collision: ${i.cards.length} people, ${c.title}. ${total} between you.`} style={st.collide}>
-      {i.cards.slice(0, 4).map((x, n) => <View key={x.cardId} style={StyleSheet.absoluteFill}><Rings n={Math.min(7, x.explanation.count ?? 1)} max={7} color={COLLIDE[n]} cx={0.25 + n * 0.22} cy={n % 2 ? 0.2 : 0.4} pulse={pulse} /></View>)}
+    <View testID="collision" accessible accessibilityLabel={`Collision: ${i.cards.length} people, ${c.title}. ${total} between you.`} style={st.collide}>
+      {i.cards.slice(0, 4).map((x, n) => <View key={x.cardId} style={StyleSheet.absoluteFill}><Rings collision n={7} color={COLLIDE[n]} at={COLLIDE_AT[n]} pulse={pulse} /></View>)}
       <Text style={[st.cMeta]}>Collision · Last 3 days</Text>
       <View style={st.cFoot}>
-        <Text style={st.cStat}>{i.cards.length}</Text><Text style={st.cUnit}>people, one thing</Text>
-        <Text style={st.cTitle}>{c.title}</Text><Text style={{ color: '#fff' }}>{`${total} between you.`}</Text>
-        {i.cards.filter((x) => x.take).map((x) => <Text key={x.cardId} style={{ color: '#fff', fontWeight: '600' }}>{`${x.who}: “${x.take}”`}</Text>)}
+        <Text style={[st.cStat, st.cShadow]}>{i.cards.length}</Text><Text style={[st.cUnit, st.cShadow]}>people, one thing</Text>
+        <Text style={[st.cTitle, st.cShadow]}>{c.title}</Text><Text style={[{ color: '#fff' }, st.cShadow]}>{`${total} between you.`}</Text>
+        {i.cards.filter((x) => x.take).map((x) => <Text key={x.cardId} style={[{ color: '#fff', fontWeight: '600' }, st.cShadow]}>{`${x.who}: “${x.take}”`}</Text>)}
       </View>
     </View>
   );
@@ -224,11 +224,17 @@ function Thread({ id, title, ctx, onClose }: { id: number; title: string; ctx: C
   return (
     <Sheet title={title} visible onClose={onClose}>
       <View accessibilityLabel="Messages" style={{ gap: 10 }}>
-        {msgs === null ? <T muted>Loading…</T> : msgs.length ? msgs.map((m) => <View key={m.id} style={{ gap: 2 }}><T kind="small" style={{ fontWeight: '700' }}>{m.who}</T><Text style={[st.bubble, { backgroundColor: t.surface, color: t.fg }]}>{m.body}</Text>
+        {msgs === null ? <T muted>Loading…</T> : msgs.length ? msgs.map((m) => <View key={m.id} style={{ gap: 2 }}><T kind="small" style={{ fontWeight: '700' }}>{m.who}</T><Text testID="bubble" style={[st.bubble, { backgroundColor: t.surface, color: t.fg }]}>{m.body}</Text>
           {m.who !== 'You' && <Pressable accessibilityRole="button" accessibilityLabel={`Report message from ${m.who}`} onPress={() => setReporting({ kind: 'MESSAGE', id: m.id, what: 'message' })} style={st.linkBtn}><Text style={{ color: t.muted, textDecorationLine: 'underline' }}>Report</Text></Pressable>}</View>) : <T muted>No messages yet.</T>}
       </View>
-      <Field label="Message" value={text} onChangeText={setText} maxLength={300} onSubmitEditing={send} returnKeyType="send" />
-      <View style={st.two}><View style={{ flex: 1 }}><Btn label="Close" quiet onPress={onClose} /></View><View style={{ flex: 1 }}><Btn label="Send" onPress={send} /></View></View>
+      {/* As the prototype: the message field and Send on one line, Close below. The label stays visible. */}
+      <T kind="bold">Message</T>
+      <View testID="say" style={[st.two, { alignItems: 'center' }]}>
+        <TextInput accessibilityLabel="Message" value={text} onChangeText={setText} maxLength={300} onSubmitEditing={send} returnKeyType="send" autoCorrect={false} placeholderTextColor={t.muted}
+          style={[st.input, { borderColor: t.muted, color: t.fg, backgroundColor: t.bg }]} />
+        <Btn label="Send" onPress={send} />
+      </View>
+      <Btn label="Close" quiet onPress={onClose} />
       <ReportSheet target={reporting} ctx={ctx} onClose={() => setReporting(null)} />
     </Sheet>
   );
@@ -275,9 +281,11 @@ export function Log({ ctx }: { ctx: Ctx }) {
         {waiting.map((i) => <T key={i.id} kind="small">{`${i.label ?? 'A link'}${i.attempts ? ' (will try again)' : ''}`}</T>)}
       </Panel>}
       {!r && <Pending failed={failed} what="Your log" retry={reload} />}
-      {r && (r.items.length ? <Panel style={{ paddingVertical: 6, gap: 0 }}>{r.items.map((i, n) => (
-        <View key={i.id} style={[st.row, { paddingVertical: 12, borderTopWidth: n ? StyleSheet.hairlineWidth : 0, borderColor: t.line }]}>
-          <View style={{ flex: 1 }}><T>{i.title}</T><T kind="small" muted>{i.sensitive ? 'Sensitive' : i.proof === 'VERIFIED' ? 'Captured automatically' : 'Logged by hand'}</T></View>
+      {/* One line a capture, as the prototype's log: its kind's color, what it was, and how it was recorded. */}
+      {r && (r.items.length ? <Panel testID="log-list" style={{ gap: 0 }}>{r.items.map((i, n) => (
+        <View key={i.id} style={[st.logRow, { borderTopWidth: n ? 1 : 0, minHeight: n ? 47.5 : 46.5, borderColor: t.line }]}>{/* the border sits inside the height here */}
+          <View style={[st.logRow, { flex: 1, minHeight: 0, gap: 10 }]}><View style={[st.dot, { backgroundColor: DOMAIN[i.domain] ?? DOMAIN.LIFESTYLE }]} /><T style={{ flexShrink: 1 }}>{i.title}</T></View>
+          <T kind="small" muted>{i.sensitive ? 'Sensitive' : i.proof === 'VERIFIED' ? 'Captured' : 'Logged'}</T>
           <Btn small quiet label="Delete" a11y={`Delete ${i.title}`} onPress={() => void ctx.run(async () => { await api('DELETE', `/v1/captures/${i.id}`); await reload(); })} />
         </View>))}</Panel> : <T muted>Nothing saved yet.</T>)}
     </Screen>
@@ -398,10 +406,15 @@ const st = StyleSheet.create({
   choice: { flex: 1, minHeight: 48, borderRadius: 14, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
   reason: { minHeight: 48, borderRadius: 14, borderWidth: 1.5, paddingHorizontal: 14, justifyContent: 'center' },
   linkBtn: { minHeight: 44, minWidth: 44, justifyContent: 'center', alignSelf: 'flex-start' },
-  bubble: { borderRadius: 16, borderTopLeftRadius: 4, paddingHorizontal: 13, paddingVertical: 9, alignSelf: 'flex-start', overflow: 'hidden' },
-  collide: { borderRadius: 22, minHeight: 330, backgroundColor: '#14171c', overflow: 'hidden', justifyContent: 'space-between' },
+  bubble: { borderRadius: 16, borderTopLeftRadius: 4, paddingHorizontal: 13, paddingVertical: 9, alignSelf: 'flex-start', overflow: 'hidden', fontSize: 15, lineHeight: 22.5 },
+  collide: { borderRadius: 22, minHeight: 340, backgroundColor: '#14171c', overflow: 'hidden', justifyContent: 'space-between' },
+  input: { flex: 1, minHeight: 48, borderWidth: 1.5, borderRadius: 14, paddingHorizontal: 14, fontSize: 16 },
+  logRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 46.5 },
+  dot: { width: 12, height: 12, borderRadius: 6 },
   cMeta: { color: '#fff', fontSize: 13, fontWeight: '600', padding: 20 },
-  cFoot: { backgroundColor: '#14171c', padding: 20, gap: 2 },
+  cFoot: { padding: 20, gap: 2 },
+  // No band behind the words, as the prototype; a shadow keeps them readable over the rings.
+  cShadow: { textShadowColor: '#14171c', textShadowRadius: 4, textShadowOffset: { width: 0, height: 1 } },
   cStat: { color: '#fff', fontSize: 64, lineHeight: 62, fontWeight: '800', letterSpacing: -2 },
   cUnit: { color: '#fff', fontSize: 22, fontWeight: '700' },
   cTitle: { color: '#fff', fontSize: 20, fontWeight: '700', marginTop: 6 },
