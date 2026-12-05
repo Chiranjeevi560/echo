@@ -9,7 +9,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import type pg from 'pg';
 import { startPg } from '../db/test/pg.ts';
 import { appendReport } from '../scripts/report.ts';
-import { CARD_TOLERANCE, comparer, NO_TEXT, pixelDiff, prototype, TOLERANCE } from './fidelity.ts';
+import { CARD_TOLERANCE, comparer, hideText, pixelDiff, prototype, TOLERANCE } from './fidelity.ts';
 import { buildServer } from '../apps/api/src/infrastructure/http/server.ts';
 
 const ROOT = fileURLToPath(new URL('../apps/mobile/dist-web', import.meta.url)), PORT = 4174, ORIGIN = `http://localhost:${PORT}`, BIG: [number, number] = [100_000, 60];
@@ -263,7 +263,7 @@ for (const scheme of ['light', 'dark'] as const) {
     const proto = await prototype(browser, size);
     const app = await open(browser, size); await signUp(app); await obsess(app); // seven plays of one song, like the prototype's first draft
     await app.getByTestId('top-card').waitFor();
-    await app.addStyleTag({ content: NO_TEXT });
+    await hideText(app);
     for (const pg of [proto, app]) await pg.mouse.move(0, 0);
     const pairs: [string, string, string][] = [['draft card', '.deck .top-card', '[data-testid=top-card]'], ['tab bar', '.nav', '[data-testid=tabbar]']];
     const scores: Record<string, number> = {};
@@ -291,7 +291,7 @@ for (const scheme of ['light', 'dark'] as const) {
     await proto.addStyleTag({ content: '#toast{display:none}' }); // its toasts would cover what is compared
     const act = (sel: string) => proto.evaluate((x) => (document.querySelector(x) as HTMLElement).click(), sel);
     const scores: Record<string, number> = {}, contrast: Record<string, number> = {}, compare = comparer(browser, proto, scores, contrast);
-    const id = (t: string) => `[data-testid=${t}]`, hide = (p: Page) => p.addStyleTag({ content: NO_TEXT });
+    const id = (t: string) => `[data-testid=${t}]`, hide = hideText;
     const capture = async (p: Page, url: string, title: string, times = 1) => { for (let i = 0; i < times; i++) await call(p, 'POST', '/v1/capture', { url, title }); };
     // Tonight with three drafts in the prototype's three colors, then the compose sheet.
     const a = await open(browser, size); await signUp(a);

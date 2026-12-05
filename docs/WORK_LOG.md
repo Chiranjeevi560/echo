@@ -1525,3 +1525,69 @@ button; it is now drawn inside, as the prototype's inset shadow is.
 
 **Open:** D03-15 stays PARTIAL in the matrix until CI is green on this proof; the full `npm run mutate` runs before
 the push.
+
+## 2026-12-05 — Wave 5A slice 3: CI run 47475638368 on `50e0596` failed (fidelity tests on Linux)
+
+**Asked:** finish slice 3 only: when the mutation run passes, push, confirm every GitHub Actions job is green, move
+D03-15 if the run proves it, log it, then stop before slice 4 (owner).
+
+**Done:** the full local mutation run on `50e0596` caught 432 of 432 and left no test server running; pushed.
+
+**Went wrong:** CI run 47475638368 failed: `browser`, all 8 mutation shards (each refuses to start because the
+unmodified code must first pass the browser tests it uses) and `scorecard`; `check`, `quarantine` and `native config`
+passed. The new fidelity tests passed on macOS but not on the Ubuntu runner. Reproduced in the Playwright 1.65.2 Ubuntu
+image (arm64) with DejaVu fonts installed, which gives CI's exact scores (web You switch 0.0987 light, 0.0966 dark):
+- Phone Ghost control, thread message and Log list (size mismatch): the prototype falls back to `system-ui` and
+  react-native-web uses `14px System`; on macOS both are San Francisco, on Linux they are different fonts. Fixed in
+  the working tree by giving both compared pages one font family in `e2e/fidelity.ts` (text is already hidden there);
+  the phone tests then pass on Linux. Not yet committed.
+- Web Log list (318 high in the prototype, 272 in the app): one of the prototype's own sample titles wraps to two
+  lines in DejaVu Sans. The size comes from the prototype's sample text, not from the design.
+- Web You switch (about 10%): the same switch, shifted 1 px vertically, because its row's height comes from text and
+  lands on a fractional pixel that rounds differently on the two pages.
+An amd64 run under emulation was not possible (Chromium crashes under qemu).
+
+**Open:** the two web fixes I drafted change how the comparison measures (best of the alignments within 1 px; the
+prototype's sample log titles kept on one line while the list is compared). The tool's safety check refused them as
+loosening a test, so they wait for the owner. D03-15 stays PARTIAL; slice 4 not started.
+
+## 2026-12-05 — Wave 5A slice 3: one committed test font for the fidelity tests (owner decision)
+
+**Asked (owner):** neither option above. No ±1 px alignment, no change to the prototype's sample text, no macOS-only
+runner, no tolerance widened. Instead commit one open-licence font as a test fixture and use it as the only font on
+both compared pages (as Chromium's screen tests ship their fonts); prove it on Ubuntu with DejaVu (old line fails as
+CI did; new line 9 of 9) and on macOS (9 of 9); if the web switch is still 1 px off, fix the design to whole pixels;
+then the full mutation run, push, every CI job green, D03-15, log, remove `~/.cache/echo-linux`; stop after slice 3.
+
+**Done:**
+- `e2e/fonts/Inter-Regular.ttf`: Inter 4.001, SIL Open Font License 1.1 (from its name table: "Copyright 2016 The
+  Inter Project Authors"), taken byte for byte from the copy `expo-dev-menu` already ships in `node_modules` (sha256
+  `d2a49115…088124b63`), so nothing was downloaded. `e2e/fonts/OFL.txt` holds the copyright line and the full licence.
+  It is a test fixture only; no app ships it.
+- `e2e/fidelity.ts`: `NO_TEXT` declares the font with `@font-face` from that file (as a data URL, so it loads on every
+  page whatever its origin) and sets `font-family: EchoFidelity` with no fallback. A new `hideText(page)` adds the
+  style, waits for the font and throws if the page is not using it, so a missing font fails the test rather than
+  falling back to a system font. `prototype()`, `e2e/web.spec.ts` and `e2e/mobile.spec.ts` use `hideText`.
+- No measurement changed: same `pixelDiff`, `TOLERANCE` 0.06, `CARD_TOLERANCE` 0.01, same compared parts.
+
+**Checked:**
+- Ubuntu container (Playwright 1.65.2 noble image, DejaVu Sans as `sans-serif` and `system-ui`, like CI), the 9
+  fidelity tests, run side by side:
+  - committed code (`50e0596`, the line CI ran): 4 failed, 5 passed, the same failures as CI run 47475638368 (web Log
+    list 1, web You switch 0.0987 light and 0.0966 dark; phone Ghost control, thread message and Log list 1);
+  - with the test font: **9 of 9 passed**. The web switch passes too, so its 1 px offset was font metrics, not a
+    fractional row height in either design; no design change was needed for step 3.
+- macOS: 9 of 9 passed (56.5 s).
+
+**Went wrong:** the first macOS run went alongside the two container runs and the web dark draft-card test hit its
+30 s limit (`locator.screenshot: Test ended`). The same test on the committed code under the same load also took
+31.8 s and failed, so it was machine load; on an idle machine the 9 passed, that test in 1.6 s. While timing that I
+used `git stash` / `git stash pop` once on the working tree; it restored cleanly (checked with `git status`), and I
+will not use it again on uncommitted work.
+
+**Checked before the push:** `npm run check` passed (every scorecard category 100); `npm run e2e` 51 of 51 passed;
+`npm run mutate` caught 432 of 432 and left no Echo test server (the one Postgres still running is another project's,
+started 2 December). While the run was in progress the owner saw `database.ts`, `devAuth.ts`, `safeFetch.ts` and
+`score-rules.ts` modified: those are the runner's own temporary mutants, each restored; after the run all match HEAD.
+Committed by name, only this slice's files and these two log entries; the other session's ADR 0019 (CERT-In), ADR
+index, backlog, log entries and `research_notes/` are left uncommitted for it.

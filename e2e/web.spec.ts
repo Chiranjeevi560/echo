@@ -7,7 +7,7 @@ import { appendReport, writeReport } from '../scripts/report.ts';
 import { buildServer } from '../apps/api/src/infrastructure/http/server.ts';
 import { demoClock } from '../apps/api/src/domain/demo.ts';
 import { demoSeed } from '../db/demo.ts';
-import { comparer, NO_TEXT, pixelDiff, prototype, TOLERANCE } from './fidelity.ts';
+import { comparer, hideText, pixelDiff, prototype, TOLERANCE } from './fidelity.ts';
 import { tlsHost } from './tls.ts';
 
 const BIG: [number, number] = [100_000, 60];
@@ -697,7 +697,7 @@ for (const scheme of ['light', 'dark'] as const) {
     const proto = await prototype(browser, size);
     const { page: app } = await dev(browser, { ...size, bypassCSP: true }); // only so the test can hide text
     await obsess(app); // seven plays of one song, like the prototype's first draft
-    await app.addStyleTag({ content: NO_TEXT });
+    await hideText(app);
     for (const pg of [proto, app]) await pg.mouse.move(0, 0);
     const pairs: [string, string, string][] = [['draft card', '.deck .top-card', '.deck .top-card'], ['tab bar', '.nav', 'nav'], ['header', '.top', 'header']];
     const scores: Record<string, number> = {};
@@ -730,7 +730,7 @@ for (const scheme of ['light', 'dark'] as const) {
     const act = (sel: string) => proto.evaluate((s) => (document.querySelector(s) as HTMLElement).click(), sel);
     const scores: Record<string, number> = {};
     const contrast: Record<string, number> = {}, compare = comparer(browser, proto, scores, contrast);
-    const hide = (p: Page) => p.addStyleTag({ content: NO_TEXT });
+    const hide = hideText;
     // Tonight with three drafts in the prototype's three colors (music, watch, read).
     const a = await dev(browser, { ...size, bypassCSP: true });
     for (const [u, t] of [['https://open.spotify.com/track/', 'Song'], ['https://www.netflix.com/title/', 'Show'], ['https://www.goodreads.com/book/show/', 'Book']]) {

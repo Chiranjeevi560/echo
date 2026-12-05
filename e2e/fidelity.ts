@@ -1,6 +1,10 @@
 /* Screenshot comparison against prototype/echo.html (D03-15), shared by the web and phone tests. Both pages render in
    the same engine at the prototype's phone width, with web fonts blocked (the prototype's Google Fonts) and all text
-   made invisible, so the comparison is of shape, color, spacing and art. The diff runs in a blank page on a canvas:
+   made invisible, so the comparison is of shape, color, spacing and art. Text still sizes some parts (a label's width,
+   a row's height), so both pages get one font, loaded from a file in this folder (e2e/fonts, Inter, OFL 1.1) with no
+   fallback, the way Chromium's own screen tests ship their fonts: system fonts differ by machine (on CI's Linux the
+   prototype's system-ui and react-native-web's "System" became different fonts, run 47475638368), and the comparison
+   is of the design, not of whatever fonts a machine has. hideText() fails if that font did not load. The diff runs in a blank page on a canvas:
    the share of pixels whose color differs by more than 40 in any channel. A size difference over 2 px fails outright. */
 import { readFileSync } from 'node:fs';
 import type { Browser, Locator, Page } from '@playwright/test';
@@ -8,7 +12,14 @@ import type { Browser, Locator, Page } from '@playwright/test';
 export const TOLERANCE = 0.06;
 /** The phone's cards use the prototype's own colors (not the shared OKLCH tokens the web keeps), so they are held closer. */
 export const CARD_TOLERANCE = 0.01;
-export const NO_TEXT = '*,*::before,*::after{-webkit-text-fill-color:transparent!important;caret-color:transparent!important;text-shadow:none!important;transition:none!important;animation:none!important}.hint{display:none!important}';
+const FONT = readFileSync(new URL('./fonts/Inter-Regular.ttf', import.meta.url)).toString('base64');
+export const NO_TEXT = `@font-face{font-family:EchoFidelity;src:url(data:font/ttf;base64,${FONT}) format('truetype')}*,*::before,*::after{font-family:EchoFidelity!important;-webkit-text-fill-color:transparent!important;caret-color:transparent!important;text-shadow:none!important;transition:none!important;animation:none!important}.hint{display:none!important}`;
+/** Hides text and sets the one test font, then waits for that font and fails if the page is not using it. */
+export async function hideText(p: Page): Promise<void> {
+  await p.addStyleTag({ content: NO_TEXT });
+  const ok = await p.evaluate(async () => { await document.fonts.load('16px EchoFidelity'); await document.fonts.ready; return document.fonts.check('16px EchoFidelity'); });
+  if (!ok) throw new Error('the fidelity test font (e2e/fonts/Inter-Regular.ttf) did not load');
+}
 const PROTOTYPE = readFileSync(new URL('../prototype/echo.html', import.meta.url), 'utf8');
 
 /** The prototype in a page of its own, fonts blocked. Its 8 px body margin contradicts its own "full-bleed on
@@ -17,7 +28,8 @@ export async function prototype(browser: Browser, opts: { viewport: { width: num
   const p = await (await browser.newContext(opts)).newPage();
   await p.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.abort());
   await p.setContent(PROTOTYPE);
-  await p.addStyleTag({ content: `body{margin:0}${NO_TEXT}` });
+  await p.addStyleTag({ content: 'body{margin:0}' });
+  await hideText(p);
   return p;
 }
 export async function pixelDiff(browser: Browser, a: Buffer, b: Buffer): Promise<number> {
