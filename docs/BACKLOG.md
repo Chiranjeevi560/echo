@@ -57,8 +57,13 @@ The items of the previous list were checked in `docs/reviews/wave-5a-slices-1-3.
 - **Capture sources for young adults (ADR 0022), after card styles:** Share to Echo parsers for the listed apps
   (D05-17), the source registry (D05-18), account linking (D05-19) and history imports (D05-20) behind ports with
   local fakes, proven public feeds (D05-21), the never-read list (D09-28), forwarded receipts (D05-22), the Android notification
-  allowlist (D05-23) and the "Connect your apps" screen with fun drafts (D05-24). Instagram is not a source. Real accounts and devices wait for the
+  allowlist (D05-23) and the "Connect your apps" screen with fun drafts (D05-24). Instagram is not a source. Draft
+  accuracy (D06-27, ADR 0023 decision 6) is built with the fun drafts. Real accounts and devices wait for the
   owner (ADR 0007 step 1).
+
+## Scheduled for Wave 4 (ads)
+
+- Ads between drafts (D07-37) and the three ad formats (D07-38), under ADR 0023, with the rest of the ad stack.
 
 ## Unscheduled
 

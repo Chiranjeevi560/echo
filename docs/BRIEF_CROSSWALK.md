@@ -328,3 +328,13 @@ Added 2026-12-06, from the owner's decision recorded in ADR 0022.
 | C5 | Sources Echo never reads | D09-28, ADR 0022 | 5A |
 | C6 | Automatic orders and tickets: forwarded receipts on every platform, Android notifications from an allowlist | D05-22, D05-23 | 5A |
 | C7 | The "Connect your apps" screen and fun draft copy | D05-24 | 5A |
+
+## Ads between drafts and draft accuracy (ADR 0023)
+
+Added 2026-12-06, from the owner's decision recorded in ADR 0023.
+
+| Ref | Brief item | Controls or ADR | Wave |
+|---|---|---|---|
+| A1 | Ads between a person's drafts, like ads between Reels, with no reflection and no accidental posting | D07-37, D07-26, ADR 0023 | 4 |
+| A2 | Single, 4-grid carousel and 6-grid collection ad formats | D07-38 | 4 |
+| A3 | Draft facts from the captured event, a confidence floor, a "This is wrong" control and auto-off templates | D06-27 | 5A |

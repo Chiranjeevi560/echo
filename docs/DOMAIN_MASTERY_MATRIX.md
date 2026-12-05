@@ -30,8 +30,8 @@ sprint (see `CLAUDE.md`). First audit: 2026-12-02, at commit `9c737b4` plus the 
 | D03 Web, edge and browser extension | 16 | 12 | 1 | 1 | 2 | 78 |
 | D04 Data platform and storage | 15 | 12 | 0 | 3 | 0 | 80 |
 | D05 Telemetry, identity graph and feature store | 24 | 9 | 0 | 15 | 0 | 38 |
-| D06 ML, taste graph, ranking and experimentation | 26 | 3 | 0 | 23 | 0 | 12 |
-| D07 Advertising and commercial intelligence | 36 | 3 | 0 | 32 | 1 | 8 |
+| D06 ML, taste graph, ranking and experimentation | 27 | 3 | 0 | 24 | 0 | 11 |
+| D07 Advertising and commercial intelligence | 38 | 3 | 0 | 34 | 1 | 8 |
 | D08 Security and cryptography | 24 | 12 | 1 | 8 | 3 | 52 |
 | D09 Privacy engineering and legal compliance | 28 | 7 | 3 | 17 | 1 | 29 |
 | D10 Trust, safety and integrity | 18 | 8 | 1 | 8 | 1 | 47 |
@@ -40,7 +40,7 @@ sprint (see `CLAUDE.md`). First audit: 2026-12-02, at commit `9c737b4` plus the 
 | D13 Observability and dashboards | 12 | 2 | 1 | 9 | 0 | 20 |
 | D14 Discovery, growth, SEO, GEO and ASO | 15 | 0 | 0 | 15 | 0 | 0 |
 | D15 Store release, FinOps, i18n and readiness | 17 | 0 | 2 | 12 | 3 | 5 |
-| **All** | 328 | 96 | 28 | 189 | 15 | **34** |
+| **All** | 331 | 96 | 28 | 192 | 15 | **34** |
 <!-- scores:end -->
 
 ## Owner decisions
@@ -218,6 +218,7 @@ notification access versus automatic capture (ADR 0007).
 | D06-24 | Taste labels | Monthly labels such as "Night-owl listener" from a documented, tested heuristic over the person's own captures; each label says why (DSA Art. 27 spirit); private unless shared; the person can hide any label | NOT_STARTED | P2 | Added by ADR 0020 (2026-12-05). Gap: Wave 5A. |
 | D06-25 | Duo chemistry | A level that grows with a Duo's shared activity over time; needs Duo (D06-08); private to the pair; ends on a block | NOT_STARTED | P2 | Added by ADR 0020 (2026-12-05). Gap: Wave 3, with Duo. |
 | D06-26 | Rules of ML discipline | Every model-backed mechanic launches as a heuristic, logs its features, ships a model only after an A/B win, and has training-serving skew checks and a model card (Google Rules of Machine Learning; D06-21) | NOT_STARTED | P2 | Added by ADR 0020 (2026-12-05). Gap: Wave 5A. |
+| D06-27 | Draft accuracy | The facts in every draft come from the captured event, never a model; models pick order and the fun line only and drop the line below a confidence floor; a "This is wrong" control on every draft; per-template wrong-rate measured, and a template past its limit turns itself off (tests) | NOT_STARTED | P2 | Added by ADR 0023 (2026-12-06). Gap: Wave 5A, with the daily loop and D05-24. |
 
 ## D07 — Advertising and commercial intelligence
 
@@ -250,7 +251,7 @@ All of D07 sits behind the ADR 0003 limits: consent, GPC, no sensitive, health o
 | D07-23 | Collision commerce | Group offers on friend collisions, only to members who allow offers; the brand never learns who collided | NOT_STARTED | P3 | Added by owner decision 2026-12-04 (ADR 0017, `docs/MONETIZATION_ENGINE.md`) |
 | D07-24 | Artist and creator insights | Aggregate spread of a work through friend groups; cohorts of at least 25 with differential privacy, as Culture Radar | NOT_STARTED | P3 | Added by owner decision 2026-12-04 (ADR 0017, `docs/MONETIZATION_ENGINE.md`) |
 | D07-25 | Sponsored Echo Wrapped | Yearly recap with one sponsor; the sponsor sees totals only | NOT_STARTED | P3 | Added by owner decision 2026-12-04 (ADR 0017, `docs/MONETIZATION_ENGINE.md`) |
-| D07-26 | Ad load and placement limits | At most one sponsored item per six feed cards; never in drafts, consent, settings or threads; tested | NOT_STARTED | P2 | Added by owner decision 2026-12-04 (ADR 0017, `docs/MONETIZATION_ENGINE.md`) |
+| D07-26 | Ad load and placement limits | At most one sponsored item per six feed cards; in the draft deck only under ADR 0023 (D07-37); never in consent, settings or threads; tested | NOT_STARTED | P2 | Added by owner decision 2026-12-04 (ADR 0017, `docs/MONETIZATION_ENGINE.md`); draft deck clause changed by ADR 0023 (2026-12-06) |
 | D07-27 | Optional paid extras | Cosmetic only, through Apple and Google in-app purchase, off until the owner turns it on; a test proves no core feature needs a purchase | NOT_STARTED | P3 | Added by owner decision 2026-12-04 (ADR 0017, `docs/MONETIZATION_ENGINE.md`) |
 | D07-28 | Ad interest model | Per-person interest vector built only from ad-eligible events (D05-06), time-decayed, updated within 60 seconds of a new event; withdrawn consent empties it | NOT_STARTED | P2 | Added from `docs/MONETIZATION_ENGINE.md` (2026-12-04) |
 | D07-29 | Ad retrieval | Approximate nearest-neighbour search (pgvector HNSW) narrows every live ad to at most 500 candidates in under 10 ms at p95, recall at least 0.95 against exact search, benchmarked at 100,000 ads | NOT_STARTED | P2 | Added from `docs/MONETIZATION_ENGINE.md` (2026-12-04) |
@@ -261,6 +262,8 @@ All of D07 sits behind the ADR 0003 limits: consent, GPC, no sensitive, health o
 | D07-34 | Advertiser console | Self-serve accounts, campaigns, objectives, budgets, moment targeting, creative upload with review (D07-20) and reports from the money ledger (D07-18) | NOT_STARTED | P2 | Added from `docs/MONETIZATION_ENGINE.md` (2026-12-04) |
 | D07-35 | Model ladder by data size | Written thresholds for moving from logistic regression to gradient-boosted trees to two-tower and sequence models; each step must win offline log-loss and an online A/B test | NOT_STARTED | P3 | Added from `docs/MONETIZATION_ENGINE.md` (2026-12-04) |
 | D07-36 | Invalid-traffic filtration | General and sophisticated invalid traffic (bots, click farms, self-clicks) is filtered before any impression or click is billed, as MRC's invalid-traffic guidelines set out; filtered events are kept a year for audit; tested with simulated bot traffic | NOT_STARTED | P2 | Added from `docs/standards/BIG_THREE_PARITY.md` E13 (2026-12-05). Gap: Wave 4. |
+| D07-37 | Ads in the draft deck | At most one sponsored card per six drafts, none among the first two of a batch or when a batch has fewer than six, a daily cap; labelled "Sponsored" with a distinct frame; the post gesture does nothing on it and it is never stored as a draft; never chosen from the drafts or captures on screen (no reflection); only for verified adults (D09-11); tests for each | NOT_STARTED | P2 | Added by ADR 0023 (2026-12-06). Gap: Wave 4, with the ad stack. |
+| D07-38 | Three ad formats | Single image or video, 4-image carousel grid and 6-image collection, each with a "Sponsored" label, advertiser name and "Not interested"; rendered in the draft deck and the Friends feed; accessible (WCAG 2.2) and within the speed budget | NOT_STARTED | P2 | Added by ADR 0023 (2026-12-06). Gap: Wave 4, with the ad stack. |
 
 ## D08 — Security and cryptography
 

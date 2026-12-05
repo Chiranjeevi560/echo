@@ -31,8 +31,9 @@ aggregate insight; it never sells or hands over data about a person (DPDP Act, A
    exchange (D07-14). The machine learning behind them (content understanding, interest model, retrieval, ranking,
    exploration, the model ladder) is D06-18, D06-19 and D07-28 to D07-35; each model sleeps until its data threshold
    is met, then runs in shadow, then serves only after it wins an A/B test.
-5. **Rules that never bend:** no ads in private drafts; at most one sponsored item per six feed cards and never in
-   drafts, consent, settings or threads (D07-26); ads never change organic ranking (D07-01, D07-02); never sensitive
+5. **Rules that never bend:** at most one sponsored item per six feed cards and never in consent, settings or
+   threads (D07-26); ads in the draft deck only as ADR 0023 allows (owner decision 2026-12-06, replacing "no ads in
+   private drafts"); ads never change organic ranking (D07-01, D07-02); never sensitive
    topics, extension data or health data; always labelled "Sponsored" (ASCI); personal targeting only with ads
    consent and contextual moment ads for everyone else; nothing about a person leaves Echo except to a partner under
    partner consent, without `Sec-GPC: 1`, and with Apple's tracking permission on iOS; never fingerprinting.

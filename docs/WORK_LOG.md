@@ -1808,3 +1808,27 @@ confirmed forwarded receipts (decision 7). Updated D05-17, crosswalk C1 and the 
 **Went wrong:** nothing.
 
 **Open:** nothing new.
+
+## 2026-12-06 — ADR 0023: ads between a person's drafts, three ad formats, draft accuracy
+
+**Asked:** the owner wants ads between a person's drafts, like ads between Reels, in the single, 4-grid and 6-grid
+formats from Instagram screenshots. Drafts must always match what the person did. The advisor advised against ads in
+drafts; the owner decided: "the ads should be in between persons drafts only like ads between reels".
+
+**Done:**
+- Wrote ADR 0023, replacing ADR 0017's "no ads in private drafts". The rules:
+  - at most one ad per six drafts, never the first two, a daily cap;
+  - labelled, with a distinct frame, and the swipe-to-post gesture does nothing on an ad;
+  - no reflection: never chosen from the drafts on screen, which is Gmail's practice since 2017;
+  - verified adults only;
+  - the three formats;
+  - draft accuracy (facts from the event, a confidence floor, a "This is wrong" control, auto-off templates).
+- Updated ADR 0017 decision 5 and D07-26. Added D07-37, D07-38 and D06-27, crosswalk A1 to A3, a Wave 4 backlog
+  section and a Wave 5A note, and the score lines (34 over 331).
+
+**Checked:** `node scripts/matrix-score.ts --write`. `npm run check` was run before the commit; its result is in the
+commit message.
+
+**Went wrong:** nothing.
+
+**Open:** counsel on the DPDP notice and Apple 5.1.1 and 5.1.2 for ads between private drafts.

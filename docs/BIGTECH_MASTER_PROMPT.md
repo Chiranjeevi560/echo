@@ -92,11 +92,11 @@ thing within 72 hours their cards stack into a **Friend Collision**.
 
 ## Part 2. Where Echo stands today (from the repository, 2026-12-04)
 
-Computed by `npm run matrix -- --write`: **34 / 100** over 328 controls (96 verified, 28 partial, 189 not started,
+Computed by `npm run matrix -- --write`: **34 / 100** over 331 controls (96 verified, 28 partial, 192 not started,
 15 external), as of 2026-12-05. It was 46 over 227 until the crosswalk (Part 13) added 19 controls for brief items
 nothing tracked, 44 over 247 until ADR 0017 and the standards register added 41 more, 39 after the Wave 2C review
 moved D03-15 back to partial, 37 once ADR 0018 (the daily loop and the wallets) added 7, 38 when Wave 5A slice 3 verified D03-15 again, and 35 once ADRs
-0020 and 0021 (the habit loop, age assurance, card styles) and the world law map added 24, and 34 once ADR 0022 (capture sources) added 9; each drop from new controls is the
+0020 and 0021 (the habit loop, age assurance, card styles) and the world law map added 24, and 34 once ADR 0022 (capture sources) added 9 and ADR 0023 (ads between drafts) 3; each drop from new controls is the
 scoreboard becoming complete, not lost work. The domain table below is the pre-crosswalk snapshot. This is *coverage of the whole plan*, not quality. Quality per wave is the wave scorecard
 (Wave 2B: 100 on CI run 47226794192 after the close-out, for what CI measures; see Part 13 for which rows that proves). Re-run the matrix for the current number; this table is a snapshot.
 
