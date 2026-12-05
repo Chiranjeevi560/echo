@@ -1749,3 +1749,25 @@ commit.
 **Went wrong:** nothing.
 
 **Open:** the amended Wave 5A prompt goes to the builder after this commit's CI is green.
+
+## 2026-12-06 — ADR 0022: capture sources for young adults
+
+**Asked:** the owner: young people mostly watch YouTube and Reels, listen to songs, and use Reddit, Letterboxd,
+BookMyShow, District, Zomato, Swiggy and Facebook, not Netflix. Add those sources and any others, then write it.
+
+**Done:**
+- Wrote ADR 0022. It defines four ways in (Share to Echo, account linking, Android now playing, imports), a table of
+  what each listed app allows, additions (JioHotstar, Steam, podcasts, games), a never-read list (email, location,
+  health, SMS, screen reading, app lists), a single source registry, and safety rules for each way in. ADR 0007 stays
+  proposed for the parts that need accounts.
+- Added controls D05-17 to D05-21 and D09-28, crosswalk rows C1 to C5, and a Wave 5A backlog item after card styles.
+- Updated the score lines.
+- Noted that Echo's audience is 18 to 24 (ADR 0006), not teenagers.
+
+**Checked:** `node scripts/matrix-score.ts --write` gives 34 over 325. `npm run check` was run before the commit; its
+result is in the commit message.
+
+**Went wrong:** nothing. The provider facts marked *verify* in the ADR come from 2026-12-06 research and are
+re-checked against each provider's documentation when built.
+
+**Open:** counsel on Reddit's commercial terms, Letterboxd API access and parsing export files (law map Q17).

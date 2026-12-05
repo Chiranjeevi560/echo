@@ -54,6 +54,11 @@ The items of the previous list were checked in `docs/reviews/wave-5a-slices-1-3.
 - **Card styles (ADR 0021):** Filled and Outline in 28 colours (D01-33), built to `docs/design/card-styles.html`, with
   WCAG contrast tests in both styles and themes; fidelity tests cover both styles once the prototype shows them.
 
+- **Capture sources for young adults (ADR 0022), after card styles:** Share to Echo parsers for the listed apps
+  (D05-17), the source registry (D05-18), account linking (D05-19) and history imports (D05-20) behind ports with
+  local fakes, proven public feeds (D05-21), and the never-read list (D09-28). Real accounts and devices wait for the
+  owner (ADR 0007 step 1).
+
 ## Unscheduled
 
 - Brand-safety reporting for advertisers (where their ads ran, by aggregate content category, never by person).
