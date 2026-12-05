@@ -59,7 +59,7 @@ async function withStepUp<T>(fn: () => Promise<T>): Promise<T> {
 function art(n: number): SVGElement {
   const k = Math.max(1, Math.min(n, 12)), step = k > 8 ? 21 : 28;
   // As the prototype: the rings keep their size and the art covers the card, anchored right, whatever its height.
-  const s = svg('art', '0 0 350 380', Array.from({ length: k }, (_, i) => ['circle', { cx: 300, cy: 150, r: (i + 1) * step, fill: 'none', stroke: '#14171c', 'stroke-opacity': (0.5 - 0.3 * (i + 1) / k).toFixed(2), 'stroke-width': k > 8 ? 7 : 10 }]));
+  const s = svg('art', '0 0 350 380', Array.from({ length: k }, (_, i) => ['circle', { cx: 300, cy: 150, r: (i + 1) * step + (k > 8 ? 0.5 : 0), fill: 'none', stroke: '#14171c', 'stroke-opacity': (0.5 - 0.3 * (i + 1) / k).toFixed(2), 'stroke-width': k > 8 ? 7 : 10 }]));
   s.setAttribute('preserveAspectRatio', 'xMaxYMid slice');
   return s;
 }
@@ -82,7 +82,8 @@ function dialog(title: string, build: (close: () => void) => Kid[], dismiss?: (c
   const d = h('dialog', { 'aria-labelledby': 'dlg' }) as HTMLDialogElement;
   const close = () => d.close(), out = () => void act(() => (dismiss ?? close)(close));
   // Close comes last in the DOM, so focus starts on the sheet's content; it is drawn top right.
-  d.append(h('h2', { id: 'dlg' }, title), ...build(close).filter((x): x is Node | string => Boolean(x)), h('button', { type: 'button', class: 'x', id: 'x', 'aria-label': 'Close', onclick: out }, icon('x')));
+  // On the local demo server every sheet says "Demo data" too: its backdrop covers the bar (review of Wave 5A, L7).
+  d.append(...(me?.demo ? [h('p', { class: 'demo-tag' }, DEMO_LABEL)] : []), h('h2', { id: 'dlg' }, title), ...build(close).filter((x): x is Node | string => Boolean(x)), h('button', { type: 'button', class: 'x', id: 'x', 'aria-label': 'Close', onclick: out }, icon('x')));
   d.addEventListener('cancel', (e) => { e.preventDefault(); out(); });
   d.addEventListener('close', () => { d.remove(); onClose?.(); });
   document.body.append(d);
@@ -233,7 +234,7 @@ async function tonight(isStale: () => boolean = () => false): Promise<Kid[]> {
   };
   const home = swipe(el, () => compose(top, () => home()), () => void act(del));
   return [h('div', {}, h('h1', {}, ds.length === 1 ? 'Only you can see this' : 'Only you can see these'), h('p', { class: 'muted' }, `${ds.length} ${ds.length === 1 ? 'draft' : 'drafts'}. Post one today, or none.`)),
-    h('div', { class: 'deck' }, ...ds.slice(1, 3).reverse().map((d) => { const c = cardEl(d, 'rings', 'under'); c.setAttribute('aria-hidden', 'true'); return c; }), el),
+    h('div', { class: 'deck' }, ...ds.slice(1, 3).map((d, i) => { const c = cardEl(d, 'rings', `u${i + 1}`); c.setAttribute('aria-hidden', 'true'); return c; }).reverse(), el),
     h('div', { class: 'two' }, btn('Delete', del, 'btn quiet', { id: 'b-del' }), btn('Post this one', () => compose(top, () => home()), 'btn', { id: 'b-post' })),
     h('p', { class: 'muted small' }, `Your usual is about ${Math.max(1, Math.round(top.explanation.usual))}. Today it was ${top.explanation.count}.`)];
 }
@@ -332,7 +333,7 @@ const hidden = new Set<number>();
 const COLLIDE_AT = [[90, 130], [260, 130], [175, 60], [175, 210]] as const;
 function collisionArt(counts: number[]): SVGElement {
   const s = svg('art', '0 0 350 340', counts.slice(0, 4).flatMap((_c, n) => Array.from({ length: 7 }, (_, k): [string, Record<string, string | number>] =>
-    ['circle', { cx: COLLIDE_AT[n]![0], cy: COLLIDE_AT[n]![1], r: (k + 1) * 22, fill: 'none', class: `c${n}`, 'stroke-width': 5, 'stroke-opacity': (1 - (k + 1) * 0.1).toFixed(1) }])));
+    ['circle', { cx: COLLIDE_AT[n]![0], cy: COLLIDE_AT[n]![1], r: (k + 1) * 22 + 0.5, fill: 'none', class: `c${n}`, 'stroke-width': 5, 'stroke-opacity': (1 - (k + 1) * 0.1).toFixed(1) }])));
   s.setAttribute('preserveAspectRatio', 'xMidYMid slice');
   return s;
 }

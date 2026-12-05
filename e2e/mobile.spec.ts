@@ -9,7 +9,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import type pg from 'pg';
 import { startPg } from '../db/test/pg.ts';
 import { appendReport } from '../scripts/report.ts';
-import { CARD_TOLERANCE, comparer, hideText, pixelDiff, prototype, TOLERANCE } from './fidelity.ts';
+import { CARD_PARTS, CARD_TOLERANCE, comparer, hideText, limit, pixelDiff, prototype, TOLERANCE } from './fidelity.ts';
 import { buildServer } from '../apps/api/src/infrastructure/http/server.ts';
 
 const ROOT = fileURLToPath(new URL('../apps/mobile/dist-web', import.meta.url)), PORT = 4174, ORIGIN = `http://localhost:${PORT}`, BIG: [number, number] = [100_000, 60];
@@ -345,8 +345,10 @@ for (const scheme of ['light', 'dark'] as const) {
     for (const [u, t] of [['https://open.spotify.com/track/a', 'A'], ['https://www.netflix.com/title/b', 'B'], ['https://www.goodreads.com/book/show/c', 'C'], ['https://open.spotify.com/track/d', 'D'], ['https://www.netflix.com/title/e', 'E']].reverse()) await capture(e, u!, t!);
     await act('#n-log'); await e.getByTestId('n-log').click(); await e.getByTestId('log-list').waitFor(); await hide(e);
     await compare('Log: list', '.main .panel', e, id('log-list'));
-    appendReport('fidelity', { app: 'phone', scheme, scope: 'screens', scores, contrast, tolerance: TOLERANCE, notBuilt: PHONE_NOT_BUILT });
-    for (const [name, v] of Object.entries(scores)) expect.soft(v, `${name} differs from the prototype in ${scheme}`).toBeLessThanOrEqual(TOLERANCE);
+    // Every card is held to CARD_TOLERANCE, not only the Wave 2C draft card (review of Wave 5A slices 1 to 3, M1).
+    expect(CARD_PARTS.every((c) => c in scores)).toBe(true);
+    appendReport('fidelity', { app: 'phone', scheme, scope: 'screens', scores, contrast, tolerance: Object.fromEntries(Object.keys(scores).map((k) => [k, limit(k)])), notBuilt: PHONE_NOT_BUILT });
+    for (const [name, v] of Object.entries(scores)) expect.soft(v, `${name} differs from the prototype in ${scheme}`).toBeLessThanOrEqual(limit(name));
     for (const [name, v] of Object.entries(contrast)) expect.soft(v, `${name}: the outline must keep 3:1 (WCAG 1.4.11) in ${scheme}`).toBeGreaterThanOrEqual(3);
     await e.getByTestId('n-you').click(); await e.getByText('Appearance').first().waitFor();
     for (const [sel, what] of [['[data-testid=calendar]', 'You: calendar'], ['[data-testid=sw-twin]', 'You: Taste Twin'], ['[data-testid=sources]', 'You: sources'], ['[data-testid=story]', 'share-card sheet']] as const) {

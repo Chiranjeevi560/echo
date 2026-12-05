@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type pg from 'pg';
 import { FEED_SQL } from '../../apps/api/src/modules/feed/http.ts';
@@ -68,6 +69,24 @@ describe('query plans at scale', () => {
     expect(p['Execution Time'], why).toBeLessThan(50);
     expect(blocks(p.Plan), why).toBeLessThan(BLOCK_BUDGET);
     expect(JSON.stringify(p), 'JIT must be off for the API role').not.toContain('"JIT"');
+  });
+  /* Review finding L8: migration 0010 picks the flags no moderator has set by a JSON key on the audit chain, the
+     largest append-only table. With 100,000 entries in other streams and 5,000 in FLAGS, its own query (read from the
+     file, so this is the SQL that runs) stays on the (stream, seq) primary key: it never reads other streams. */
+  it('migration 0010: the flags check reads only the FLAGS stream of a 105,000-entry audit chain', async () => {
+    await owner.query(`INSERT INTO app.audit_chain (stream, seq, action, payload, created_at, prev_hash, entry_hash)
+      SELECT CASE WHEN g <= 5000 THEN 'FLAGS' ELSE 'MODERATION' END, 1000000 + g, 'SET', jsonb_build_object('flag', 'FF_OLD_' || (g % 40)), now(), '', ''
+      FROM generate_series(1, 105000) g; ANALYZE app.audit_chain;`);
+    const file = readFileSync(new URL('../migrations/0010_flags_default_on.sql', import.meta.url), 'utf8');
+    const select = /FOR f IN (SELECT[\s\S]+?) LOOP/.exec(file)?.[1];
+    expect(select, 'the selection query of migration 0010').toBeTruthy();
+    const p = (await owner.query(`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${select}`)).rows[0]['QUERY PLAN'][0] as { Plan: Node; 'Execution Time': number };
+    const why = JSON.stringify(p).slice(0, 4000);
+    measured.push({ query: 'migration 0010 flags check', ms: Math.round(p['Execution Time'] * 100) / 100, largeSeqScans: scans(p.Plan), jit: false, blocks: blocks(p.Plan) });
+    expect(scans(p.Plan), why).toEqual([]);
+    expect(why).toContain('audit_chain_pkey');
+    expect(blocks(p.Plan), why).toBeLessThan(BLOCK_BUDGET);
+    expect(p['Execution Time'], why).toBeLessThan(50);
   });
   it('the gate itself catches a sequential scan', async () => {
     const p = await plan("SELECT count(*) FROM app.cultural_entities WHERE canonical_url LIKE '%9%'");

@@ -66,6 +66,12 @@ export interface DemoWorld {
   as(userId: number): Promise<DemoActor>;
   /** Runs fn with the clock at hh:mm local time, `day` days from today (negative for the past). */
   during<T>(day: number, hh: number, mm: number, fn: () => Promise<T>): Promise<T>;
+  /** Deletes every sample account this world made, so a failed build leaves nothing behind for the next try. */
+  discard(): Promise<void>;
 }
 /** Fills the sample world around an account that has just signed up on the demo server. */
-export interface DemoSeedPort { welcome(world: DemoWorld, userId: number): Promise<void> }
+export interface DemoSeedPort {
+  /** The sample people's handles: reserved on the demo server, so no sign-up can take one before the seed makes it. */
+  handles: readonly string[];
+  welcome(world: DemoWorld, userId: number): Promise<void>;
+}

@@ -7,7 +7,7 @@ import { appendReport, writeReport } from '../scripts/report.ts';
 import { buildServer } from '../apps/api/src/infrastructure/http/server.ts';
 import { demoClock } from '../apps/api/src/domain/demo.ts';
 import { demoSeed } from '../db/demo.ts';
-import { comparer, hideText, pixelDiff, prototype, TOLERANCE } from './fidelity.ts';
+import { CARD_PARTS, comparer, hideText, limit, NO_TEXT, pixelDiff, prototype, TOLERANCE, useFont } from './fidelity.ts';
 import { tlsHost } from './tls.ts';
 
 const BIG: [number, number] = [100_000, 60];
@@ -669,6 +669,12 @@ test('local demo mode: every screen it fills says "Demo data", and the switch cl
     await expect(p.getByText('meera', { exact: false }).first()).toBeVisible();
     await p.getByRole('link', { name: 'Tonight' }).click();
     await expect(p.locator('.top-card')).toBeVisible();
+    // A sheet's backdrop covers the bar, so the sheet says it too (L7).
+    await p.locator('#b-post').click();
+    await expect(p.locator('dialog .demo-tag')).toHaveText('Demo data');
+    await axe(p, 'demo sheet');
+    await p.keyboard.press('Escape');
+    await expect(p.locator('dialog')).toHaveCount(0);
     await p.getByRole('button', { name: 'Before 9 PM' }).click();
     await expect(p.getByRole('heading', { name: 'Drafts open at 9 PM' })).toBeVisible();
     await expect(p.getByRole('button', { name: 'Before 9 PM' })).toHaveAttribute('aria-pressed', 'true');
@@ -691,6 +697,25 @@ test('only real data: no prototype sample names or Taste Twin in the shipped app
   expect(hits).toEqual([]);
 });
 
+/* The fidelity tests measure text-sized parts in one committed font; if that font were missing they would silently
+   compare whatever fonts the machine has (review of Wave 5A slices 1 to 3, M3). */
+test('the fidelity font check fails when the test font is missing or broken, and passes with it', async ({ browser }) => {
+  const cases: [string, string, boolean][] = [
+    ['the committed font', NO_TEXT, true],
+    ['no @font-face rule', NO_TEXT.replace(/@font-face\{[^}]*\}/, ''), false],
+    ['broken font data', NO_TEXT.replace(/base64,[^)]*\)/, 'base64,AAAAAAAA)'), false],
+  ];
+  expect(cases[1]![1]).not.toContain('@font-face');
+  for (const [name, css, ok] of cases) {
+    const ctx = await browser.newContext(), p = await ctx.newPage();
+    await p.setContent('<p>Echo</p>');
+    const r = useFont(p, css);
+    if (ok) await expect(r, name).resolves.toBeUndefined();
+    else await expect(r, name).rejects.toThrow(/is not in use/);
+    await ctx.close();
+  }
+});
+
 for (const scheme of ['light', 'dark'] as const) {
   test(`matches the prototype in ${scheme} mode: draft card, tab bar and header`, async ({ browser }) => {
     const size = { viewport: { width: 390, height: 820 }, colorScheme: scheme };
@@ -709,9 +734,9 @@ for (const scheme of ['light', 'dark'] as const) {
     // compared (cards keep their color), so the control is the tab bar against the prototype's other scheme.
     await proto.emulateMedia({ colorScheme: scheme === 'light' ? 'dark' : 'light' });
     const control = await pixelDiff(browser, await proto.locator('.nav').screenshot(), await app.locator('nav').screenshot());
-    appendReport('fidelity', { scheme, scores, control: +control.toFixed(4), tolerance: TOLERANCE });
+    appendReport('fidelity', { scheme, scores, control: +control.toFixed(4), tolerance: Object.fromEntries(Object.keys(scores).map((k) => [k, limit(k)])) });
     expect(control).toBeGreaterThan(TOLERANCE * 5);
-    for (const [name, v] of Object.entries(scores)) expect(v, `${name} differs from the prototype in ${scheme}`).toBeLessThanOrEqual(TOLERANCE);
+    for (const [name, v] of Object.entries(scores)) expect(v, `${name} differs from the prototype in ${scheme}`).toBeLessThanOrEqual(limit(name));
     await clean(app);
   });
 }
@@ -742,6 +767,7 @@ for (const scheme of ['light', 'dark'] as const) {
     await compare('Tonight: Delete and Post', '.main .choices', a.page, 'main .two');
     // Compose sheet.
     await act('#b-post'); await a.page.locator('#b-post').click(); await a.page.locator('dialog .card').waitFor();
+    await expect(a.page.locator('dialog .demo-tag')).toHaveCount(0); // only the demo server labels its sheets
     await compare('Compose: preview card', '#preview .card', a.page, 'dialog .card');
     await compare('Compose: theme choice', '.sheet .seg', a.page, 'dialog .seg');
     await compare('Compose: take field', '#take', a.page, '#take', true);
@@ -788,8 +814,9 @@ for (const scheme of ['light', 'dark'] as const) {
     await compare('Log: list', '.main .panel', e.page, 'ul.list.panel');
     await act('#n-you'); await b.page.getByRole('link', { name: 'You' }).click(); await b.page.locator('#sw-taste').waitFor();
     await compare('You: a switch, on', '#sw-srcSpotify', b.page, '#sw-taste');
-    appendReport('fidelity', { scheme, scope: 'screens', scores, contrast, tolerance: TOLERANCE, notBuilt: FIDELITY_NOT_BUILT });
-    for (const [name, v] of Object.entries(scores)) expect.soft(v, `${name} differs from the prototype in ${scheme}`).toBeLessThanOrEqual(TOLERANCE);
+    expect(CARD_PARTS.every((c) => c in scores)).toBe(true);
+    appendReport('fidelity', { scheme, scope: 'screens', scores, contrast, tolerance: Object.fromEntries(Object.keys(scores).map((k) => [k, limit(k)])), notBuilt: FIDELITY_NOT_BUILT });
+    for (const [name, v] of Object.entries(scores)) expect.soft(v, `${name} differs from the prototype in ${scheme}`).toBeLessThanOrEqual(limit(name));
     for (const [name, v] of Object.entries(contrast)) expect.soft(v, `${name}: the outline must keep 3:1 (WCAG 1.4.11) in ${scheme}`).toBeGreaterThanOrEqual(3);
     // The parts the web app does not have stay absent, so this list is kept true.
     for (const [sel, what] of [['.story', 'share-card sheet'], ['.cal', 'You: calendar'], ['#sw-twin', 'You: Taste Twin'], ['[aria-label=Sources]', 'You: sources']] as const) {

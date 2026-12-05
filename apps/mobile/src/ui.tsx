@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Animated, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View, type TextInputProps, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { DEMO_LABEL } from '@echo/shared/contracts';
 import { useReducedMotion } from './look';
 import { DOMAIN, INK, useTheme } from './theme';
 
@@ -65,8 +66,11 @@ export function Screen({ children, onScroll }: { children: ReactNode; onScroll?:
    It rises on a spring (the deck's: period 0.36 s, damping 0.78), or fades when the person asked for less motion.
    On close the screen reader returns to the page behind. */
 export const SPRING = { stiffness: (2 * Math.PI / 0.36) ** 2, damping: 2 * 0.78 * (2 * Math.PI / 0.36), mass: 1 };
+/* Local demo server only: true while /v1/me says demo, so every sheet says "Demo data" in its header too, not only the
+   bar the sheet's scrim covers (review of Wave 5A slices 1-3, L7). */
+export const DemoCtx = createContext(false);
 export function Sheet({ title, visible, onClose, children, scrimCloses = true }: { title: string; visible: boolean; onClose: () => void; children: ReactNode; scrimCloses?: boolean }) {
-  const t = useTheme(), inset = useSafeAreaInsets(), reduced = useReducedMotion();
+  const t = useTheme(), inset = useSafeAreaInsets(), reduced = useReducedMotion(), demo = useContext(DemoCtx);
   const [rise] = useState(() => new Animated.Value(0));
   useEffect(() => {
     if (!visible) { rise.setValue(0); return; }
@@ -80,6 +84,7 @@ export function Sheet({ title, visible, onClose, children, scrimCloses = true }:
         <Pressable testID="sheet-scrim" accessible={false} importantForAccessibility="no" style={StyleSheet.absoluteFill} onPress={scrimCloses ? onClose : undefined} />
         <Animated.View testID="sheet" accessibilityViewIsModal role="dialog" aria-modal aria-label={title} style={[s.sheet, { backgroundColor: t.bg, paddingBottom: 20 + inset.bottom }, motion]}>
           <ScrollView contentContainerStyle={{ gap: 16 }} keyboardShouldPersistTaps="handled">
+            {demo && <Text testID="sheet-demo" style={s.demo}>{DEMO_LABEL}</Text>}
             <T kind="h2" style={{ paddingRight: 48 }}>{title}</T>
             {children}
           </ScrollView>
@@ -114,8 +119,9 @@ export function Rings({ n, color = INK, at = CARD_RINGS, max = 12, pulse = false
     <Animated.View testID={play ? 'pulse' : undefined} pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: grow.interpolate({ inputRange: [0, 1], outputRange: [0.35, 1] }), transform: [{ scale: grow.interpolate({ inputRange: [0, 1], outputRange: [0.86, 1] }) }] }]}>
       {Array.from({ length: k }, (_, i) => {
         // The prototype's rings are SVG strokes centred on the radius; a border is drawn inside its box, so the box
-        // grows by half the stroke to put the ring in the same place.
-        const w = collision ? 5 : k > 8 ? 7 : 10, r = (i + 1) * step + w / 2;
+        // grows by half the stroke to put the ring in the same place. An odd stroke sits on a half-pixel radius so
+        // both its edges fall on whole pixels (pixel alignment, Apple HIG), as the prototype draws it.
+        const w = collision ? 5 : k > 8 ? 7 : 10, r = (i + 1) * step + (w % 2) / 2 + w / 2;
         const opacity = collision ? 1 - (i + 1) * 0.1 : 0.5 - 0.3 * (i + 1) / k;
         return <View key={i} style={{ position: 'absolute', left: at.from === 'right' ? '100%' : '50%', top: '50%', width: r * 2, height: r * 2, marginLeft: at.dx - r, marginTop: at.dy - r, borderRadius: r, borderWidth: w, borderColor: color, opacity }} />;
       })}
@@ -168,6 +174,8 @@ export function ToastHost({ children }: { children: ReactNode }) {
 }
 
 export const s = StyleSheet.create({
+  // The demo bar's own yellow and ink, so the label reads the same on a sheet in light and dark.
+  demo: { alignSelf: 'flex-start', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6, backgroundColor: '#f5c043', color: '#14171c', fontSize: 13, fontWeight: '700', lineHeight: 18 },
   h1: { fontSize: 28, fontWeight: '800', letterSpacing: -0.6, lineHeight: 32 },
   h2: { fontSize: 20, fontWeight: '700', lineHeight: 25 },
   body: { fontSize: 16, lineHeight: 23 },

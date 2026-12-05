@@ -16,7 +16,7 @@ import { parseShare, type SharedPayload } from './src/capture';
 import { RecoverySignIn, TermsToggle } from './src/Recovery';
 import { Glass, LookProvider, TabIcon, useLook } from './src/look';
 import { useTheme } from './src/theme';
-import { Btn, Screen, Sheet, T, ToastHost, Toggle, useToast } from './src/ui';
+import { Btn, DemoCtx, Screen, Sheet, T, ToastHost, Toggle, useToast } from './src/ui';
 import { DemoBar } from './src/DemoBar';
 
 const TABS = [['tonight', 'Tonight'], ['friends', 'Friends'], ['log', 'Log'], ['you', 'You']] as const;
@@ -94,6 +94,7 @@ function Shell() {
   if (!ctx) return <SignIn onDone={boot} run={run} />;
   const Page = { tonight: Tonight, friends: Friends, log: Log, you: You }[tab];
   return (
+    <DemoCtx.Provider value={Boolean(ctx.me.demo)}>
     <View style={{ flex: 1, backgroundColor: t.bg }}>
       <SafeAreaView edges={['top']} style={[st.header]}>
         <Text accessibilityRole="header" style={[st.logo, { color: t.fg }]}>echo</Text>
@@ -132,6 +133,7 @@ function Shell() {
         </View>
       </Sheet>
     </View>
+    </DemoCtx.Provider>
   );
 }
 

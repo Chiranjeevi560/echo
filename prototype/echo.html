@@ -40,8 +40,9 @@ button:active{transform:scale(.97)}
 .top{display:flex;align-items:center;justify-content:space-between;padding-block:16px 8px}
 .brand{font:800 24px/1 var(--display);letter-spacing:-.03em}
 .main{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding-block:8px 24px;display:flex;flex-direction:column;gap:16px}
-.main h2{font-size:28px;font-weight:700}
-.main h3{font-size:17px;font-weight:600;letter-spacing:-.01em}
+/* Whole-pixel line heights (pixel alignment, Apple HIG): 28 x 1.1 and 15 x 1.5 put everything below on a fraction. */
+.main h2{font-size:28px;font-weight:700;line-height:31px}.main p{line-height:23px}
+.main h3{font-size:17px;font-weight:600;letter-spacing:-.01em;line-height:19px}
 .muted{color:var(--muted)}
 .small{font-size:13px}
 .nav{display:flex;border-top:1px solid var(--line);background:var(--surface);padding-block:6px}
@@ -122,8 +123,11 @@ label{font-weight:600;display:flex;flex-direction:column;gap:6px}
 .story .card .stat{font-size:42px}.story .card.type .stat{font-size:54px}.story .card .stat small{font-size:17px!important}
 .story .card .meta,.story .card .by{font-size:11px}.story .card .title{font-size:16px}.story .card .take{font-size:12px}
 .story .card.stub .meta{margin:-14px -14px 0;padding:12px 14px}.story .card.stub .foot{margin:0 -14px;padding:12px 14px 0}
-.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
-.cal span{aspect-ratio:1;border-radius:9px;background:var(--line);display:grid;place-items:center;font-size:12px;font-variant-numeric:tabular-nums}
+/* The calendar keeps its fluid columns and 6px gaps; only each row's height is rounded down to a whole pixel, so what
+   sits below it is not on a fraction (Apple HIG pixel alignment). */
+.panel:has(>.cal){container-type:inline-size}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;grid-auto-rows:round(down,calc((100cqw - 36px) / 7),1px)}
+.cal span{border-radius:9px;background:var(--line);display:grid;place-items:center;font-size:12px;font-variant-numeric:tabular-nums}
 .cal span.on{background:var(--c);color:var(--card-ink);font-weight:700}
 .toast{position:absolute;left:20px;right:20px;bottom:78px;z-index:8;background:var(--action);color:var(--on-action);border-radius:16px;padding:8px 8px 8px 16px;min-height:52px;display:flex;align-items:center;justify-content:space-between;gap:10px;animation:rise .25s ease-out}
 .toast button{min-height:44px;padding:0 12px;font-weight:700;text-decoration:underline}
@@ -187,7 +191,7 @@ const init=()=>({tab:'tonight',time:'9pm',drafts:[...DRAFTS],posted:null,ghost:f
  msgs:[['Meera','music','Who hurt you, Kabir'],['Kabir','read','The bridge did. Minute two.']]});
 let S=init(),toastT,undo=null,lastFocus=null;
 
-function rings(n,m){let o='';for(let i=1;i<=n;i++)o+=`<circle cx="300" cy="150" r="${i*(n>8?21:28)}" fill="none" stroke="#14171c" stroke-opacity="${(.5-.3*i/n).toFixed(2)}" stroke-width="${n>8?7:10}"/>`;
+function rings(n,m){let o='';for(let i=1;i<=n;i++)o+=`<circle cx="300" cy="150" r="${i*(n>8?21:28)+(n>8?.5:0)}" fill="none" stroke="#14171c" stroke-opacity="${(.5-.3*i/n).toFixed(2)}" stroke-width="${n>8?7:10}"/>`;
  return `<svg class="art" viewBox="0 0 350 380" preserveAspectRatio="xMaxYMid slice" aria-hidden="true">${o}</svg>`}
 function card(d,theme='rings',cls='',extra=''){return `<div class="card ${theme} ${cls}" style="--c:var(--${d.m})">${rings(d.n,d.m)}
  <div class="meta"><span class="proof">${icon(d.proof==='Verified'?'check':'hand')}${d.proof}</span><span>${esc(d.when||'')}</span></div>
@@ -209,7 +213,7 @@ function tonight(){
  <div class="choices"><button class="btn quiet" id="b-del" data-act="del">Delete</button><button class="btn" id="b-post" data-act="post">Post this one</button></div>
  <p class="muted small">${esc(top.why)} Source: ${esc(top.src)}.</p>`}
 
-function collisionArt(three){const set=(x,y,c)=>[1,2,3,4,5,6,7].map(i=>`<circle cx="${x}" cy="${y}" r="${i*22}" fill="none" stroke="var(--${c})" stroke-width="5" stroke-opacity="${1-i*.1}"/>`).join('');
+function collisionArt(three){const set=(x,y,c)=>[1,2,3,4,5,6,7].map(i=>`<circle cx="${x}" cy="${y}" r="${i*22+.5}" fill="none" stroke="var(--${c})" stroke-width="5" stroke-opacity="${1-i*.1}"/>`).join('');
  return `<svg class="art" viewBox="0 0 350 340" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${set(90,130,'music')}${set(260,130,'read')}${three?set(175,60,'watch'):''}</svg>`}
 function friends(){
  const inC=S.posted&&S.posted.id==='husn',n=inC?3:2;

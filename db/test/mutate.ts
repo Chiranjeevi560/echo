@@ -1,7 +1,7 @@
 // Breaks one rule at a time and checks that the suite notices.
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { guardRoot, reap, run as sh } from './reaper.ts';
+import { guardRoot, reap, run as sh, tryMutant } from './reaper.ts';
 import { fingerprint, REPORTS, writeReport } from '../../scripts/report.ts';
 import { shadowedBy } from '../../scripts/mutation-targets.ts';
 const A = 'packages/shared/src/math/anomalyCusumEwma.ts', C = 'packages/shared/src/math/collisionStacker.ts', G = 'packages/shared/src/privacy/sensitiveCategoryGuard.ts',
@@ -14,8 +14,8 @@ const A = 'packages/shared/src/math/anomalyCusumEwma.ts', C = 'packages/shared/s
   OB = 'apps/mobile/src/offline/outbox.ts', CI_ = 'apps/mobile/src/offline/cipher.ts', SI = 'apps/mobile/src/shareInbox.ts', SC = 'apps/mobile/src/screens.tsx',
   NO = 'apps/mobile/src/notifications.ts', AC = 'apps/mobile/app.config.ts', WS = 'apps/mobile/plugins/withShare.ts', UI = 'apps/mobile/src/ui.tsx', BIO = 'apps/mobile/src/biometric.ts', APPX = 'apps/mobile/App.tsx',
   PS = 'db/migrations/0008_push_session.sql', LDB = 'apps/mobile/src/offline/db.ts', SE = 'apps/mobile/src/session.ts',
-  SSRF = 'apps/api/src/infrastructure/adapters/http/safeFetch.ts', SR = 'scripts/score-rules.ts', WSC = 'scripts/wave-score.ts', RP = 'scripts/report.ts', GS = 'e2e/global-setup.ts', CS = 'scripts/check-steps.ts', V9 = 'db/migrations/0009_deleted_sessions.sql', CWC = 'scripts/crosswalk-check.ts', MT = 'scripts/mutation-targets.ts', QR = 'scripts/quarantine.ts', PWC = 'playwright.config.ts', V10 = 'db/migrations/0010_flags_default_on.sql', ING = 'apps/api/src/modules/ingestion/http.ts',
-  RAP = 'db/test/reaper.ts', PGT = 'db/test/pg.ts', DEMO = 'apps/api/src/domain/demo.ts', DEMOH = 'apps/api/src/modules/demo/http.ts', IDH = 'apps/api/src/modules/identity/http.ts', DBAR = 'apps/mobile/src/DemoBar.tsx',
+  SSRF = 'apps/api/src/infrastructure/adapters/http/safeFetch.ts', SR = 'scripts/score-rules.ts', WSC = 'scripts/wave-score.ts', RP = 'scripts/report.ts', GS = 'e2e/global-setup.ts', CS = 'scripts/check-steps.ts', V9 = 'db/migrations/0009_deleted_sessions.sql', CWC = 'scripts/crosswalk-check.ts', MT = 'scripts/mutation-targets.ts', QR = 'scripts/quarantine.ts', PWC = 'playwright.config.ts', V10 = 'db/migrations/0010_flags_default_on.sql', ML = 'scripts/migration-lock.ts', ING = 'apps/api/src/modules/ingestion/http.ts',
+  RAP = 'db/test/reaper.ts', PGT = 'db/test/pg.ts', DEMO = 'apps/api/src/domain/demo.ts', DEMOH = 'apps/api/src/modules/demo/http.ts', DSEED = 'db/demo.ts', IDH = 'apps/api/src/modules/identity/http.ts', DBAR = 'apps/mobile/src/DemoBar.tsx', FID = 'e2e/fidelity.ts',
   CT = 'packages/shared/src/contracts/api.ts', LK = 'apps/mobile/src/look.tsx', TH = 'apps/mobile/src/theme.ts', WEB = 'apps/web/src/app.ts', CSS = 'apps/web/src/app.css', SWF = 'apps/web/src/sw.ts', BLD = 'apps/web/build.ts';
 /* An entry is [file, text, replacement] and, for code only a browser test can reach (the web app), a fourth item:
    the Playwright test names (a -g pattern) that must catch it. Those run in Chromium after a fresh web build. */
@@ -266,7 +266,16 @@ const M: ([string, string, string] | [string, string, string, string])[] = [
   // The guard is cached with the shell; the web JavaScript is reported, and only the stylesheet and extension are capped.
   [SWF, "'/app.js', '/guard.js', ", "'/app.js', "], [BLD, "'app.css': 8, 'content.js': 5 };", "'app.css': 8 };"], [BLD, 'if (over.length) throw', 'if (false) throw'],
   // Phone fidelity, caught in the phone's web build: the ring geometry, the deck and the tab bar.
-  [UI, 'r = (i + 1) * step + w / 2;', 'r = (i + 1) * step;', 'phone:phone matches the prototype in light'],
+  [UI, 'r = (i + 1) * step + (w % 2) / 2 + w / 2;', 'r = (i + 1) * step;', 'phone:phone matches the prototype in light'],
+  // Review of Wave 5A slices 1 to 3, M1 and M2: whole-pixel rings, the deck's peeking cards and whole-pixel type.
+  [UI, 'r = (i + 1) * step + (w % 2) / 2 + w / 2;', 'r = (i + 1) * step + w / 2;', 'phone:phone: every screen and sheet matches the prototype in light'],
+  [SC, 'transform: [{ translateY: 12 * i }, { scale: 1 - 0.04 * i }]', 'transform: [{ translateY: 12 }, { scale: 0.96 }]', 'phone:phone: every screen and sheet matches the prototype in light'],
+  [SC, "<Card c={d} style={{ flex: 1 }} /></View>)}", '<Card c={d} /></View>)}', 'phone:phone: every screen and sheet matches the prototype in light'],
+  [WEB, 'r: (i + 1) * step + (k > 8 ? 0.5 : 0), fill:', 'r: (i + 1) * step, fill:', 'every screen and sheet matches the prototype in light'],
+  [WEB, 'r: (k + 1) * 22 + 0.5, fill:', 'r: (k + 1) * 22, fill:', 'every screen and sheet matches the prototype in light'],
+  // The second card behind the top draft sits deeper than the first, as in the prototype (web deck, 1.12% to 0.04%).
+  [CSS, '.deck .u2{transform:translateY(24px) scale(.92)}', '.deck .u2{transform:translateY(12px) scale(.96)}', 'every screen and sheet matches the prototype in light'],
+  [CSS, 'h1{font-size:1.75rem;line-height:31px;', 'h1{font-size:1.75rem;line-height:1.1;', 'every screen and sheet matches the prototype in light'],
   [UI, "const CARD_RINGS: RingsAt = { dx: -50, dy: -40, from: 'right' };", "const CARD_RINGS: RingsAt = { dx: -20, dy: -40, from: 'right' };", 'phone:phone matches the prototype in dark'],
   [SC, '<View testID="deck" style={{ height: 400 }}>', '<View testID="deck" style={{ height: 350 }}>', 'phone:phone matches the prototype in light'],
   // Slice 3 (D03-15): each fix that brought a screen or sheet to the prototype is held by the fidelity test.
@@ -302,6 +311,10 @@ const M: ([string, string, string] | [string, string, string, string])[] = [
   // Review of Wave 2C, finding 2: a moderator's off stays off, even after the moderator's erasure, and every flip is audited.
   [V10, "WHERE NOT EXISTS (SELECT 1 FROM app.audit_chain a WHERE a.stream = 'FLAGS' AND a.payload->>'flag' = x.name)", ''],
   [V10, "WHERE NOT EXISTS (SELECT 1 FROM app.audit_chain a WHERE a.stream = 'FLAGS' AND a.payload->>'flag' = x.name)", 'WHERE x.updated_by IS NULL'],
+  // ADR 0025: an edited, unlocked or missing migration is refused.
+  [ML, 'else if (lock[f] !== h)', 'else if (false)'], [ML, "if (!(f in lock)) errors.push", 'if (false) errors.push'], [ML, 'if (!(f in files)) errors.push', 'if (false) errors.push'],
+  // L8: without its stream filter the flags check reads the whole audit chain (plans.test.ts, migration 0010).
+  [V10, "a.stream = 'FLAGS' AND a.payload->>'flag' = x.name", "a.payload->>'flag' = x.name"],
   [V10, "PERFORM app.audit_append('FLAGS', 'ENABLE', jsonb_build_object('flag', f, 'by', 'migration 0010_flags_default_on'));", 'NULL;'],
   [FL, '[f, !off.has(f)]', '[f, rows.some((r) => r.name === f && r.enabled === true)]'],
   [ING, 'if (u.ghost_mode) throw', "if (u.ghost_mode && !(await c.query('SELECT 1 FROM app.flags() WHERE enabled')).rowCount) throw"],
@@ -312,25 +325,53 @@ const M: ([string, string, string] | [string, string, string, string])[] = [
   [T, 'partner_consent = t AND NOT p_gpc AND', 'partner_consent = t AND (NOT p_gpc OR EXISTS (SELECT 1 FROM app.flags() f WHERE f.enabled)) AND'],
   // Wave 5A, first backlog item: the runner leaves no test server, child or folder behind, however it ends.
   [RAP, "if (existsSync(join(dir, 'postmaster.pid')) && stopServer(dir)) stopped++;", 'if (false) stopped++;'], [RAP, 'if (e.isDirectory()) stopAll(join(dir, e.name));', ''], [RAP, 'const r = reap(inner, seen);', 'const r = { stopped: 0 };'], [RAP, 'if (!cmd.includes(data)) return false;', ''],
-  [RAP, 'try { killChildren(); cleanup(); }', 'try { cleanup(); }'], [RAP, 'try { killChildren(); cleanup(); }', 'try { killChildren(); }'],
+  [RAP, 'try { killChildren(); restoreMutant(root); cleanup(); }', 'try { restoreMutant(root); cleanup(); }'], [RAP, 'try { killChildren(); restoreMutant(root); cleanup(); }', 'try { killChildren(); cleanup(); }'],
+  // A hard kill (review of Wave 5A slices 1 to 3, M4): the journal, the sweep at start-up and what it may touch.
+  [RAP, "  writeWhole(join(root, JOURNAL), JSON.stringify({ file: resolve(file), original, mutant } satisfies Journal));\n", ''],
+  [RAP, 'if (now === j.mutant) { writeFileSync(j.file, j.original); result = ', 'if (now === j.mutant) { result = '],
+  [RAP, 'if (now === j.mutant) {', 'if (true) {'],
+  [RAP, 'if (!owner || same(owner) || linked.has(root)) continue;', 'if (!owner || linked.has(root)) continue;'],
+  [RAP, 'if (!owner || same(owner) || linked.has(root)) continue;', 'if (!owner || same(owner)) continue;'],
+  [RAP, 'const same = (p: { pid: number; started: string }) => alive(p.pid) && startedAt(p.pid) === p.started;', 'const same = (p: { pid: number; started: string }) => alive(p.pid);'],
+  [RAP, "if (same(k)) { try { process.kill(-k.pid, 'SIGKILL'); }", "if (same(k)) { try { process.kill(-k.pid, 0); }"],
+  [RAP, '  sweepStale();\n  const root = newRoot();', '  const root = newRoot();'],
+  [RAP, 'if (RECORDS.has(e)) continue; ', ''],
+  [RAP, "    if (restoreMutant(root) === 'edited') throw new Error(`${file} was edited during the run; its original is journalled in ${root}`);\n", ''],
+  [RAP, "if (restoreMutant(root) === 'edited') throw", "if (restoreMutant(root) === 'none') throw"],
+  // The fidelity tests' one font must really be in use (review of Wave 5A slices 1 to 3, M3).
+  [FID, "try { await document.fonts.load('16px EchoFidelity'); } catch { return 'the font file did not load'; }", "await document.fonts.load('16px EchoFidelity');", 'the fidelity font check fails when the test font is missing or broken'],
+  [FID, "if (width('16px EchoFidelity') === width('16px EchoFidelityAbsent')) return", 'if (false) return', 'the fidelity font check fails when the test font is missing or broken'],
+  [FID, 'if (why) throw new Error', 'if (false) throw new Error', 'the fidelity font check fails when the test font is missing or broken'],
+  [FID, "`@font-face{font-family:EchoFidelity;src:url(data:font/ttf;base64,${FONT}) format('truetype')}*,", '`*,', 'the fidelity font check fails when the test font is missing or broken'],
+  [RAP, "    if (c.pid) { children.add(c.pid); childStarts.set(c.pid, startedAt(c.pid)); recordChildren(); }", "    if (c.pid) { children.add(c.pid); childStarts.set(c.pid, startedAt(c.pid)); }"],
   [RAP, "process.once('exit', finish);", ''], [RAP, 'process.once(s, () => process.exit(128 + n));', ''],
   [PGT, "mkdtempSync(join(pgRoot(), 'echopg-'))", "mkdtempSync(join(process.env.TMPDIR ?? '/tmp', 'echopg-'))"],
   // Local demo mode (Wave 5A): local only, refused in production, labelled on every screen it fills.
   [DEMO, "if (env.ECHO_DEMO !== '1') return false;", "if (env.ECHO_DEMO !== '1') return true;"], [DEMO, "if (env.NODE_ENV === 'production' || !devAuth) throw", "if (env.NODE_ENV === 'production') throw"],
   [DEMO, "if (env.NODE_ENV === 'production' || !devAuth) throw", 'if (!devAuth) throw'], [MAIN, 'const demo = demoDecision(process.env, devAuth) ?', 'const demo = process.env.ECHO_DEMO ?'],
   [DEMO, "at === 'at' ? 21 : 20, at === 'at' ? 5 : 30", "21, 5"], [DEMO, 'const offset = Date.UTC(q.year!, q.month! - 1, q.day!, q.hour!, q.minute!, q.second!) - guess;', 'const offset = 0;'],
+  // L5 and L6: reserved sample handles, a failed seed forgotten and cleaned up, the past held for the seed only.
+  [H, 'if (demo?.seed.handles.includes(req.body.handle)) throw', 'if (false) throw'], [DSEED, 'world = null; await w.discard(); throw e;', 'throw e;'],
+  [DSEED, 'world = null; await w.discard(); throw e;', 'world = null; throw e;'], [DSEED, 'for (const h of FRIENDS) f[h] = await w.signUp(h);', 'await Promise.all(FRIENDS.map(async (h) => { f[h] = await w.signUp(h); }));'],
+  [DEMOH, "      await deps.db.asUser(userId, new Date(), (c) => c.query('SELECT app.delete_me()'));\n      const why", '      const why'],
+  [DEMOH, "if ((await deps.db.query('SELECT app.handle_taken($1) t', [handle])).rows[0].t) throw", 'if (false) throw'],
+  [DEMO, 'return held.run({ base: atLocal(DEMO_ZONE, real(), hh, mm, day), since: real() }, fn);', 'return fn();'],
   [DEMOH, '  if (!demo) return;\n  app.put', '  app.put'], [IDH, "...(deps.demo ? { demo: { at: deps.demo.clock.at } } : {})", "demo: { at: 'at' }"],
   [WEB, "  if (!d) return null;\n  return h('div'", "  return null;\n  return h('div'", 'local demo mode'], [WEB, "h('strong', { role: 'status' }, DEMO_LABEL)", "h('strong', { role: 'status' }, '')", 'local demo mode'],
-  [APPX, '{ctx.me.demo && <DemoBar', '{false && <DemoBar'], [DBAR, '{DEMO_LABEL}</Text>', '</Text>'], [DBAR, "onChange(k); })}", "})}"],
+  [APPX, '{ctx.me.demo && <DemoBar', '{false && <DemoBar'],
+  // L7: every sheet on the demo server says "Demo data", and only there.
+  [UI, '{demo && <Text testID="sheet-demo"', '{false && <Text testID="sheet-demo"'], [APPX, '<DemoCtx.Provider value={Boolean(ctx.me.demo)}>', '<DemoCtx.Provider value={false}>'],
+  [WEB, "...(me?.demo ? [h('p', { class: 'demo-tag' }, DEMO_LABEL)] : [])", '...([] as HTMLElement[])', 'local demo mode'],
+  [WEB, "...(me?.demo ? [h('p', { class: 'demo-tag' }, DEMO_LABEL)] : [])", "...[h('p', { class: 'demo-tag' }, DEMO_LABEL)]", 'every screen and sheet matches the prototype in light'], [DBAR, '{DEMO_LABEL}</Text>', '</Text>'], [DBAR, "onChange(k); })}", "})}"],
 ];
 // Vitest leaves apps/mobile out (vitest.config.ts) and no Vitest test imports it, so a mutation inside the phone app
 // can only be caught by the phone's Jest suite; skipping Vitest for those saves minutes without losing a catch.
 /* Every child runs under one private root (db/test/reaper.ts): after each child the root is reaped, so a test
    process that a mutation crashed or hung cannot leave a Postgres server or a temp folder behind, and every way the
    runner ends (done, thrown, SIGINT, SIGTERM, SIGHUP) restores the file being mutated, stops the children and
-   removes the root. */
-let current: { f: string; src: string } | null = null;
-const ROOT = guardRoot(() => { if (current) writeFileSync(current.f, current.src); current = null; });
+   removes the root. Each mutant is journalled in the root before it is written, so after a hard kill (SIGKILL, the
+   OOM killer) the next runner's start puts the file back (sweepStale, review of Wave 5A slices 1 to 3, M4). */
+const ROOT = guardRoot();
 const child = async (cmd: string, args: string[], opts: Parameters<typeof sh>[2] = {}) => { try { return await sh(cmd, args, opts); } finally { reap(ROOT); } };
 const vitest = async () => (await child('npx', ['vitest', 'run'])).status === 0;
 const jest = async () => (await child('npx', ['jest', '--ci'], { cwd: 'apps/mobile' })).status === 0;
@@ -384,11 +425,7 @@ for (const [where, from, to, grep] of run) {
   const f = where === O ? (MODULES.find((m) => readFileSync(m, 'utf8').includes(from)) ?? MODULES[0]!) : where;
   const src = readFileSync(f, 'utf8');
   if (!src.includes(from)) { console.log('STALE   ', f, from); survived++; survivors.push(`STALE ${f} :: ${from.slice(0, 90)}`); continue; }
-  try {
-    current = { f, src };
-    writeFileSync(f, src.replace(from, () => to));
-    if (grep ? await browser(grep) : await passes(f)) { survived++; survivors.push(`${f} :: ${from.slice(0, 90)}`); console.log('SURVIVED', f, '::', from.slice(0, 90)); }
-  } finally { writeFileSync(f, src); current = null; }
+  if (await tryMutant(ROOT, f, src, src.replace(from, () => to), () => grep ? browser(grep) : passes(f))) { survived++; survivors.push(`${f} :: ${from.slice(0, 90)}`); console.log('SURVIVED', f, '::', from.slice(0, 90)); }
 }
 // Builds back to the unmodified code.
 if (greps.some((g) => !g.startsWith(PHONE))) await child('npm', ['run', 'build']);

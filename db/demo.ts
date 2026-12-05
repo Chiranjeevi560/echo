@@ -27,10 +27,13 @@ export const SAMPLE = {
 };
 const FRIENDS = ['meera', 'kabir', 'zoya', 'ira'] as const;
 
-function seed(): DemoSeedPort {
+/** A sample world of its own; the server uses one (demoSeed). */
+export function createDemoSeed(): DemoSeedPort {
   let world: Promise<Record<(typeof FRIENDS)[number], DemoActor>> | null = null;
   const build = async (w: DemoWorld) => {
-    const f = Object.fromEntries(await Promise.all(FRIENDS.map(async (h) => [h, await w.signUp(h)] as const))) as Record<(typeof FRIENDS)[number], DemoActor>;
+    // One at a time, so a failure leaves no sign-up in flight when the world is discarded.
+    const f = {} as Record<(typeof FRIENDS)[number], DemoActor>;
+    for (const h of FRIENDS) f[h] = await w.signUp(h);
     for (const a of Object.values(f)) await a.call('PUT', '/v1/privacy', { taste: true });
     // Yesterday: each friend's draft at midday, posted after 9 PM.
     await w.during(-1, 12, 0, async () => {
@@ -49,8 +52,10 @@ function seed(): DemoSeedPort {
     return f;
   };
   return {
+    handles: FRIENDS,
     async welcome(w, userId) {
-      const f = await (world ??= build(w));
+      // A failed build is forgotten, so the next sign-up tries again instead of failing until a restart (L5).
+      const f = await (world ??= build(w).catch(async (e: unknown) => { world = null; await w.discard(); throw e; }));
       const me = await w.as(userId);
       const { handle } = await me.call<{ handle: string }>('GET', '/v1/me');
       await me.call('PUT', '/v1/privacy', { taste: true });
@@ -67,4 +72,4 @@ function seed(): DemoSeedPort {
     },
   };
 }
-export const demoSeed = seed();
+export const demoSeed = createDemoSeed();

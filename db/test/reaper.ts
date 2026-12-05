@@ -2,11 +2,15 @@
    A test process that is killed, times out or crashes never reaches its own `stop()`, so its server keeps running
    and its temp folder stays (29 servers and 1,372 folders after one local run, Wave 2C log). The runner therefore
    gives every child one private root folder (ECHO_PG_ROOT, read by startPg), and reaps that root after every child
-   run and on every way the runner itself ends: normal exit, a thrown error, and SIGINT, SIGTERM or SIGHUP. */
+   run and on every way the runner itself ends: normal exit, a thrown error, and SIGINT, SIGTERM or SIGHUP.
+   A hard kill (SIGKILL, the OOM killer, a power cut) runs no handler, so each root also keeps a record of its owner,
+   its children and the mutant being tested (a journal written before the mutant). The next guarded runner sweeps
+   every root whose owner is gone: it stops the children, puts the original file back, and reaps the root (review of
+   Wave 5A slices 1 to 3, M4; the pattern of Bazel's sandbox sweep and Stryker's sandbox folder). */
 import { spawn, spawnSync, type SpawnOptions } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 
 export const PG_ROOT_ENV = 'ECHO_PG_ROOT';
 /** Where startPg makes its folders: the runner's private root when one is set, else the system temp folder. */
@@ -14,6 +18,16 @@ export const pgRoot = () => process.env[PG_ROOT_ENV] || tmpdir();
 
 const pause = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+/** A process's start time, so a pid the system has since given to another process is not taken for the original. */
+const startedAt = (pid: number) => spawnSync('ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8' }).stdout?.trim() ?? '';
+/** The same process that was recorded: alive, and started when it was recorded as starting. */
+const same = (p: { pid: number; started: string }) => alive(p.pid) && startedAt(p.pid) === p.started;
+/** Written whole or not at all, so a kill mid-write never leaves half a record. */
+const writeWhole = (path: string, text: string) => { writeFileSync(`${path}.tmp`, text); renameSync(`${path}.tmp`, path); };
+const readJson = <T>(path: string): T | null => { try { return JSON.parse(readFileSync(path, 'utf8')) as T; } catch { return null; } };
+/** The records a root keeps for the sweep; reap leaves them, only the end of the run or the sweep removes them. */
+const OWNER = 'owner.json', JOURNAL = 'current.json', KIDS = 'children.json';
+const RECORDS = new Set([OWNER, JOURNAL, KIDS, `${OWNER}.tmp`, `${JOURNAL}.tmp`, `${KIDS}.tmp`]);
 
 /** Stops the postmaster that serves `data`, if it is still running. Only a process whose command line names this
  *  data folder is signalled, so a recycled pid never hits an unrelated process. SIGQUIT is Postgres's immediate
@@ -37,6 +51,7 @@ export function stopServer(data: string): boolean {
  *  reaches it too. */
 export function newRoot(prefix = 'er-'): string {
   const root = mkdtempSync(join(tmpdir(), prefix));
+  writeWhole(join(root, OWNER), JSON.stringify({ pid: process.pid, started: startedAt(process.pid) }));
   const outer = process.env[PG_ROOT_ENV];
   if (outer && existsSync(outer)) writeFileSync(join(outer, `${basename(root)}.root`), root);
   return root;
@@ -61,12 +76,16 @@ export function reap(root: string, seen = new Set<string>()): { stopped: number;
     }
   };
   stopAll(root);
-  for (const e of readdirSync(root)) { rmSync(join(root, e), { recursive: true, force: true }); removed++; }
+  for (const e of readdirSync(root)) { if (RECORDS.has(e)) continue; rmSync(join(root, e), { recursive: true, force: true }); removed++; }
   return { stopped, removed };
 }
 
 /** Children started through `run`, each in its own process group so the whole tree can be stopped at once. */
 const children = new Set<number>();
+const childStarts = new Map<number, string>();
+/** The root of the guarded runner in this process, where the child list is kept for the sweep. */
+let guarded: string | null = null;
+const recordChildren = () => { if (guarded && existsSync(guarded)) writeWhole(join(guarded, KIDS), JSON.stringify([...children].map((pid) => ({ pid, started: childStarts.get(pid) ?? '' })))); };
 /** Runs a command without blocking the event loop, so a signal to the runner is handled at once rather than after
  *  the child finishes. Resolves with the exit status (null when killed) and, when asked, the captured output. */
 export function run(cmd: string, args: string[], opts: SpawnOptions & { capture?: boolean } = {}): Promise<{ status: number | null; out: string }> {
@@ -75,9 +94,10 @@ export function run(cmd: string, args: string[], opts: SpawnOptions & { capture?
     let out = '';
     c.stdout?.on('data', (d) => { out += d; });
     c.stderr?.on('data', (d) => { out += d; });
-    if (c.pid) children.add(c.pid);
-    c.on('close', (status) => { if (c.pid) children.delete(c.pid); resolve({ status, out }); });
-    c.on('error', () => { if (c.pid) children.delete(c.pid); resolve({ status: null, out }); });
+    if (c.pid) { children.add(c.pid); childStarts.set(c.pid, startedAt(c.pid)); recordChildren(); }
+    const done = () => { if (c.pid) { children.delete(c.pid); childStarts.delete(c.pid); recordChildren(); } };
+    c.on('close', (status) => { done(); resolve({ status, out }); });
+    c.on('error', () => { done(); resolve({ status: null, out }); });
   });
 }
 /** Stops every child group still running: SIGTERM first, then SIGKILL for any that do not go. */
@@ -87,21 +107,88 @@ export function killChildren(): number {
   for (let i = 0; i < 40 && [...children].some(alive); i++) pause(50);
   for (const pid of children) { try { process.kill(-pid, 'SIGKILL'); } catch { /* already gone */ } }
   children.clear();
+  childStarts.clear();
+  recordChildren();
   return n;
+}
+
+interface Journal { file: string; original: string; mutant: string }
+/** Writes a mutant into `file`, journalling the original first in `root`, so even a hard kill can be undone. */
+export function writeMutant(root: string, file: string, original: string, mutant: string): void {
+  writeWhole(join(root, JOURNAL), JSON.stringify({ file: resolve(file), original, mutant } satisfies Journal));
+  writeFileSync(file, mutant);
+}
+/** Puts the journalled file back. Only a file that still holds the mutant is rewritten: one that holds anything
+ *  else was edited after the mutant was written, and is left for a person ('edited'), with the journal kept. */
+export function restoreMutant(root: string): 'none' | 'restored' | 'clean' | 'edited' {
+  const j = readJson<Journal>(join(root, JOURNAL));
+  if (!j) return 'none';
+  const now = existsSync(j.file) ? readFileSync(j.file, 'utf8') : null;
+  let result: 'restored' | 'clean' | 'edited';
+  if (now === j.mutant) { writeFileSync(j.file, j.original); result = 'restored'; }
+  else result = now === j.original ? 'clean' : 'edited';
+  if (result !== 'edited') rmSync(join(root, JOURNAL), { force: true });
+  return result;
+}
+
+/** Tests one mutant: journals and writes it, runs `check`, and always puts the file back. The mutation runner and the
+ *  fixture of `reaper.test.ts` both go through this, so the kill tests exercise the runner's own path. A file edited
+ *  during the check is not overwritten: the run stops and the journal keeps the original. */
+export async function tryMutant(root: string, file: string, original: string, mutant: string, check: () => Promise<boolean>): Promise<boolean> {
+  try {
+    writeMutant(root, file, original, mutant);
+    return await check();
+  } finally {
+    if (restoreMutant(root) === 'edited') throw new Error(`${file} was edited during the run; its original is journalled in ${root}`);
+  }
+}
+
+/** Repairs what runners that were killed outright left behind: for every root in `dir` whose owner is gone, stops the
+ *  children it recorded (only if still the same processes), restores its mutant, stops its servers and removes it.
+ *  A root whose file was edited since is kept, with its journal, and named in `kept`. Live runners, and roots a live
+ *  runner links to, are never touched. */
+export function sweepStale(dir = tmpdir()): { swept: string[]; restored: string[]; kept: string[] } {
+  const out = { swept: [] as string[], restored: [] as string[], kept: [] as string[] };
+  const roots = readdirSync(dir).filter((e) => e.startsWith('er-')).map((e) => join(dir, e));
+  const ownerOf = (root: string) => readJson<{ pid: number; started: string }>(join(root, OWNER));
+  // A root that a live runner links to (a nested runner) is that runner's to reap, so it is left alone.
+  const linked = new Set(roots.filter((r) => { const o = ownerOf(r); return o && same(o); })
+    .flatMap((r) => { try { return readdirSync(r).filter((x) => x.endsWith('.root')).map((x) => readFileSync(join(r, x), 'utf8')); } catch { return []; } }));
+  for (const root of roots) {
+    const owner = ownerOf(root);
+    if (!owner || same(owner) || linked.has(root)) continue;
+    for (const k of readJson<{ pid: number; started: string }[]>(join(root, KIDS)) ?? []) {
+      if (same(k)) { try { process.kill(-k.pid, 'SIGKILL'); } catch { /* already gone */ } }
+    }
+    const journal = readJson<Journal>(join(root, JOURNAL));
+    const r = restoreMutant(root);
+    if (r === 'restored') out.restored.push(journal!.file);
+    reap(root);
+    if (r === 'edited') { out.kept.push(root); continue; }
+    rmSync(root, { recursive: true, force: true });
+    out.swept.push(root);
+  }
+  if (out.restored.length || out.kept.length) {
+    console.error(`swept ${out.swept.length} root(s) of killed runners; restored ${out.restored.join(', ') || 'no file'}${out.kept.length ? `; edited since, left with their journal: ${out.kept.join(', ')}` : ''}`);
+  }
+  return out;
 }
 
 const SIGNALS = { SIGINT: 2, SIGTERM: 15, SIGHUP: 1 } as const;
 
-/** Makes a private root, points children at it, and runs `cleanup` then reaps and removes the root on every exit
- *  path. A signal ends the process with the conventional 128 + n status after cleanup. */
+/** Sweeps the roots of runners that were killed outright, then makes a private root, points children at it, and on
+ *  every exit path stops the children, restores the mutant, runs `cleanup`, then reaps and removes the root (kept only
+ *  when its file was edited since the mutant was written). A signal ends the process with 128 + n after cleanup. */
 export function guardRoot(cleanup: () => void = () => undefined): string {
+  sweepStale();
   const root = newRoot();
   process.env[PG_ROOT_ENV] = root;
+  guarded = root;
   let done = false;
   const finish = () => {
     if (done) return;
     done = true;
-    try { killChildren(); cleanup(); } finally { reap(root); rmSync(root, { recursive: true, force: true }); }
+    try { killChildren(); restoreMutant(root); cleanup(); } finally { reap(root); if (readJson(join(root, JOURNAL)) === null) rmSync(root, { recursive: true, force: true }); }
   };
   process.once('exit', finish);
   // A thrown error already ends through 'exit'; a signal does not, so it is turned into an exit.

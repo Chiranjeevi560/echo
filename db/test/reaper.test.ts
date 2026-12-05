@@ -3,10 +3,10 @@
 // Each case cleans up after itself even when the cleanup code under test is broken (the mutation runner breaks it on
 // purpose), so a mutated run cannot leak either.
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { newRoot, reap, stopServer } from './reaper.ts';
+import { newRoot, reap, stopServer, sweepStale } from './reaper.ts';
 
 const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 const gone = async (pid: number) => { for (let i = 0; i < 200 && alive(pid); i++) await new Promise((r) => setTimeout(r, 25)); return !alive(pid); };
@@ -93,7 +93,9 @@ describe('nested runners', () => {
       ids = await s.ready as typeof ids & object;
       s.c.kill('SIGKILL'); // the inner runner gets no chance to clean up
       await s.ended;
-      expect(alive(ids.pid)).toBe(true);
+      // A sweep leaves it to the live outer runner that links to it.
+      expect(sweepStale().swept).not.toContain(ids.root);
+      expect(alive(ids.pid) && existsSync(ids.root)).toBe(true);
       expect(reap(outer).stopped).toBe(1);
       expect(await gone(ids.pid)).toBe(true);
       expect(existsSync(ids.root)).toBe(false);
@@ -105,12 +107,108 @@ describe('nested runners', () => {
   }, 60_000);
 });
 
-describe('the mutation runner is wired to the reaper', () => {
-  it('starts every child through the guarded runner and reaps after each one', () => {
-    const src = readFileSync(new URL('./mutate.ts', import.meta.url), 'utf8');
-    expect(src).not.toMatch(/\b(spawnSync|execSync|execFileSync|spawn)\(/);
-    expect(src).toMatch(/const ROOT = guardRoot\(\(\) => \{ if \(current\) writeFileSync\(current\.f, current\.src\)/);
-    expect(src).toContain('try { return await sh(cmd, args, opts); } finally { reap(ROOT); }');
-    expect(src).toContain('current = { f, src };\n    writeFileSync(f, src.replace(from, () => to));');
+/* A hard kill (SIGKILL, the OOM killer, a power cut) runs no handler (review of Wave 5A slices 1 to 3, M4). Each case
+   runs its runners in a private temp folder (TMPDIR), so a sweep started by another suite on this machine never sees
+   them; it is short, because a Postgres socket path must fit in about 103 bytes. */
+describe('a runner killed outright', () => {
+  const GUARDED = new URL('./fixtures/guarded.ts', import.meta.url).pathname;
+  /** A guarded runner in its own temp folder, not linked to any outer root, so only a sweep can clean up after it. */
+  const lone = (base: string, mode: string, file: string) => start([GUARDED, mode, file], { TMPDIR: base, ECHO_PG_ROOT: '' });
+  const setUp = () => { const base = mkdtempSync('/tmp/ert-'); return { base, file: join(base, 'mutated.txt') }; };
+  const tearDown = (base: string, ids?: { pid: number; childPid: number; dir: string }) => {
+    kill(ids?.childPid);
+    if (ids) { stopServer(join(ids.dir, 'd')); rmSync(ids.dir, { recursive: true, force: true }); }
+    rmSync(base, { recursive: true, force: true });
+  };
+
+  it('leaves the mutant, its server and its child behind; the next runner to start restores and removes them all', async () => {
+    const { base, file } = setUp();
+    let ids: { root: string; pid: number; childPid: number; dir: string } | undefined;
+    const s = lone(base, 'wait', file);
+    try {
+      ids = await s.ready as typeof ids & object;
+      s.c.kill('SIGKILL');
+      await s.ended;
+      // The leak, as it was before the sweep existed.
+      expect(readFileSync(file, 'utf8')).toBe('mutated');
+      expect(alive(ids.pid) && alive(ids.childPid)).toBe(true);
+      // The next runner on this machine starts: its sweep repairs everything the killed one left.
+      const next = lone(base, 'exit', join(base, 'next.txt'));
+      const n = await next.ready as { root: string };
+      expect((await next.ended).code).toBe(0);
+      expect(readFileSync(file, 'utf8')).toBe('original');
+      expect(await gone(ids.pid)).toBe(true);
+      expect(await gone(ids.childPid)).toBe(true);
+      expect(existsSync(ids.root)).toBe(false);
+      expect(existsSync(n.root)).toBe(false);
+    } finally { s.c.kill('SIGKILL'); tearDown(base, ids); }
+  }, 60_000);
+
+  it('never overwrites a file that was edited after the kill: it is left with its journal for a person', async () => {
+    const { base, file } = setUp();
+    let ids: { root: string; pid: number; childPid: number; dir: string } | undefined;
+    const s = lone(base, 'wait', file);
+    try {
+      ids = await s.ready as typeof ids & object;
+      s.c.kill('SIGKILL');
+      await s.ended;
+      writeFileSync(file, 'edited by a person');
+      const r = sweepStale(base);
+      expect(readFileSync(file, 'utf8')).toBe('edited by a person');
+      expect(r.kept).toEqual([ids.root]);
+      expect(JSON.parse(readFileSync(join(ids.root, 'current.json'), 'utf8'))).toMatchObject({ original: 'original', mutant: 'mutated' });
+      expect(await gone(ids.pid)).toBe(true); // its server is still stopped
+    } finally { s.c.kill('SIGKILL'); tearDown(base, ids); }
+  }, 60_000);
+
+  it('never touches a runner that is still alive', async () => {
+    const { base, file } = setUp();
+    let ids: { root: string; pid: number; childPid: number; dir: string } | undefined;
+    const s = lone(base, 'wait', file);
+    try {
+      ids = await s.ready as typeof ids & object;
+      expect(sweepStale(base)).toEqual({ swept: [], restored: [], kept: [] });
+      expect(readFileSync(file, 'utf8')).toBe('mutated');
+      expect(alive(ids.pid) && alive(ids.childPid)).toBe(true);
+      expect(existsSync(ids.root)).toBe(true);
+      s.c.kill('SIGTERM');
+      expect((await s.ended).code).toBe(143);
+      expect(readFileSync(file, 'utf8')).toBe('original');
+    } finally { s.c.kill('SIGKILL'); tearDown(base, ids); }
+  }, 60_000);
+
+  it('after each mutant the file is back before the runner goes on (the runner\'s own tryMutant)', async () => {
+    const { base, file } = setUp();
+    const s = lone(base, 'next', file);
+    try {
+      const r = await s.ready as { root: string; after: string };
+      expect(r.after).toBe('original');
+      expect((await s.ended).code).toBe(0);
+      expect(existsSync(r.root)).toBe(false);
+    } finally { s.c.kill('SIGKILL'); tearDown(base); }
+  }, 60_000);
+
+  it('a file a person edits during a run is never overwritten: the run stops and keeps the original in its journal', async () => {
+    const { base, file } = setUp();
+    const s = lone(base, 'edit', file);
+    try {
+      const r = await s.ready as { root: string };
+      expect((await s.ended).code).toBe(1);
+      expect(readFileSync(file, 'utf8')).toBe('edited by a person');
+      expect(JSON.parse(readFileSync(join(r.root, 'current.json'), 'utf8'))).toMatchObject({ original: 'original' });
+    } finally { s.c.kill('SIGKILL'); tearDown(base); }
+  }, 60_000);
+
+  it('takes a recycled pid for a dead owner: the owner is the same process only if it also started at the same time', () => {
+    const { base } = setUp();
+    try {
+      const root = mkdtempSync(join(base, 'er-'));
+      const file = join(base, 'f.txt');
+      writeFileSync(file, 'mutant');
+      writeFileSync(join(root, 'owner.json'), JSON.stringify({ pid: process.pid, started: 'Thu Jan  1 00:00:00 1970' }));
+      writeFileSync(join(root, 'current.json'), JSON.stringify({ file, original: 'original', mutant: 'mutant' }));
+      expect(sweepStale(base)).toEqual({ swept: [root], restored: [file], kept: [] });
+      expect(readFileSync(file, 'utf8')).toBe('original');
+    } finally { rmSync(base, { recursive: true, force: true }); }
   });
 });

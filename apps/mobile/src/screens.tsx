@@ -89,7 +89,8 @@ export function Tonight({ ctx }: { ctx: Ctx }) {
       <OfflineNote savedAt={savedAt} />
       <View><T kind="h1">{drafts.length === 1 ? 'Only you can see this' : 'Only you can see these'}</T><T muted>{`${drafts.length} ${drafts.length === 1 ? 'draft' : 'drafts'}. Post one today, or none.`}</T></View>
       <View testID="deck" style={{ height: 400 }}>{/* the prototype's deck: 400 high, the card 376 */}
-        {drafts.slice(1, 3).reverse().map((d) => <View key={d.id} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden style={[StyleSheet.absoluteFill, { bottom: 24, transform: [{ translateY: 12 }, { scale: 0.96 }] }]}><Card c={d} /></View>)}
+        {/* The next two drafts peek out below, as the prototype stacks them: card i moves down 12·i and shrinks by 4% each. */}
+        {drafts.slice(1, 3).map((d, i) => ({ d, i: i + 1 })).reverse().map(({ d, i }) => <View key={d.id} testID={`behind-${i}`} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden style={[StyleSheet.absoluteFill, { bottom: 24, transform: [{ translateY: 12 * i }, { scale: 1 - 0.04 * i }] }]}><Card c={d} style={{ flex: 1 }} /></View>)}
         <SwipeCard key={top.id} ref={card} onRight={() => setCompose(top)} onLeft={del}><Card c={top} style={{ flex: 1 }} /></SwipeCard>
       </View>
       <View testID="tonight-actions" style={st.two}>

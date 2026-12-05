@@ -10,16 +10,35 @@ import { readFileSync } from 'node:fs';
 import type { Browser, Locator, Page } from '@playwright/test';
 
 export const TOLERANCE = 0.06;
-/** The phone's cards use the prototype's own colors (not the shared OKLCH tokens the web keeps), so they are held closer. */
-export const CARD_TOLERANCE = 0.01;
+/** Cards are held closer than whole screens in both apps (review of Wave 5A slices 1-3, M1): their art is drawn on the
+    whole-pixel grid and in the prototype's own colors, so anything over 1% is a real difference, such as a missing
+    card in the stack or a ring off by half a pixel. Every card scores 0.04% or less on macOS and in CI's Ubuntu image
+    (docs/WORK_LOG.md, Wave 5A slice 1), so 0.5% leaves twelve times that and still fails a ring half a pixel off
+    (0.56%). Tightened from 1% in that slice; never widened. */
+export const CARD_TOLERANCE = 0.005;
+export const CARD_PARTS = ['Tonight: draft deck', 'Compose: preview card', "Friends: a friend's card", 'Friends: collision'] as const;
+/** The tolerance a compared part is held to. */
+export const limit = (name: string): number => [...CARD_PARTS, 'draft card'].includes(name) ? CARD_TOLERANCE : TOLERANCE;
 const FONT = readFileSync(new URL('./fonts/Inter-Regular.ttf', import.meta.url)).toString('base64');
 export const NO_TEXT = `@font-face{font-family:EchoFidelity;src:url(data:font/ttf;base64,${FONT}) format('truetype')}*,*::before,*::after{font-family:EchoFidelity!important;-webkit-text-fill-color:transparent!important;caret-color:transparent!important;text-shadow:none!important;transition:none!important;animation:none!important}.hint{display:none!important}`;
-/** Hides text and sets the one test font, then waits for that font and fails if the page is not using it. */
-export async function hideText(p: Page): Promise<void> {
-  await p.addStyleTag({ content: NO_TEXT });
-  const ok = await p.evaluate(async () => { await document.fonts.load('16px EchoFidelity'); await document.fonts.ready; return document.fonts.check('16px EchoFidelity'); });
-  if (!ok) throw new Error('the fidelity test font (e2e/fonts/Inter-Regular.ttf) did not load');
+/** Applies `css`, then fails unless the page really measures text in the test font. `document.fonts.check()` cannot
+ *  prove that: it answers true for a family no rule declares (review of Wave 5A slices 1 to 3, M3). So the font must
+ *  load, and a line set in it must measure differently from the same line in a family that does not exist, which
+ *  falls back to the browser default, as Chromium's web tests refuse to run without their bundled fonts. */
+export async function useFont(p: Page, css: string): Promise<void> {
+  await p.addStyleTag({ content: css });
+  const why = await p.evaluate(async () => {
+    try { await document.fonts.load('16px EchoFidelity'); } catch { return 'the font file did not load'; }
+    await document.fonts.ready;
+    const g = document.createElement('canvas').getContext('2d')!;
+    const width = (font: string) => { g.font = font; return g.measureText('Echo fidelity 0123456789 Wg').width; };
+    if (width('16px EchoFidelity') === width('16px EchoFidelityAbsent')) return 'text measures the same as the fallback font';
+    return '';
+  });
+  if (why) throw new Error(`the fidelity test font (e2e/fonts/Inter-Regular.ttf) is not in use: ${why}`);
 }
+/** Hides text and sets the one test font; fails if the page is not using it. */
+export const hideText = (p: Page): Promise<void> => useFont(p, NO_TEXT);
 const PROTOTYPE = readFileSync(new URL('../prototype/echo.html', import.meta.url), 'utf8');
 
 /** The prototype in a page of its own, fonts blocked. Its 8 px body margin contradicts its own "full-bleed on

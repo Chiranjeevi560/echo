@@ -30,21 +30,37 @@ export function demoWorld(app: FastifyInstance, deps: Deps): DemoWorld {
     await deps.db.query("SELECT app.create_session($1,$2,'MOBILE')", [userId, hash(token)]);
     return actor(token);
   };
+  const made = new Set<number>();
   return {
     async signUp(handle) {
+      if ((await deps.db.query('SELECT app.handle_taken($1) t', [handle])).rows[0].t) throw new Error(`the sample handle "${handle}" is already taken in this database; start demo mode on a fresh database`);
       const id = Number((await deps.db.query('SELECT app.create_user($1,$2,$3,$4,$5) id', [handle, 'IN', DEMO_ZONE, true, TERMS_VERSION])).rows[0].id);
+      made.add(id);
       return session(id);
     },
     as: session,
     during: (day, hh, mm, fn) => deps.demo!.clock.during(day, hh, mm, fn),
+    async discard() {
+      for (const id of made) await deps.db.asUser(id, new Date(), (c) => c.query('SELECT app.delete_me()'));
+      made.clear();
+    },
   };
 }
 
-/** Runs the seed for a new account, one account at a time (the seed holds the shared clock while it writes). */
+/** Runs the seed for a new account, one account at a time. If the seed fails, the half-made account is deleted (its
+ *  handle is free again) and the sign-up gets the reason in the { error, message } envelope, as Apple's and Google's
+ *  sample-data and debug modes fail soft and say what happened (review of Wave 5A slices 1-3, L5). */
 export function demoWelcome(app: FastifyInstance, deps: Deps): ((userId: number) => Promise<void>) | undefined {
   const demo = deps.demo;
   if (!demo) return undefined;
   const world = demoWorld(app, deps);
   let queue: Promise<void> = Promise.resolve();
-  return (userId) => (queue = queue.catch(() => undefined).then(() => demo.seed.welcome(world, userId)));
+  const welcome = async (userId: number) => {
+    try { await demo.seed.welcome(world, userId); } catch (e) {
+      await deps.db.asUser(userId, new Date(), (c) => c.query('SELECT app.delete_me()'));
+      const why = e instanceof HttpError ? String(e.extra.demo ?? e.message) : e instanceof Error ? e.message : String(e);
+      throw new HttpError(503, 'UNAVAILABLE', { message: 'Demo mode could not build its sample data. Nothing was kept; try again.', demo: why });
+    }
+  };
+  return (userId) => (queue = queue.catch(() => undefined).then(() => welcome(userId)));
 }

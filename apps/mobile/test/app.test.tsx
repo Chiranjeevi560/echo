@@ -182,13 +182,19 @@ describe('sheets that must be answered still have a Close, and closing has a sta
 
 /* Local demo mode (Wave 5A): every screen the demo server fills says "Demo data", and the switch moves the clock. */
 describe('demo data label', () => {
-  it('is absent on a normal server', async () => {
+  it('is absent on a normal server, on tabs and sheets', async () => {
     (Linking.getInitialURL as jest.Mock).mockResolvedValue(null);
+    const empty: Record<string, unknown> = { '/v1/log': { items: [] }, '/v1/circle': { people: [] }, '/v1/safety': { blocked: [], muted: [] } };
+    api.mockImplementation(async (m: string, path: string) => (path.startsWith('/v1/feed') ? { items: [], nextCursor: null } : empty[path] ?? apiDefault(m, path)));
     await render(<App />);
     await screen.findByTestId('tabbar');
     expect(screen.queryByText('Demo data')).toBeNull();
+    await fireEvent.press(await screen.findByTestId('n-you'));
+    await fireEvent.press(await screen.findByTestId('delete-account'));
+    expect(screen.getByText('Delete your account?')).toBeTruthy();
+    expect(screen.queryByTestId('sheet-demo')).toBeNull();
   });
-  it('shows on every tab of a demo server, and the switch moves the demo clock', async () => {
+  it('shows on every tab and every sheet of a demo server, and the switch moves the demo clock', async () => {
     (Linking.getInitialURL as jest.Mock).mockResolvedValue(null);
     const empty: Record<string, unknown> = { '/v1/log': { items: [] }, '/v1/circle': { people: [] }, '/v1/safety': { blocked: [], muted: [] } };
     api.mockImplementation(async (m: string, path: string, b?: unknown) => (path === '/v1/me' ? { ...mockMe, demo: { at: 'at' } } : path === '/v1/demo/clock' ? b
@@ -198,6 +204,11 @@ describe('demo data label', () => {
       await fireEvent.press(await screen.findByTestId(`n-${tab}`));
       expect(screen.getByText('Demo data')).toBeTruthy();
     }
+    // A sheet covers the bar with its scrim, so the sheet says it too (L7).
+    await fireEvent.press(await screen.findByTestId('n-you'));
+    await fireEvent.press(await screen.findByTestId('delete-account'));
+    expect(screen.getByText('Delete your account?')).toBeTruthy();
+    expect(screen.getByTestId('sheet-demo').props.children).toBe('Demo data');
     expect(screen.getByTestId('demo-at').props.accessibilityState).toMatchObject({ checked: true });
     await fireEvent.press(screen.getByTestId('demo-before'));
     await waitFor(() => expect(api).toHaveBeenCalledWith('PUT', '/v1/demo/clock', { at: 'before' }));

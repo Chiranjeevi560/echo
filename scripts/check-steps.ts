@@ -8,6 +8,7 @@ export const STEPS: [string, string][] = [
   ['matrix', 'node scripts/matrix-score.ts --check > /dev/null'],
   ['crosswalk', 'node scripts/crosswalk-check.ts'],
   ['quarantine', 'node scripts/quarantine.ts --check'],
+  ['migration-lock', 'node scripts/migration-lock.ts --check'],
   ['openapi', 'node scripts/openapi.ts --check'],
   ['mutations-fresh', 'MUTATE_DRY=1 node db/test/mutate.ts > /dev/null || MUTATE_DRY=1 node db/test/mutate.ts'],
   ['typecheck', 'npm run typecheck'],

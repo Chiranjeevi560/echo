@@ -1861,3 +1861,87 @@ wrote the table, not typed. `npm run check` was run before the commit; its resul
 commit.
 
 **Open:** licence checks for each pretrained base when it is chosen.
+
+## 2026-12-06 — Wave 5A slice 1 (amended prompt): review findings M1 to M4 and L1 to L9
+
+**Asked:** the amended frozen prompt for Wave 5A (owner, 2026-12-06), item 1: fix the findings of
+`docs/reviews/wave-5a-slices-1-3.md`, M4 first (journal plus a sweep at start-up, proven with a SIGKILL test and a
+mutation), then M3, M1, M2 and L1 to L9, with gates 4 and 6 back at 95 or better. Mid-slice the owner said never to
+use `git stash` with uncommitted work; the advisor asked for every `prototype/echo.html` change to be shown with before
+and after screenshots, light and dark.
+
+**Done:**
+- **M4, a hard-killed mutation run.** `db/test/reaper.ts`:
+  - each private root records its owner (`owner.json`: pid and start time), the mutant in progress (`current.json`, a
+    journal written before the mutant) and its children (`children.json`);
+  - `tryMutant` restores the file in a `finally` and stops the run if a person edited it meanwhile;
+  - `guardRoot` first runs `sweepStale`, which for every root whose owner is dead (pid gone or reused, judged by start
+    time) and that no live root links to: kills the recorded child groups, restores the file only if it still holds
+    the mutant, and keeps the root and journal for a person if the file was edited after the kill.
+  - `db/test/mutate.ts` runs every mutant through `tryMutant`.
+- **M3.** `useFont` proves the fidelity font is in use: it loads the face and measures text against a font that does
+  not exist; same width means a fallback, and the test fails. New test: committed font passes, no `@font-face` and a
+  broken font both fail.
+- **M1 and M2, cards held to the card tolerance in both apps.**
+  - Phone: the two cards behind the top draft now sit at their own depths (12 and 24 points, 96% and 92%), as in the
+    prototype; the ring radius gains half a point for an odd stroke.
+  - Web: the same stacking fault (both behind cards at one depth, the second hidden) found by a surviving mutation and
+    fixed (`.deck .u1`, `.deck .u2`); ring and collision radii aligned to the pixel grid.
+  - Prototype: whole-pixel line heights and radii (see below). Phone and web share `CARD_PARTS` and `limit()` in
+    `e2e/fidelity.ts`.
+  - `CARD_TOLERANCE` tightened from 1% to 0.5%, now also for the web's single draft card: every card scores 0.04% or
+    less on macOS and in CI's Ubuntu image, and a ring half a pixel off scores 0.56%.
+- **Prototype changes** (`docs/design/pixel-alignment-wave-5a/README.md`, eight before-and-after pictures, light and
+  dark): `.main h2` 31 px, `.main p` 23 px and `.main h3` 19 px line heights; calendar rows rounded down to a whole
+  pixel (columns, gaps and fluid width unchanged); ring and collision radii +0.5 px for odd strokes. My first calendar
+  change (fixed 40 px cells, 5 px gaps) changed the design: cells 7% larger and no longer fluid. I found it from the
+  screenshots and replaced it before committing.
+- **L1.** Already fixed by the advisor (`PROJECT_REPORT.md` and the matrix both say 34); nothing to change.
+- **L2.** `docs/scorecards/wave-2c.md` refreshed by `node scripts/wave-score.ts --refresh-crosswalk wave-2c`.
+- **L3.** The source-text test "the mutation runner is wired to the reaper" is gone; behavioural fixture tests run the
+  runner's own `tryMutant` (`db/test/fixtures/guarded.ts`).
+- **L4.** The demo test keeps the importer scan and drops the exact `main.ts` line match; the spawn tests prove the
+  refusal, and the mutation that skips `demoDecision` is still caught by them.
+- **L5.** On the demo server: the sample handles are reserved at sign-up (409); a failed build is forgotten (the next
+  sign-up builds again) and its half-made sample accounts deleted (`DemoWorld.discard`, sample sign-ups one at a time
+  so none is in flight); the new account is deleted and the sign-up gets 503 in the `{ error, message }` envelope with
+  the cause, for example `the sample handle "zoya" is already taken in this database`.
+- **L6.** `demoClock().during` holds the past in an `AsyncLocalStorage` context, so only the seed's own in-process
+  requests see it; every other request at that moment sees the live clock.
+- **L7.** "Demo data" in every sheet header on the demo server: phone (`DemoCtx`, `sheet-demo`) and web
+  (`dialog .demo-tag`), with tests that it shows there and nowhere else.
+- **L8.** ADR 0025: a committed migration is never edited. `db/migrations/LOCK.json` holds each migration's SHA-256;
+  `scripts/migration-lock.ts --check` is a step of `npm run check` (a check step, not a Vitest test, so the mutation
+  runner's edits to migrations are still judged by behaviour tests). Migration 0010's own selection query, read from
+  the file, uses the `(stream, seq)` primary key on a 105,000-entry audit chain (`db/test/plans.test.ts`).
+- **L9.** Recorded here: in slice 3 I used `git stash` while there were uncommitted changes, to time old code. It
+  restored cleanly, but the rule (CLAUDE.md: restore from a saved copy) forbids it. Since the owner's reminder every
+  comparison against old code copies the file to the scratchpad and restores it from that copy.
+- Mutations added: M4 (12), M3 (4), M1/M2 card and line-height fixes, the web stack, L5 to L7 (11), L8 (1), the
+  migration lock (3).
+
+**Checked:**
+- `db/test/reaper.test.ts` 14 of 14, including the SIGKILL cases (mutant, server and child left behind, then restored
+  and removed by the next runner; an edited file never overwritten; a live runner never touched).
+- `apps/api/test/demo.test.ts` 20 of 20; the L6 test fails on the old clock (it gets yesterday's time); the new
+  forced-race test ("a demo seed that fails, with sign-ups held open") failed 5 of 5 on the parallel sign-up mutant.
+- `db/test/plans.test.ts` 10 of 10; `scripts/test/migration-lock.test.ts` 4 of 4; an edit to 0010 fails the lock.
+- Jest "demo data label" 2 of 2.
+- Linux reproduction in `mcr.microsoft.com/playwright:v1.65.2-noble`: 8 of 8 fidelity tests; every card at most
+  0.0004 (the last green CI run had the web deck at 0.0356 and the phone collision at 0.0563).
+- `npm run check` exit 0 (Vitest 573 passed, 1 skipped; Jest 149 of 149); `npm run e2e` 52 passed, exit 0;
+  `npm run mutate` 469 of 470 on the full run, then the fix and `MUTATE_FILTER=db/demo\.ts` 3 of 3; `npm run check` rerun exit 0 (Vitest 574 passed, 1 skipped; Jest 149 of 149).
+
+**Went wrong:**
+- The first calendar change altered the design (above).
+- A filtered mutation run caught 10 of 11: the web half-pixel ring mutant lived because web cards were held to the 6%
+  screen limit; it led to the web stack fix and the 0.5% card limit.
+- Two red runs were my own doing: a missing `FIDELITY_DEBUG` folder, and a mutation baseline that ran while I edited
+  `scripts/check-steps.ts`. Neither was a flaky test; both passed on rerun of unchanged code.
+- The full `npm run mutate` caught 469 of 470: the mutant that makes the sample sign-ups parallel lived, because
+  the database test's zoya failure only sometimes left a sign-up in flight. A fake world that holds sign-ups open now
+  forces the race (fails 5 of 5 on the mutant).
+- The first Linux run failed before the tests: the copy had no `.git` for the build's commit stamp.
+
+**Open:** the pgvector recall test is skipped on this Mac (no pgvector in Homebrew's Postgres); CI installs pgvector
+and runs it. Slice 2 (scope item 2: standards import, seven doors, static analysis, India launch path) is next.
