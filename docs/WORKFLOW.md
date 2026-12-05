@@ -32,6 +32,15 @@ has reported "CI green, stopped" and `git status` is clean.
    items scheduled for this wave in `docs/BACKLOG.md`. The prompt is frozen once sent.
 2. **Build.** The builder works through the scope. Every builder message ends with one status line:
    `STATUS: RUNNING`, `STATUS: QUESTION — <one question>` or `STATUS: CI GREEN, STOPPED`.
+   Right before the status line, every builder and reviewer message carries a **STANDARDS block** (owner decision
+   2026-12-05: proof, not claims):
+   - `Read:` the files read for this message, at a commit sha;
+   - `Bar:` the Apple, Google or Meta source (register id, HIG or Material page, ADR) each change follows;
+   - `Proof:` the test names and the GitHub CI run number;
+   - `Not met:` anything below the bar, or `none`.
+
+   A claim without a test name or a run number counts as not done. The advisor checks every claim on GitHub and in
+   the files before relaying it to the owner.
 3. **Questions.** When the builder asks, the owner pastes the question to the advisor. The advisor answers **only
    that question** with the smallest decision that unblocks it, and says if it needs an owner decision. Nothing else
    is pasted into a running builder.
@@ -69,7 +78,7 @@ so the builder is not given new directions each round:
 > Wave <N>. Scope, in this order and nothing else: (1) the open findings in docs/reviews/<last>.md; (2) the
 > crosswalk rows with Wave <N>; (3) the backlog items scheduled for Wave <N>. For each item, update its matrix
 > control in the commit that proves it. Pass the six gates at 95 or better, push only when CI is green, recompute
-> the matrix and the scorecard, log the work, and end every message with a STATUS line as docs/WORKFLOW.md says.
+> the matrix and the scorecard, log the work, and end every message with the STANDARDS block and a STATUS line as docs/WORKFLOW.md says.
 > If something is stuck, follow section 4 of docs/WORKFLOW.md.
 > Echo's default bar is Apple, Google and Meta practice: every line of code, animation, haptic, algorithm, query and test is judged against what those three publish and against docs/standards/BIG_THREE_PARITY.md; anything below it is a finding to fix, never an accepted trade-off.
 

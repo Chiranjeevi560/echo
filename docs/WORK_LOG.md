@@ -1734,3 +1734,18 @@ shredded at 180 days), and "everything should be Apple and Google and Meta stand
 - The amended Wave 5A prompt goes to the builder after this commit's CI is green.
 - The owner names the CERT-In Point of Contact before the India launch.
 - Counsel's questions are in the brief, Part 8.
+
+## 2026-12-06 — The STANDARDS block in every builder and reviewer message
+
+**Asked:** the owner: make sure every builder and reviewer reply proves, without faking, that it read Echo's files and
+built to Apple, Google and Meta practice.
+
+**Done:** `docs/WORKFLOW.md` section 3 step 2 now requires a STANDARDS block (Read, Bar, Proof, Not met) before every
+STATUS line, and the builder template says so. A claim without a test name or CI run counts as not done.
+
+**Checked:** CI run 47552707018 on `605cca1` (the boundary commit) passed 13 of 13 jobs; `npm run check` before this
+commit.
+
+**Went wrong:** nothing.
+
+**Open:** the amended Wave 5A prompt goes to the builder after this commit's CI is green.
