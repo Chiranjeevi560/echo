@@ -1,8 +1,7 @@
 // Breaks one rule at a time and checks that the suite notices.
-import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { guardRoot, reap, run as sh } from './reaper.ts';
 import { fingerprint, REPORTS, writeReport } from '../../scripts/report.ts';
 import { shadowedBy } from '../../scripts/mutation-targets.ts';
 const A = 'packages/shared/src/math/anomalyCusumEwma.ts', C = 'packages/shared/src/math/collisionStacker.ts', G = 'packages/shared/src/privacy/sensitiveCategoryGuard.ts',
@@ -16,6 +15,7 @@ const A = 'packages/shared/src/math/anomalyCusumEwma.ts', C = 'packages/shared/s
   NO = 'apps/mobile/src/notifications.ts', AC = 'apps/mobile/app.config.ts', WS = 'apps/mobile/plugins/withShare.ts', UI = 'apps/mobile/src/ui.tsx', BIO = 'apps/mobile/src/biometric.ts', APPX = 'apps/mobile/App.tsx',
   PS = 'db/migrations/0008_push_session.sql', LDB = 'apps/mobile/src/offline/db.ts', SE = 'apps/mobile/src/session.ts',
   SSRF = 'apps/api/src/infrastructure/adapters/http/safeFetch.ts', SR = 'scripts/score-rules.ts', WSC = 'scripts/wave-score.ts', RP = 'scripts/report.ts', GS = 'e2e/global-setup.ts', CS = 'scripts/check-steps.ts', V9 = 'db/migrations/0009_deleted_sessions.sql', CWC = 'scripts/crosswalk-check.ts', MT = 'scripts/mutation-targets.ts', QR = 'scripts/quarantine.ts', PWC = 'playwright.config.ts', V10 = 'db/migrations/0010_flags_default_on.sql', ING = 'apps/api/src/modules/ingestion/http.ts',
+  RAP = 'db/test/reaper.ts', PGT = 'db/test/pg.ts',
   CT = 'packages/shared/src/contracts/api.ts', LK = 'apps/mobile/src/look.tsx', TH = 'apps/mobile/src/theme.ts', WEB = 'apps/web/src/app.ts', CSS = 'apps/web/src/app.css', SWF = 'apps/web/src/sw.ts', BLD = 'apps/web/build.ts';
 /* An entry is [file, text, replacement] and, for code only a browser test can reach (the web app), a fourth item:
    the Playwright test names (a -g pattern) that must catch it. Those run in Chromium after a fresh web build. */
@@ -301,22 +301,33 @@ const M: ([string, string, string] | [string, string, string, string])[] = [
   [V, "u.ads_consent AND p_source = 'APP'", "(u.ads_consent OR EXISTS (SELECT 1 FROM app.flags() f WHERE f.enabled)) AND p_source = 'APP'"],
   [V, 'WHERE u.sensitive_consent OR NOT e.sensitive', 'WHERE u.sensitive_consent OR NOT e.sensitive OR EXISTS (SELECT 1 FROM app.flags() f WHERE f.enabled)'],
   [T, 'partner_consent = t AND NOT p_gpc AND', 'partner_consent = t AND (NOT p_gpc OR EXISTS (SELECT 1 FROM app.flags() f WHERE f.enabled)) AND'],
+  // Wave 5A, first backlog item: the runner leaves no test server, child or folder behind, however it ends.
+  [RAP, "if (existsSync(join(dir, 'postmaster.pid')) && stopServer(dir)) stopped++;", 'if (false) stopped++;'], [RAP, 'if (e.isDirectory()) stopAll(join(dir, e.name));', ''], [RAP, 'const r = reap(inner, seen);', 'const r = { stopped: 0 };'], [RAP, 'if (!cmd.includes(data)) return false;', ''],
+  [RAP, 'try { killChildren(); cleanup(); }', 'try { cleanup(); }'], [RAP, 'try { killChildren(); cleanup(); }', 'try { killChildren(); }'],
+  [RAP, "process.once('exit', finish);", ''], [RAP, 'process.once(s, () => process.exit(128 + n));', ''],
+  [PGT, "mkdtempSync(join(pgRoot(), 'echopg-'))", "mkdtempSync(join(process.env.TMPDIR ?? '/tmp', 'echopg-'))"],
 ];
 // Vitest leaves apps/mobile out (vitest.config.ts) and no Vitest test imports it, so a mutation inside the phone app
 // can only be caught by the phone's Jest suite; skipping Vitest for those saves minutes without losing a catch.
-const vitest = () => spawnSync('npx', ['vitest', 'run'], { stdio: 'ignore' }).status === 0;
-const jest = () => spawnSync('npx', ['jest', '--ci'], { cwd: 'apps/mobile', stdio: 'ignore' }).status === 0;
-const passes = (file = '') => (file.startsWith('apps/mobile/') || vitest()) && jest();
+/* Every child runs under one private root (db/test/reaper.ts): after each child the root is reaped, so a test
+   process that a mutation crashed or hung cannot leave a Postgres server or a temp folder behind, and every way the
+   runner ends (done, thrown, SIGINT, SIGTERM, SIGHUP) restores the file being mutated, stops the children and
+   removes the root. */
+let current: { f: string; src: string } | null = null;
+const ROOT = guardRoot(() => { if (current) writeFileSync(current.f, current.src); current = null; });
+const child = async (cmd: string, args: string[], opts: Parameters<typeof sh>[2] = {}) => { try { return await sh(cmd, args, opts); } finally { reap(ROOT); } };
+const vitest = async () => (await child('npx', ['vitest', 'run'])).status === 0;
+const jest = async () => (await child('npx', ['jest', '--ci'], { cwd: 'apps/mobile' })).status === 0;
+const passes = async (file = '') => (file.startsWith('apps/mobile/') || await vitest()) && await jest();
 /* Browser-caught mutations: rebuild the web app from the mutated source, then run the named tests. A grep that starts
    with "phone:" rebuilds the phone app's web build instead and runs the phone tests. Their reports go to a scratch
    folder and the reporter is the console only, so nothing measured on mutated code reaches reports/. */
-let scratch: string | null = null;
 const PHONE = 'phone:';
-const browser = (grep: string) => {
+const browser = async (grep: string) => {
   const phone = grep.startsWith(PHONE), g = phone ? grep.slice(PHONE.length) : grep;
   const cmd = phone ? `npm run -w @echo/mobile export:web >/dev/null 2>&1 && npx playwright test e2e/mobile.spec.ts` : `npm run build >/dev/null 2>&1 && npx playwright test e2e/web.spec.ts`;
-  return spawnSync('sh', ['-c', `${cmd} --project=chromium --reporter=line -g ${JSON.stringify(g)}`],
-    { stdio: 'ignore', env: { ...process.env, ECHO_REPORTS_DIR: (scratch ??= mkdtempSync(join(tmpdir(), 'mutate-e2e-'))) } }).status === 0;
+  // The scratch reports folder sits in the root, so the reap after this child removes it.
+  return (await child('sh', ['-c', `${cmd} --project=chromium --reporter=line -g ${JSON.stringify(g)}`], { env: { ...process.env, ECHO_REPORTS_DIR: mkdtempSync(join(ROOT, 'mutate-e2e-')) } })).status === 0;
 };
 // MUTATE_DRY=1 lists the defined count and any mutation whose text is no longer in its file, without running tests.
 if (process.env.MUTATE_DRY === '1') {
@@ -331,9 +342,9 @@ if (process.env.MUTATE_DRY === '1') {
 // A suite that is already failing would "catch" everything.
 // The baseline's own output is kept and printed if it fails: a re-run that passes would hide a flaky test.
 {
-  const base = [spawnSync('npx', ['vitest', 'run'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }), spawnSync('npx', ['jest', '--ci'], { cwd: 'apps/mobile', encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })];
+  const base = [await child('npx', ['vitest', 'run'], { capture: true }), await child('npx', ['jest', '--ci'], { cwd: 'apps/mobile', capture: true })];
   if (base.some((r) => r.status !== 0)) {
-    for (const r of base) if (r.status !== 0) console.error(`${r.stdout}\n${r.stderr}`.split('\n').filter((l) => /FAIL|×|✕|●|Error|expected|Expected|Received|Test Files|Tests:?/.test(l)).slice(0, 200).join('\n'));
+    for (const r of base) if (r.status !== 0) console.error(r.out.split('\n').filter((l) => /FAIL|×|✕|●|Error|expected|Expected|Received|Test Files|Tests:?/.test(l)).slice(0, 200).join('\n'));
     throw new Error('the unmodified code must pass first');
   }
 }
@@ -346,7 +357,7 @@ const run = (only ? M.filter(([f, from]) => only.test(`${f} ${from}`)) : M).filt
 // The browser tests this run relies on must pass on the unmodified code first, like the unit suites above.
 const greps = [...new Set(run.map((m) => m[3]).filter((g): g is string => !!g))];
 for (const [kind, gs] of [['web', greps.filter((g) => !g.startsWith(PHONE))], ['phone', greps.filter((g) => g.startsWith(PHONE)).map((g) => g.slice(PHONE.length))]] as const) {
-  if (gs.length && !browser(`${kind === 'phone' ? PHONE : ''}${gs.join('|')}`)) throw new Error(`the unmodified code must pass the ${kind} browser tests first: ${gs.join(' | ')}`);
+  if (gs.length && !await browser(`${kind === 'phone' ? PHONE : ''}${gs.join('|')}`)) throw new Error(`the unmodified code must pass the ${kind} browser tests first: ${gs.join(' | ')}`);
 }
 let survived = 0;
 const survivors: string[] = [];
@@ -358,14 +369,14 @@ for (const [where, from, to, grep] of run) {
   const src = readFileSync(f, 'utf8');
   if (!src.includes(from)) { console.log('STALE   ', f, from); survived++; survivors.push(`STALE ${f} :: ${from.slice(0, 90)}`); continue; }
   try {
+    current = { f, src };
     writeFileSync(f, src.replace(from, () => to));
-    if (grep ? browser(grep) : passes(f)) { survived++; survivors.push(`${f} :: ${from.slice(0, 90)}`); console.log('SURVIVED', f, '::', from.slice(0, 90)); }
-  } finally { writeFileSync(f, src); }
+    if (grep ? await browser(grep) : await passes(f)) { survived++; survivors.push(`${f} :: ${from.slice(0, 90)}`); console.log('SURVIVED', f, '::', from.slice(0, 90)); }
+  } finally { writeFileSync(f, src); current = null; }
 }
 // Builds back to the unmodified code.
-if (greps.some((g) => !g.startsWith(PHONE))) spawnSync('npm', ['run', 'build'], { stdio: 'ignore' });
-if (greps.some((g) => g.startsWith(PHONE))) spawnSync('npm', ['run', '-w', '@echo/mobile', 'export:web'], { stdio: 'ignore' });
-if (scratch) rmSync(scratch, { recursive: true, force: true });
+if (greps.some((g) => !g.startsWith(PHONE))) await child('npm', ['run', 'build']);
+if (greps.some((g) => g.startsWith(PHONE))) await child('npm', ['run', '-w', '@echo/mobile', 'export:web']);
 console.log(`${run.length - survived}/${run.length} mutations caught${only ? ' (filtered)' : ''}${shard ? ` (shard ${shard[1]} of ${shard[2]})` : ''}`);
 // Reports from another shard count can never complete a set with this one; remove them so they cannot mislead.
 const keep = shard ? new RegExp(`^mutation-\\d+-of-${shard[2]}\\.json$`) : /^mutation\.json$/;

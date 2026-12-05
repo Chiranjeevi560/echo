@@ -1419,3 +1419,38 @@ daily-loop backlog item. Matrix recomputed: 37 over 295.
 Instagram and Snapchat; there is no "hide from my wallet but keep it posted" option.
 
 **Checked:** `npm run check` passes locally (crosswalk ok; Vitest 535 passed, 1 skipped; Jest 147).
+
+## 2026-12-05: Wave 5A (builder), slice 1: the mutation runner leaves nothing behind
+
+**Asked (owner, frozen Wave 5A prompt):** the Wave 5A scope in order: (1) the mutation runner's leaked test Postgres
+servers and temp folders, (2) local demo mode, (3) prototype fidelity tests for every screen and sheet, (4) the
+daily loop of ADR 0018, (5) every other crosswalk row and backlog item for Wave 5A. Starting point `18094aa`; CI run
+47448766034 on `18094aa` was green on all 13 jobs (as given in the prompt).
+
+**Cause.** A test process that a mutation crashed, hung or got killed never reaches `stop()` in `db/test/pg.ts`
+(its `exit` handler does not run on SIGKILL or a killed worker), so its server and its `echopg-*` folder stay. The
+runner also ran children with `spawnSync`, so a SIGTERM to the runner waited for the child, and a stopped runner left
+the mutated source file in place.
+
+**Done.**
+- `db/test/reaper.ts`: every run gets a private root (`ECHO_PG_ROOT`, read by `startPg`); `reap(root)` stops every
+  server under it (SIGQUIT, Postgres's immediate shutdown; only a process whose command line names that data folder is
+  signalled) and removes everything, following link files to the roots of nested runners (roots stay flat in the temp
+  folder because a socket path must fit in about 103 bytes on macOS); `run` starts children without blocking, each in
+  its own process group; `guardRoot` reaps, stops children and runs the caller's cleanup on exit, a thrown error,
+  SIGINT, SIGTERM and SIGHUP (exit status 128 + n).
+- `db/test/mutate.ts`: every child goes through `run` and the root is reaped after each one; any way the runner ends
+  restores the file being mutated. `db/test/pg.ts` uses the root, and its `stop()` skips a server already reaped.
+- `db/test/reaper.test.ts` (9 tests, fixture `db/test/fixtures/guarded.ts`): a server whose owner was SIGKILLed keeps
+  running (the leak) until `reap` stops it; a recycled pid is never signalled; a guarded runner ending by exit, throw,
+  SIGINT, SIGTERM or SIGHUP restores the file and leaves no server, child or folder; an outer reap stops a killed inner
+  runner's server; the runner is wired to all of it. Each test cleans up even when the code under test is mutated.
+- 9 new mutations on `reaper.ts` and `pg.ts`, all caught.
+
+**Checked:** `npx vitest run db/test/reaper.test.ts` 9 of 9; `MUTATE_FILTER='db/test/(reaper|pg)\.ts' node
+db/test/mutate.ts` 9 of 9 caught, and afterwards no `echopg-`, `er-` folder and no test `postgres` process left;
+`npm run check` passed (Vitest 544 passed, 1 skipped; Jest 147).
+
+**Went wrong:** my first mutated runs leaked five servers (mutated guard code inside the fixture, and nested roots
+whose socket paths were too long for macOS); I stopped exactly those servers by their data folders, then made the
+roots flat with link files and made every test clean up after itself.
