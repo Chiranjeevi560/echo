@@ -56,7 +56,8 @@ The items of the previous list were checked in `docs/reviews/wave-5a-slices-1-3.
 
 - **Capture sources for young adults (ADR 0022), after card styles:** Share to Echo parsers for the listed apps
   (D05-17), the source registry (D05-18), account linking (D05-19) and history imports (D05-20) behind ports with
-  local fakes, proven public feeds (D05-21), and the never-read list (D09-28). Real accounts and devices wait for the
+  local fakes, proven public feeds (D05-21), the never-read list (D09-28), forwarded receipts (D05-22), the Android notification
+  allowlist (D05-23) and the "Connect your apps" screen with fun drafts (D05-24). Instagram is not a source. Real accounts and devices wait for the
   owner (ADR 0007 step 1).
 
 ## Unscheduled

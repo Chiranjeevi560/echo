@@ -29,7 +29,7 @@ sprint (see `CLAUDE.md`). First audit: 2026-12-02, at commit `9c737b4` plus the 
 | D02 Native mobile craft and OS integration | 24 | 2 | 15 | 6 | 1 | 33 |
 | D03 Web, edge and browser extension | 16 | 12 | 1 | 1 | 2 | 78 |
 | D04 Data platform and storage | 15 | 12 | 0 | 3 | 0 | 80 |
-| D05 Telemetry, identity graph and feature store | 21 | 9 | 0 | 12 | 0 | 43 |
+| D05 Telemetry, identity graph and feature store | 24 | 9 | 0 | 15 | 0 | 38 |
 | D06 ML, taste graph, ranking and experimentation | 26 | 3 | 0 | 23 | 0 | 12 |
 | D07 Advertising and commercial intelligence | 36 | 3 | 0 | 32 | 1 | 8 |
 | D08 Security and cryptography | 24 | 12 | 1 | 8 | 3 | 52 |
@@ -40,7 +40,7 @@ sprint (see `CLAUDE.md`). First audit: 2026-12-02, at commit `9c737b4` plus the 
 | D13 Observability and dashboards | 12 | 2 | 1 | 9 | 0 | 20 |
 | D14 Discovery, growth, SEO, GEO and ASO | 15 | 0 | 0 | 15 | 0 | 0 |
 | D15 Store release, FinOps, i18n and readiness | 17 | 0 | 2 | 12 | 3 | 5 |
-| **All** | 325 | 96 | 28 | 186 | 15 | **34** |
+| **All** | 328 | 96 | 28 | 189 | 15 | **34** |
 <!-- scores:end -->
 
 ## Owner decisions
@@ -179,11 +179,14 @@ notification access versus automatic capture (ADR 0007).
 | D05-14 | Session and device context signals | Session and device context (tiers E and P of `docs/legal/SESSION_SIGNALS.md`), bucketed, consent-gated and included in export | NOT_STARTED | P3 | Added from `docs/legal/SESSION_SIGNALS.md` §5 (2026-12-04). Gap: Wave 3. |
 | D05-15 | Fingerprinting and prohibited-pattern guard | A test fails if signals combine into a stable device key or leave Echo raw, if anything is kept about people who are not Echo users, or if anything goes to a partner without partner consent or under `Sec-GPC: 1` | NOT_STARTED | P2 | Added from `docs/legal/SESSION_SIGNALS.md` §5 (2026-12-04). Gap: Wave 3. |
 | D05-16 | Full feature catalogue | Every model input (target: Instagram-scale, several hundred named features) is listed in `packages/shared` with source, consent tier, bucket, retention and fingerprint check; a check fails on any feature used but not listed | NOT_STARTED | P2 | Added by owner decision 2026-12-04 (`docs/MONETIZATION_ENGINE.md` §7.1) |
-| D05-17 | Share to Echo from the listed apps | Shared links and text from YouTube, Instagram, Facebook, Reddit, Letterboxd, BookMyShow, District, Zomato, Swiggy, JioHotstar, Netflix, Prime Video, Steam and music apps become typed drafts by a per-source parser; tested with recorded real share payloads; unknown payloads become a plain link draft; never fetched without the SSRF guard (D08-13) | NOT_STARTED | P2 | Added by ADR 0022 (2026-12-06). Gap: Wave 5A; real accounts and devices wait for the owner. |
+| D05-17 | Share to Echo from the listed apps | Shared links and text from YouTube, Facebook, Reddit, Letterboxd, BookMyShow, District, Zomato, Swiggy, Blinkit, JioHotstar, Netflix, Prime Video, Steam and music apps become typed drafts by a per-source parser; tested with recorded real share payloads; unknown payloads become a plain link draft; never fetched without the SSRF guard (D08-13) | NOT_STARTED | P2 | Added by ADR 0022 (2026-12-06). Gap: Wave 5A; real accounts and devices wait for the owner. |
 | D05-18 | Source registry | Every source lists its ways in, data-use rules (D09-26), ad eligibility (ADR 0003), retention and sensitivity; capture from a source or way not in the registry is refused (test); no sensitive inference from food orders or other items (D05-04) | NOT_STARTED | P2 | Added by ADR 0022 (2026-12-06). Gap: Wave 5A; real accounts and devices wait for the owner. |
 | D05-19 | Account linking | OAuth linking through a port with local fakes for YouTube (likes and subscriptions), Apple Music, Spotify, Reddit and Steam; tokens encrypted; one-tap revoke; `delete_me` clears tokens; stops in Ghost Mode; cross-user token access refused (tests) | NOT_STARTED | P2 | Added by ADR 0022 (2026-12-06). Gap: Wave 5A; real accounts and devices wait for the owner. |
 | D05-20 | History imports | Google Takeout, Meta "Download your information", Netflix viewing activity, Spotify and Letterboxd exports parsed into private drafts; size and zip-bomb limits; malformed files rejected with `{ error, message }`; raw file deleted after parsing (tests, including fuzzed files) | NOT_STARTED | P2 | Added by ADR 0022 (2026-12-06). Gap: Wave 5A; real accounts and devices wait for the owner. |
 | D05-21 | Proven public feeds | A public feed (Letterboxd diary) is read only after the person proves it is theirs with a one-time code in their profile; another person's feed is refused (test) | NOT_STARTED | P2 | Added by ADR 0022 (2026-12-06). Gap: Wave 5A; real accounts and devices wait for the owner. |
+| D05-22 | Forwarded receipts | A private, rotatable forwarding address per person; mail accepted only from the listed senders with SPF and DKIM passing; only draft fields kept (no address, payment or phone); raw email deleted at once; forwarding confirmation code shown; address and items cleared by `delete_me`; spoofed sender, other person's address and oversized mail refused (tests, through a mail port with a local fake) | NOT_STARTED | P2 | Added by ADR 0022 decision 7 (2026-12-06). Gap: Wave 5A; real mail and devices wait for the owner. |
+| D05-23 | Android notification allowlist | Notifications are read only from allowlisted apps and turned into drafts; every other notification (messages, one-time codes, banking) is dropped on the device and never stored or sent (tests on the parser and a device check by hand); behind the notification-access consent of ADR 0007 | NOT_STARTED | P2 | Added by ADR 0022 decision 7 (2026-12-06). Gap: Wave 5A; real mail and devices wait for the owner. |
+| D05-24 | Connect your apps and fun drafts | One screen turns each source on once and shows its way in and how to turn it off; each source has tested fun draft templates that never infer sensitive traits (D05-04, D09-02) and never shame (D09-24); drafts private until posted | NOT_STARTED | P2 | Added by ADR 0022 decision 7 (2026-12-06). Gap: Wave 5A; real mail and devices wait for the owner. |
 
 ## D06 — ML, taste graph, ranking and experimentation
 
@@ -319,7 +322,7 @@ All of D07 sits behind the ADR 0003 limits: consent, GPC, no sensitive, health o
 | D09-25 | Global law map and market entry gate | `docs/legal/GLOBAL_LAW_MAP.md` lists each market's duties; a market opens only when its row's duties are met and its representatives and registrations exist; volatile items refreshed monthly; a check fails if a market is enabled without its row marked ready | NOT_STARTED | P2 | Added by ADR 0020 (2026-12-05). Gap: Wave 5A. |
 | D09-26 | Per-source data-use matrix | Every captured item carries its source; the purpose check (D09-21) refuses uses the source forbids: no Spotify data in model training or ad targeting, Apple Music art in playback contexts only; tests per source | NOT_STARTED | P2 | Added by ADR 0020 (2026-12-05). Gap: Wave 5A. |
 | D09-27 | Capture within store rules | Now-playing capture never collects which other apps a person uses for analytics or ads (Apple 5.1.2(iv)); capture stays on the local fake until counsel answers law map question 17 | NOT_STARTED | P2 | Added by ADR 0020 (2026-12-05). Gap: Wave 5A. |
-| D09-28 | Sources Echo never reads | The registry refuses email inboxes and receipts, location (Uber, Rapido, Google Maps), health and fitness data (Strava, Health apps), SMS, screen reading and lists of installed or used apps; a test fails if any is added | NOT_STARTED | P2 | Added by ADR 0022 (2026-12-06). Gap: Wave 5A; real accounts and devices wait for the owner. |
+| D09-28 | Sources Echo never reads | The registry refuses email inboxes (only receipts the person forwards, D05-22), location (Uber, Rapido, Google Maps), health and fitness data (Strava, Health apps), SMS, screen reading and lists of installed or used apps; a test fails if any is added | NOT_STARTED | P2 | Added by ADR 0022 (2026-12-06). Gap: Wave 5A; real accounts and devices wait for the owner. |
 
 ## D10 — Trust, safety and integrity
 

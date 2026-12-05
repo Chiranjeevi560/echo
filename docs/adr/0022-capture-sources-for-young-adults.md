@@ -1,7 +1,8 @@
 # ADR 0022: Capture sources for young adults: four ways in, the app list, and what Echo never reads
 
 Status: Accepted, 2026-12-06, product owner decision ("we add some other apps like Reddit, Letterboxd, BMS,
-District, Zomato, Swiggy, FB ... write"). Recorded before the rest of Wave 5A starts. It decides the source list that
+District, Zomato, Swiggy, FB ... write"), amended the same day ("the echo should track and automatically draft
+accurate fun drafts"; "ok remove instagram"): decision 7. Recorded before the rest of Wave 5A starts. It decides the source list that
 ADR 0007 left open. ADR 0007 stays proposed for the parts that need accounts and the owner: the Apple and Google
 developer programs, EAS builds, and the Play declaration for notification access.
 
@@ -18,7 +19,7 @@ exactly those.
 
 ## Decision
 
-1. **Four ways in, and no others.**
+1. **Five ways in, and no others** (the fifth is decision 7).
    1. **Share to Echo:** the system share sheet, from any app, on iPhone, Android and the web. This is the universal
       default: no policy risk, no partner approval.
    2. **Account linking** through an official API, with the person's sign-in.
@@ -30,20 +31,20 @@ exactly those.
    | Source | Share | Link | Now playing | Import |
    |---|---|---|---|---|
    | YouTube | Yes | Liked videos and subscriptions only; the Data API has no watch history | Android | Google Takeout watch history |
-   | Instagram Reels | Yes | None (the consumer API was retired in Dec 2024) | No | Meta "Download your information" (*verify* contents) |
+   | Instagram | Not a source (owner, 2026-12-06): Meta gives no live access to any app; a shared Instagram link becomes a plain link draft | — | — | — |
    | Facebook | Yes | None for viewing history | No | Meta "Download your information" |
    | Songs | Yes | Apple Music (MusicKit), Spotify (5 testers, then 250k MAU; no training or ads, D09-26) | Android, any player that publishes (JioSaavn, Gaana, YouTube Music, Spotify) | Spotify data download |
    | Reddit | Yes | Saved and upvoted posts by OAuth; commercial use needs Reddit's agreement (*verify*) | No | Reddit data request |
    | Letterboxd | Yes | The API is invite-only; the person's public diary feed, after they prove it is theirs | No | Letterboxd export |
-   | BookMyShow, District | Yes | No public API | No | No |
-   | Zomato, Swiggy | Yes | No public API | No | No |
+   | BookMyShow, District | Yes | No public API | Booking notifications (decision 7) | Forwarded ticket emails (decision 7) |
+   | Zomato, Swiggy, Blinkit | Yes | No public API | Order notifications (decision 7) | Forwarded order emails (decision 7) |
    | JioHotstar (cricket, IPL), Netflix, Prime Video | Yes | No public API | Android (*verify* which apps publish titles) | Netflix viewing-activity CSV |
    | Steam | Yes | Steam Web API, public profile | No | No |
    | Podcasts, books, games such as BGMI or Valorant | Yes | No | Android (podcasts) | No |
 
 3. **Never read:**
-   - email inboxes or receipts: Gmail's restricted scope needs a paid security assessment, and an inbox holds far more
-     than Echo needs;
+   - email inboxes: Gmail's restricted scope needs a paid security assessment, and an inbox holds far more than Echo
+     needs (the only email Echo receives is what the person forwards under decision 7);
    - location, from Uber, Rapido or Google Maps;
    - health or fitness data, from Strava or Health apps;
    - SMS;
@@ -73,6 +74,32 @@ exactly those.
    with no code change. It follows Apple's App Review 5.1.1 and 5.1.2, Google Play's User Data and permissions
    policies, and each provider's developer terms.
 
+7. **Automatic orders and tickets: a "Connect your apps" screen** (owner amendment). One screen in Echo turns each source on
+   once; after that, drafts appear with no tap.
+   - **Reddit:** sign in once; saved and upvoted posts arrive through Reddit's API, on every platform.
+   - **Forwarded receipts (the fifth way in), on iPhone, Android and the web:** Echo gives each person a private
+     forwarding address and guides them, in about three taps, to add one email filter that forwards only order and
+     ticket emails from Zomato, Swiggy, Blinkit, BookMyShow and District (sender list *verify* per app). The pattern is
+     TripIt's and Expensify's "forward your plans or receipts to us". Echo:
+     - never sees the inbox;
+     - accepts mail only from the listed senders, with SPF and DKIM passing;
+     - keeps only the fields a draft needs (restaurant, dish, movie, show time, seats), never the address, payment or
+       phone number;
+     - deletes the raw email at once;
+     - shows the provider's forwarding confirmation code to the person;
+     - lets the person rotate or turn off the address in one tap;
+     - clears the address and every forwarded item on `delete_me`.
+   - **Android order and booking notifications:** with the notification access already asked for now playing, Echo
+     reads notifications only from an allowlist of apps. Everything else (messages, one-time codes, banking) is dropped
+     on the device and never stored or sent.
+   - **Fun drafts:** each source has tested copy templates ("Biryani #3 this week. Paradise owns you."). The copy
+     follows these rules:
+     - it never guesses health, religion or other sensitive traits from orders (D05-04, D09-02);
+     - it never shames (D09-24);
+     - every draft stays private until posted and can be edited or skipped.
+   - **Not automatic:** Facebook keeps Share to Echo only, for the same reason as Instagram. YouTube on iPhone covers
+     liked videos only.
+
 ## Consequences
 
 - **New matrix controls:**
@@ -81,7 +108,9 @@ exactly those.
   - D05-19 account linking;
   - D05-20 history imports;
   - D05-21 proven public feeds;
-  - D09-28 sources Echo never reads.
+  - D09-28 sources Echo never reads;
+  - D05-22 forwarded receipts, D05-23 Android notification allowlist, D05-24 the "Connect your apps" screen and fun
+    draft copy.
 
   D02-12, D02-13 and D03-06 (the share receivers) are the platform half of D05-17.
 - **Waves:**

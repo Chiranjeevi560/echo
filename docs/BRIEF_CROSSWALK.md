@@ -321,8 +321,10 @@ Added 2026-12-06, from the owner's decision recorded in ADR 0022.
 
 | Ref | Brief item | Controls or ADR | Wave |
 |---|---|---|---|
-| C1 | Share to Echo from YouTube, Reels, Facebook, Reddit, Letterboxd, BookMyShow, District, Zomato, Swiggy, JioHotstar, Steam and music apps | D05-17, D02-12, D02-13, D03-06 | 5A |
+| C1 | Share to Echo from YouTube, Facebook, Reddit, Letterboxd, BookMyShow, District, Zomato, Swiggy, Blinkit, JioHotstar, Steam and music apps | D05-17, D02-12, D02-13, D03-06 | 5A |
 | C2 | One source registry with data-use, ad and sensitivity rules | D05-18, D09-26 | 5A |
 | C3 | Account linking and history imports, behind ports with local fakes | D05-19, D05-20 | 5A |
 | C4 | Public feeds only after proof of ownership | D05-21 | 5A |
 | C5 | Sources Echo never reads | D09-28, ADR 0022 | 5A |
+| C6 | Automatic orders and tickets: forwarded receipts on every platform, Android notifications from an allowlist | D05-22, D05-23 | 5A |
+| C7 | The "Connect your apps" screen and fun draft copy | D05-24 | 5A |

@@ -1771,3 +1771,27 @@ result is in the commit message.
 re-checked against each provider's documentation when built.
 
 **Open:** counsel on Reddit's commercial terms, Letterboxd API access and parsing export files (law map Q17).
+
+## 2026-12-06 — ADR 0022 amended: automatic orders and tickets, Instagram removed
+
+**Asked:** the owner wants orders, tickets, Reddit saves and upvotes tracked automatically with accurate, fun drafts,
+not through the share sheet. Then: "ok remove instagram".
+
+**Done:**
+- ADR 0022 decision 7 adds a "Connect your apps" screen:
+  - Reddit by sign-in;
+  - forwarded receipts, a fifth way in on every platform: a private forwarding address and one email filter for
+    Zomato, Swiggy, Blinkit, BookMyShow and District, in the TripIt and Expensify pattern;
+  - Android notifications from an allowlist only;
+  - tested fun draft templates.
+- Instagram is no longer a source. Facebook stays share-only. The never-read list still refuses email inboxes.
+- Added controls D05-22 to D05-24, crosswalk rows C6 and C7, the backlog line, and the score lines (34 over 328).
+
+**Checked:** `node scripts/matrix-score.ts --write`. `npm run check` was run before the commit; its result is in the
+commit message.
+
+**Went wrong:** nothing. The sender list and whether each app emails a receipt are marked *verify* and are checked
+when built.
+
+**Open:** counsel on forwarded receipts and Android notification access (law map Q17); Play's review of notification
+access.
