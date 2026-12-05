@@ -8,6 +8,7 @@ Update `PROJECT_REPORT.md` when scores or verified results change.
 
 ## Ground rules
 
+- **The Big Three bar (product owner, 2026-12-05).** Echo's default bar is Apple, Google and Meta practice: every line of code, animation, haptic, algorithm, query and test is judged against what those three publish and against `docs/standards/BIG_THREE_PARITY.md`; anything below it is a finding to fix, never an accepted trade-off.
 - The product owner's long-range plan is `docs/ECHO_MASTER_BLUEPRINT.txt`; check it before planning a phase.
 - **Mandatory reading before any sprint: `docs/BIGTECH_MASTER_PROMPT.md` (the whole product life, idea to user),
   then `docs/DOMAIN_MASTERY_MATRIX.md`, and `docs/WORKFLOW.md` (who does what, one frozen prompt per wave, STATUS

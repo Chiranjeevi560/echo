@@ -71,6 +71,7 @@ so the builder is not given new directions each round:
 > control in the commit that proves it. Pass the six gates at 95 or better, push only when CI is green, recompute
 > the matrix and the scorecard, log the work, and end every message with a STATUS line as docs/WORKFLOW.md says.
 > If something is stuck, follow section 4 of docs/WORKFLOW.md.
+> Echo's default bar is Apple, Google and Meta practice: every line of code, animation, haptic, algorithm, query and test is judged against what those three publish and against docs/standards/BIG_THREE_PARITY.md; anything below it is a finding to fix, never an accepted trade-off.
 
 **Reviewer prompt:**
 
@@ -80,7 +81,9 @@ so the builder is not given new directions each round:
 > claimed proof; check the matrix, scorecard and crosswalk against CI; check each item in the "for the reviewer"
 > list of docs/BACKLOG.md. Report findings by severity (High, Medium, Low) with file and line, and say which of the
 > six gates fail. Optionally run the ponytail-audit skill once as extra input; reject any finding that would remove
-> something an ADR, the matrix or the register requires.
+> something an ADR, the matrix or the register requires. Check every test for quality: would it fail if the behaviour
+> broke? (the "for the reviewer" list of docs/BACKLOG.md).
+> Echo's default bar is Apple, Google and Meta practice: every line of code, animation, haptic, algorithm, query and test is judged against what those three publish and against docs/standards/BIG_THREE_PARITY.md; anything below it is a finding to fix, never an accepted trade-off.
 
 **Advisor answer to a builder question:**
 

@@ -1592,6 +1592,77 @@ started 2 December). While the run was in progress the owner saw `database.ts`, 
 Committed by name, only this slice's files and these two log entries; the other session's ADR 0019 (CERT-In), ADR
 index, backlog, log entries and `research_notes/` are left uncommitted for it.
 
+## 2026-12-05 — Research: source register gap audit report
+
+**Asked:** turn the eight research notes in `research_notes/Echo source register gap audit/` into one report on
+published sources missing from the software-quality source register, with outdated entries, non-applicable entries
+and the ten highest-risk gaps.
+
+**Done:** wrote `reports/Echo source register gap audit.md`. It has 24 area tables with 410 missing-source rows
+(each with a version, URL, count and priority), 29 outdated or incomplete register entries (section A), scope notes
+(section B) and a ranked top 10 (section C). No code changed.
+
+**Checked:** counted the table rows with awk. Every row's URL is taken from the notes. Items the notes marked as
+prior knowledge are tagged "(not re-checked)", and their counts are "unverified". Conflicting dates are stated in
+the cells.
+
+**Went wrong:** nothing failed. About 30 named sources were left out because the notes gave no official URL; they
+are listed in section B.
+
+**Open:** no source was re-fetched by this step. Before any row enters the register as `VERIFIED`, someone must open
+its URL, and most [K] items still need that. The CERT-In 180-day log retention conflicts with retention cleanup and
+needs an ADR. PROJECT_REPORT.md is unchanged because no score or verified result changed.
+
+## 2026-12-05 — ADR 0019 drafted: CERT-In security log (proposed)
+
+**Asked:** draft the ADR for the CERT-In log-retention conflict that the source register gap audit ranked first.
+
+**Done:** wrote `docs/adr/0019-cert-in-security-log.md` (status Proposed) and added it to `docs/adr/README.md`. It
+proposes a separate `app.security_events` table, kept for a rolling 180 days in an India region. The existing purges
+(sessions, rate windows, idempotency keys, outbox) stay unchanged, so no `VERIFIED_100` control is weakened. It
+also covers clock sync, the 6-hour incident record shared with D09-19, the Point of Contact, the reader role with
+Access Transparency, and `export_me`/`delete_me` handling. The `docs/BACKLOG.md` India launch line now points to it.
+No code changed.
+
+**Checked:** read the official CERT-In Directions (28 Apr 2022), the FAQs (May 2022) and the 27 Jun 2022 extension
+from cert-in.org.in. The PDFs were fetched and their text extracted with macOS PDFKit. Directions (i)–(iv),
+Annexure I (20 incident types), Annexure II fields and FAQ Q30, Q35–Q37, Q40–Q43 are quoted or summarised from that
+text. Read the current retention job (`db/migrations/0009_deleted_sessions.sql`), the audit chain
+(`0001_core.sql`) and matrix rows D13-01, D13-10, D13-12, D09-19. `npx vitest run apps/api/test/architecture.test.ts`:
+22 passed.
+
+**Went wrong:** the first fetch returned unreadable PDF bytes; extracting locally fixed it. The first draft named a
+`MARKET_IN` variable and an existing `KmsPort`; neither exists, so the wording now says "launch checklist" and
+"not built yet".
+
+**Open:** owner decides (1) 180 days or the prompt's 1 year, (2) who the Point of Contact is; counsel confirms scope,
+the FAQ Q35/Q36 residency reading, and keeping security events after `delete_me`. Implementation is Wave 5A under
+D13-12. Nothing committed.
+
+## 2026-12-05 — ADR 0019 accepted with the owner's retention decision
+
+**Asked:** keep security events 1 year; crypto-shred the encrypted IP and device fields at 180 days and keep the
+rest of each row, pseudonymous, until 1 year; the database refuses under 180 days for identifying fields and under
+1 year for rows. Point of Contact stays open until before India launch. Then stop writing in this folder (the Wave
+5A builder is running), commit nothing, and move `research_notes/` to `~/echo-research/`.
+
+**Done:** ADR 0019 status is now Accepted. Decision 4 gives each day its own data key, wrapped through `KmsPort`;
+`SHRED_SECURITY_KEYS` destroys the key and nulls the sealed columns at 180 days; `PURGE_SECURITY_EVENTS` drops a
+monthly partition only after 365 days; `CHECK` rules enforce 180 and 365 and identifying days no greater than row
+days. The decision also updates the mutations and properties, adds `app.security_log_keys`, and replaces the env
+variable with two. The index row and the `docs/BACKLOG.md` line are updated. Moved
+`research_notes/Echo source register gap audit/` (and an empty folder from an earlier run) to
+`~/echo-research/research_notes/`. Neither was tracked by git, and nothing in the repo reads them.
+
+**Checked:** `npx vitest run apps/api/test/architecture.test.ts`: 22 passed.
+
+**Went wrong:** nothing.
+
+**Open:** counsel item added. Rows from day 181 to 365 rest on security interest, which GDPR allows (Art. 6(1)(f))
+but DPDP's s. 7 "legitimate uses" may not, so counsel says whether India needs a shorter row period or a per-person
+key destroyed at `delete_me`. Point of Contact open. `reports/Echo source register gap audit.md` stays in the repo
+(the earlier log entry points there). The advisor commits ADR 0019 at the boundary; nothing committed here.
+
 ## 2026-12-05 — Wave 5A slice 3: CI green on `f4f5e93`, D03-15 back to VERIFIED_100
 
 **Asked:** push slice 3 once the mutation run passes, confirm every GitHub Actions job is green, move D03-15 if the
@@ -1607,3 +1678,59 @@ verified). `PROJECT_REPORT.md` updated. Removed `~/.cache/echo-linux`, the tempo
 
 **Open:** slice 4 (daily loop, ADR 0018) and the rest of Wave 5A wait for the amended frozen prompt. The other
 session's ADR 0019 (CERT-In), ADR index, backlog and log entries are still uncommitted in the working tree, left for it.
+
+**Follow-up (2026-12-05):** `8b02314` (the D03-15 matrix move) is also green, CI run 47535185399, 13 of 13 jobs.
+Slice 3 is done; stopped before slice 4 as the owner asked. This note is left uncommitted in the working tree so that
+committing it does not start another CI round; it goes in with the next commit.
+
+## 2026-12-05 — Boundary after Wave 5A slice 3: review, ADRs 0019 to 0021, the world law map, the Big Three bar
+
+**Asked:** the owner asked for an independent review of Wave 5A so far, then for every decision taken while the
+builder ran to go into the repo before the rest of Wave 5A: the habit loop ("all six and make something new ...
+these should not clutter the UI"), card styles in 28 colours, the world law study ("map every country ... research
+very detailedly", then "do again for your confirmation"), the CERT-In log retention (1 year, identifying fields
+shredded at 180 days), and "everything should be Apple and Google and Meta standard".
+
+**Done (advisor):**
+- Committed the reviewer's report `docs/reviews/wave-5a-slices-1-3.md` (0 High, 4 Medium, 9 Low) and the other
+  session's ADR 0019 (CERT-In security log), as written.
+- Wrote ADR 0020 (the habit loop: seventeen mechanics, guardrails, standards, age assurance as a launch blocker, the
+  per-source data-use matrix) and ADR 0021 (card styles), and copied the approved design page to
+  `docs/design/card-styles.html`.
+- Imported the verified world law map to `docs/legal/GLOBAL_LAW_MAP.md`, with a table of where each of its twenty
+  rules lives in the matrix. The second research pass corrected the first: Chile starts 15 Oct 2027, Brazil's ECA
+  Digital does not name infinite scroll, and Texas SB 2420 has been enforceable since 4 Jun 2026. It also added
+  Turkey's under-15 law, Greece, the UAE child law, the EU KIDS Act proposal and India's 3-hour, 2-hour and 7-day
+  clocks.
+- Added 24 matrix controls:
+  - mechanics D01-20 to D01-34 (card styles is D01-33);
+  - D02-24 motion and haptics;
+  - models D06-23 to D06-26;
+  - legal D09-25 to D09-27;
+  - D14-15 contact invites.
+- Changed existing controls:
+  - D09-11 moved from `EXTERNAL_BLOCKED` to `NOT_STARTED` as the layered age-assurance port;
+  - D09-24 covers every mechanic;
+  - D13-12 follows ADR 0019.
+- Added crosswalk rows H1 to H11 and register-gap round 3 (14 sources).
+- Rewrote the backlog's reviewer list (test quality, the Big Three bar, ADR 0020's lines, per-source data use, the
+  review findings) and its Wave 5A list (review findings first; the three items done in slices 1 to 3 removed; age
+  assurance, the habit loop and card styles added).
+- Wrote the Big Three bar into `CLAUDE.md` and both templates of `docs/WORKFLOW.md`.
+- Added the law map's counsel questions to Part 8 of the brief.
+- Updated the score lines of `PROJECT_REPORT.md` and the brief, Part 2.
+
+**Checked:**
+- Both builder CI runs read on GitHub: 47532496682 on `f4f5e93` and 47535185399 on `8b02314`, each 13 of 13 jobs green.
+- `node scripts/matrix-score.ts --write`: 35 over 319 controls (96 verified, 28 partial, 180 not started, 15 external).
+- `npm run check` passed locally on this tree (crosswalk, matrix, ADR index, Vitest, Jest, build, audit with every scorecard category at 100).
+
+**Went wrong:**
+- The ADR number planned for card styles (0019) was taken by the CERT-In session, so card styles is 0021.
+- The CERT-In session and the reviewer worked in the same folder while the builder ran. Nothing collided: the builder
+  committed by name.
+
+**Open:**
+- The amended Wave 5A prompt goes to the builder after this commit's CI is green.
+- The owner names the CERT-In Point of Contact before the India launch.
+- Counsel's questions are in the brief, Part 8.

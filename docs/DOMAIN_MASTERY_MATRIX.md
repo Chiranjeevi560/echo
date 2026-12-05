@@ -25,27 +25,27 @@ sprint (see `CLAUDE.md`). First audit: 2026-12-02, at commit `9c737b4` plus the 
 <!-- scores:start -->
 | Domain | Controls | Verified | Partial | Not started | External | Score |
 |---|---|---|---|---|---|---|
-| D01 Product core and architecture | 19 | 14 | 0 | 5 | 0 | 74 |
-| D02 Native mobile craft and OS integration | 23 | 2 | 15 | 5 | 1 | 35 |
+| D01 Product core and architecture | 34 | 14 | 0 | 20 | 0 | 41 |
+| D02 Native mobile craft and OS integration | 24 | 2 | 15 | 6 | 1 | 33 |
 | D03 Web, edge and browser extension | 16 | 12 | 1 | 1 | 2 | 78 |
 | D04 Data platform and storage | 15 | 12 | 0 | 3 | 0 | 80 |
 | D05 Telemetry, identity graph and feature store | 16 | 9 | 0 | 7 | 0 | 56 |
-| D06 ML, taste graph, ranking and experimentation | 22 | 3 | 0 | 19 | 0 | 14 |
+| D06 ML, taste graph, ranking and experimentation | 26 | 3 | 0 | 23 | 0 | 12 |
 | D07 Advertising and commercial intelligence | 36 | 3 | 0 | 32 | 1 | 8 |
 | D08 Security and cryptography | 24 | 12 | 1 | 8 | 3 | 52 |
-| D09 Privacy engineering and legal compliance | 24 | 7 | 3 | 12 | 2 | 34 |
+| D09 Privacy engineering and legal compliance | 27 | 7 | 3 | 16 | 1 | 30 |
 | D10 Trust, safety and integrity | 18 | 8 | 1 | 8 | 1 | 47 |
 | D11 CI/CD, supply chain and quality | 24 | 10 | 3 | 10 | 1 | 47 |
 | D12 Reliability and disaster recovery | 15 | 2 | 1 | 10 | 2 | 16 |
 | D13 Observability and dashboards | 12 | 2 | 1 | 9 | 0 | 20 |
-| D14 Discovery, growth, SEO, GEO and ASO | 14 | 0 | 0 | 14 | 0 | 0 |
+| D14 Discovery, growth, SEO, GEO and ASO | 15 | 0 | 0 | 15 | 0 | 0 |
 | D15 Store release, FinOps, i18n and readiness | 17 | 0 | 2 | 12 | 3 | 5 |
-| **All** | 295 | 96 | 28 | 155 | 16 | **38** |
+| **All** | 319 | 96 | 28 | 180 | 15 | **35** |
 <!-- scores:end -->
 
 ## Owner decisions
 
-Recorded in `docs/adr/0006-owner-decisions-and-hexagonal-architecture.md`: adults only (D09-11 stays blocked);
+Recorded in `docs/adr/0006-owner-decisions-and-hexagonal-architecture.md`: adults only (D09-11 was blocked; ADR 0020 makes the age-assurance port a launch blocker to build);
 Topics and Protected Audience dropped (D07-15); `/v1` is permanent (D01-06); the web budget is 15 KB gzip (D03-01).
 Two conflicts there still need the owner: unavoidable store and domain costs versus "$0 a month", and Android
 notification access versus automatic capture (ADR 0007).
@@ -73,6 +73,21 @@ notification access versus automatic capture (ADR 0007).
 | D01-17 | Posting score that never punishes | Days with a post add to a score on the You page; one free restore a week; no loss-shaming text; never shown to others or ranked; off for anyone under 18 (Echo is adults only, ADR 0006); removed by `app.delete_me()` and included in `app.export_me()` (tests) | NOT_STARTED | P2 | Added by ADR 0018 (2026-12-05). Gap: Wave 5A. |
 | D01-18 | Several posts a day, one feed card | A person may post more than once a day; the Friends feed shows one card per friend per local day with that day's posts stacked; replaces the one-card-a-day database rule (D06-04) in the same commit, with a forced-race test | NOT_STARTED | P2 | Added by ADR 0018 (2026-12-05). Gap: Wave 5A. |
 | D01-19 | Today and All cards wallets | Every posted card appears in its owner's Today wallet (that local day only, empty at the next local midnight by `app.clock()`) and All cards wallet (kept until deleted); both private by row-level security (cross-user test); deleting from either removes the card from the Friends feed, collisions and share pages, with the five-second undo; leaving Today at midnight never deletes; included in `app.export_me()` and removed by `app.delete_me()` (tests) | NOT_STARTED | P2 | Added by ADR 0018 decision 9 (2026-12-05). Gap: Wave 5A. |
+| D01-20 | Friend streaks | Two friends who both post on the same local day (`app.clock()`) extend a shared streak shown only to the two of them; one free restore a week; no copy shames a loss; ends cleanly on a block or unfriend (tests, including a race where both post at midnight) | NOT_STARTED | P2 | Added by ADR 0020 (2026-12-05). Gap: Wave 5A. |
+| D01-21 | Reactions | "Echoed your card": one reaction per person per card, notified under D02-23, removable, gone with `delete_me` and on a block (tests) | NOT_STARTED | P2 | Added by ADR 0020 (2026-12-05). Gap: Wave 5A. |
+| D01-22 | The 9 PM collision reveal | Collisions found during the day are held and revealed together in the 9 PM summary (D01-16), with no earlier hint that one exists | NOT_STARTED | P2 | Added by ADR 0020 (2026-12-05). Gap: Wave 5A. |
+| D01-23 | Milestones | Posting-score milestones at 7, 30, 100 and 365 days produce a private card the person may share; never shown to others unless shared | NOT_STARTED | P2 | Added by ADR 0020 (2026-12-05). Gap: Wave 5A. |
+| D01-24 | Weekly recap and monthly Wrapped | Built only from the person's own All cards wallet (D01-19), private until shared; no ads inside unless D07-25 applies; reproducible from the wallet (test) | NOT_STARTED | P2 | Added by ADR 0020 (2026-12-05). Gap: Wave 5A. |
+| D01-25 | Daily rings | Three rings (Post, React, Collide) on the Tonight tab icon fill from the day's real actions and reset at local midnight; the only badge-like element besides the one allowed dot | NOT_STARTED | P2 | Added by ADR 0020 (2026-12-05). Gap: Wave 5A. |
+| D01-26 | Rare cards from real data | A special finish earned by a real event in the person's own captures (a first listen to an artist, a 100th play, a 3 AM session); never random, never sold; the rule for each finish is documented and tested | NOT_STARTED | P2 | Added by ADR 0020 (2026-12-05). Gap: Wave 5A. |
+| D01-27 | Taste sky | The You header shows one small ring per posted card, drawn from the All cards wallet; deleting a card removes its ring | NOT_STARTED | P2 | Added by ADR 0020 (2026-12-05). Gap: Wave 5A. |
+| D01-28 | On this day | A memory card from the All cards wallet on the anniversary of a post; off with one switch; never shows a deleted card | NOT_STARTED | P2 | Added by ADR 0020 (2026-12-05). Gap: Wave 5A. |
+| D01-29 | Waves | When three or more friends post the same item within the window, each of them sees a Wave on the Friends feed; block and mute respected between every pair (tests) | NOT_STARTED | P2 | Added by ADR 0020 (2026-12-05). Gap: Wave 5A. |
+| D01-30 | The 9 PM guess | Before the reveal, a person may guess a friend's top moment of the day; the result is private to the two of them; no score is shown to others | NOT_STARTED | P2 | Added by ADR 0020 (2026-12-05). Gap: Wave 5A. |
+| D01-31 | Festival card frames | Free seasonal frames by the person's locale and calendar; no fake countdown or scarcity copy (D09-24) | NOT_STARTED | P2 | Added by ADR 0020 (2026-12-05). Gap: Wave 5A. |
+| D01-32 | The post reward moment | Posting plays a ring pulse, a haptic and a sound on the same frame (audio-haptic causality, harmony, utility); respects silent mode, reduced motion and the haptics switch | NOT_STARTED | P2 | Added by ADR 0020 (2026-12-05). Gap: Wave 5A. |
+| D01-33 | Card styles | Filled and Outline in the 28 colours of ADR 0021; a default in Settings and a per-card switch; the choice is stored with the card, exported and deleted with it; every colour passes WCAG 2.2 contrast in both styles and themes (test); matches `docs/design/card-styles.html` | NOT_STARTED | P2 | Added by ADR 0021 (2026-12-05). Gap: Wave 5A. |
+| D01-34 | Habit guardrails | Every ADR 0020 mechanic has its own flag (on by default, ADR 0015), an A/B test against D1, D7 and D30 retention with the "worth it?" guardrail and a stop rule; no new tab; at most one badge dot in the whole app; a check fails if a mechanic adds a tab or a second dot | NOT_STARTED | P2 | Added by ADR 0020 (2026-12-05). Gap: Wave 5A. |
 
 ## D02 — Native mobile craft and OS integration
 
@@ -101,6 +116,7 @@ notification access versus automatic capture (ADR 0007).
 | D02-21 | Platform UI craft | iOS: Liquid Glass only on the floating control layer with Reduce Transparency, Increase Contrast and Reduce Motion fallbacks; Android: edge-to-edge insets and Predictive Back on every stack, sheet and drawer; checked on native builds | PARTIAL | P3 | Wave 2C (ADR 0013 §5, §6): glass only on the tab bar and Ghost Mode with Reduce Transparency and Increase Contrast fallbacks (`apps/mobile/src/look.tsx`, `test/look.test.tsx`; web `e2e/web.spec.ts` checks no other element blurs); Android Predictive Back on, checked by `scripts/native-check.ts`. Not seen on a native build. |
 | D02-22 | OS surfaces and native vitals | Widget, 9 PM Live Activity and App Intents on iOS; MetricKit on iOS and JankStats, Baseline Profiles and Macrobenchmark on Android report launch, hang and frame metrics against budgets | NOT_STARTED | P3 | Added from `docs/BIGTECH_MASTER_PROMPT.md` (crosswalk 2026-12-04). Gap: nothing built. |
 | D02-23 | Notification policy | One notification per draft batch, never per draft; at most 5 a day across all types (a chosen friend's collision excepted); none in quiet hours (22:30 to 08:00 local by default, editable); after 3 ignored in a row batches stop notifying until Echo is opened; every type switchable in Echo and in system Settings; no sensitive item named in any text; property tests on the cap and quiet hours | NOT_STARTED | P2 | Added by ADR 0018 (2026-12-05). Gap: Wave 5A. |
+| D02-24 | Motion and haptics standard | Every animation is an interruptible spring that starts from the on-screen value and carries gesture velocity (WWDC Designing Fluid Interfaces, Material 3 motion); haptics follow Apple HIG and Core Haptics and Android's haptics principles; reduced motion swaps motion for cross-fades; checked by tests on the web build and by hand on devices | NOT_STARTED | P2 | Added by ADR 0020 (2026-12-05). Gap: Wave 5A. |
 
 ## D03 — Web, edge and browser extension
 
@@ -190,6 +206,10 @@ notification access versus automatic capture (ADR 0007).
 | D06-20 | ML security | Poisoning, evasion, membership-inference and model-extraction tests for every serving model, mapped to the OWASP ML Security Top 10 and NIST AI 100-2 | NOT_STARTED | P3 | Added from `docs/standards/BIG_THREE_PARITY.md` E10 (2026-12-05). Gap: Wave 3. |
 | D06-21 | Network-effect experiments | Social features are tested with graph cluster randomization; a simulated spillover test shows person-level assignment is biased and cluster assignment is not | NOT_STARTED | P3 | Added from `docs/standards/BIG_THREE_PARITY.md` E12 (2026-12-05). Gap: Wave 3. |
 | D06-22 | Trio | Three friends with matching taste found with the same debiasing as Duo; mutual reveal by all three, block exclusion between any pair, 30-day cooldown; one notification type | NOT_STARTED | P2 | Added by ADR 0018 (2026-12-05). Gap: Wave 3. |
+| D06-23 | Echoes: influence credit | "Rahul started Prison Break after your card": credited only when a friend saw the card before starting the same item, by a tested heuristic first (Rules of ML #1); visible only to the two people; never for a blocked or muted pair | NOT_STARTED | P2 | Added by ADR 0020 (2026-12-05). Gap: Wave 5A. |
+| D06-24 | Taste labels | Monthly labels such as "Night-owl listener" from a documented, tested heuristic over the person's own captures; each label says why (DSA Art. 27 spirit); private unless shared; the person can hide any label | NOT_STARTED | P2 | Added by ADR 0020 (2026-12-05). Gap: Wave 5A. |
+| D06-25 | Duo chemistry | A level that grows with a Duo's shared activity over time; needs Duo (D06-08); private to the pair; ends on a block | NOT_STARTED | P2 | Added by ADR 0020 (2026-12-05). Gap: Wave 3, with Duo. |
+| D06-26 | Rules of ML discipline | Every model-backed mechanic launches as a heuristic, logs its features, ships a model only after an A/B win, and has training-serving skew checks and a model card (Google Rules of Machine Learning; D06-21) | NOT_STARTED | P2 | Added by ADR 0020 (2026-12-05). Gap: Wave 5A. |
 
 ## D07 — Advertising and commercial intelligence
 
@@ -277,7 +297,7 @@ All of D07 sits behind the ADR 0003 limits: consent, GPC, no sensitive, health o
 | D09-08 | Full erasure | Deleting an account removes every row of the person | VERIFIED_100 | P1 | `rls.test.ts` erasure test |
 | D09-09 | Account deletion in the phone app | Delete Account in the app, with step-up; public web page for deletion requests | PARTIAL | P1 | Correction: the phone app always had Delete Account, but it failed five minutes after sign-in (no step-up). Now works in development builds (e2e) and `/delete-account` is public. Store builds still need phone passkeys (D08-08) |
 | D09-10 | Adults only | Database refuses anyone under 18 | VERIFIED_100 | P1 | `rls.test.ts`; age is self-declared (E-15) |
-| D09-11 | Verified age or parental consent | DPDP Rule 10 compliant age assurance | EXTERNAL_BLOCKED | P2 | Product owner and counsel decision |
+| D09-11 | Verified age (layered age-assurance port) | Adults only (ADR 0006), shown not declared: store signal first (Apple Declared Age Range, Google Play Age Signals), then the 18+ declaration, then stronger checks where a market requires them (ISO/IEC 27566-1); any internal sign of a minor overrides the store signal and stops processing; age data walled off from ML, analytics and ads and deleted after use; a port with a local fake; no ADR 0020 mechanic reaches a person whose adulthood is not established (tests) | NOT_STARTED | P2 | Launch blocker by ADR 0020 decision 6 (2026-12-05), was EXTERNAL_BLOCKED on a decision; the decision stands, the build starts. Gap: Wave 5A first; vendors need the owner. |
 | D09-12 | Grievance tickets | `GRV-YYYYMMDD-XXXX` ids; 24 h, 72 h and 15 day timers | NOT_STARTED | P2 | None |
 | D09-13 | DSA statements of reasons | Generated on every moderation action with legal hold and a 14-day appeal | NOT_STARTED | P2 | None |
 | D09-14 | DMCA notice and action | Sworn notice, takedown, counter-notice | NOT_STARTED | P2 | None |
@@ -290,7 +310,10 @@ All of D07 sits behind the ADR 0003 limits: consent, GPC, no sensitive, health o
 | D09-21 | Purpose check at the data-access boundary | Every read, write and outbound call names its purpose, and one without the matching consent is refused before any I/O (the pattern of Meta's Policy Zones); mutation-tested | NOT_STARTED | P2 | Added from `docs/legal/SESSION_SIGNALS.md` §5 (2026-12-04). Gap: Wave 3, before ads in Wave 4. |
 | D09-22 | DPDP Consent Manager port | Rule 4: a port, a local fake and a signed webhook; a withdrawal through a Consent Manager acts exactly like one made in Echo | NOT_STARTED | P2 | Added from `docs/legal/SESSION_SIGNALS.md` §5 (2026-12-04). Gap: Wave 5A. |
 | D09-23 | Notices in Indian languages | Privacy notice and consent text in English and the Eighth Schedule languages (DPDP s. 5(3)), Telugu, Hindi, Tamil and Kannada first; a check fails on a missing language key | NOT_STARTED | P2 | Added from `docs/legal/SESSION_SIGNALS.md` §5 (2026-12-04). Gap: Wave 5A; texts after counsel (D09-18). |
-| D09-24 | Dark-pattern audit | Every consent, purchase, subscription and notification flow, and the posting score (ADR 0018), checked against India's 13 listed dark patterns (CCPA guidelines 2023) and EDPB deceptive-design guidance; refusing is as easy as accepting and nothing is preselected (tests); a yearly self-audit record | NOT_STARTED | P2 | Added from `docs/standards/BIG_THREE_PARITY.md` L4 (2026-12-05). Gap: Wave 5A. |
+| D09-24 | Dark-pattern audit | Every consent, purchase, subscription and notification flow, the posting score (ADR 0018) and every ADR 0020 mechanic, checked against India's 13 listed dark patterns (CCPA guidelines 2023) and EDPB deceptive-design guidance; refusing is as easy as accepting and nothing is preselected (tests); a yearly self-audit record | NOT_STARTED | P2 | Added from `docs/standards/BIG_THREE_PARITY.md` L4 (2026-12-05). Gap: Wave 5A. |
+| D09-25 | Global law map and market entry gate | `docs/legal/GLOBAL_LAW_MAP.md` lists each market's duties; a market opens only when its row's duties are met and its representatives and registrations exist; volatile items refreshed monthly; a check fails if a market is enabled without its row marked ready | NOT_STARTED | P2 | Added by ADR 0020 (2026-12-05). Gap: Wave 5A. |
+| D09-26 | Per-source data-use matrix | Every captured item carries its source; the purpose check (D09-21) refuses uses the source forbids: no Spotify data in model training or ad targeting, Apple Music art in playback contexts only; tests per source | NOT_STARTED | P2 | Added by ADR 0020 (2026-12-05). Gap: Wave 5A. |
+| D09-27 | Capture within store rules | Now-playing capture never collects which other apps a person uses for analytics or ads (Apple 5.1.2(iv)); capture stays on the local fake until counsel answers law map question 17 | NOT_STARTED | P2 | Added by ADR 0020 (2026-12-05). Gap: Wave 5A. |
 
 ## D10 — Trust, safety and integrity
 
@@ -379,7 +402,7 @@ All of D07 sits behind the ADR 0003 limits: consent, GPC, no sensitive, health o
 | D13-09 | Audit chain verification | One call verifies the whole chain | PARTIAL | P2 | Verified in tests; no endpoint |
 | D13-10 | Log retention and access | Retention period and who may read logs, enforced | NOT_STARTED | P2 | None |
 | D13-11 | In-app feedback | A feedback entry in both apps sends app version, OS and a redacted log; test proves no personal data leaves unredacted | NOT_STARTED | P2 | Added from `docs/BIGTECH_MASTER_PROMPT.md` (crosswalk 2026-12-04). Gap: nothing built. |
-| D13-12 | CERT-In readiness | Server clocks synced to NIC or NPL time sources; security logs kept 180 days and producible in India; a 6-hour incident report drill (with D09-19); a point of contact recorded | NOT_STARTED | P2 | Added from `docs/standards/BIG_THREE_PARITY.md` L3 (2026-12-05). Gap: Wave 5A; the contact needs the owner. |
+| D13-12 | CERT-In readiness | Server clocks synced to NIC or NPL time sources; a separate security log in India (ADR 0019): identifying fields crypto-shredded at 180 days, pseudonymous rows kept 1 year (also DPDP Rule 8(3)), both floors enforced by the database; a 6-hour incident report drill (with D09-19); a point of contact recorded | NOT_STARTED | P2 | Added from `docs/standards/BIG_THREE_PARITY.md` L3 (2026-12-05). Gap: Wave 5A; the contact needs the owner. |
 
 ## D14 — Discovery, growth, SEO, GEO and ASO
 
@@ -399,6 +422,7 @@ All of D07 sits behind the ADR 0003 limits: consent, GPC, no sensitive, health o
 | D14-12 | Review prompt | Only at a delight moment, never at launch or after an error | NOT_STARTED | P3 | None |
 | D14-13 | Gated push | Push throttled by measured uplift | NOT_STARTED | P3 | None |
 | D14-14 | Referrals | Referral attribution with abuse caps | NOT_STARTED | P3 | None |
+| D14-15 | Contact-based invites | At sign-up, after a prominent disclosure (Apple 5.1.1, Play User Data policy), contacts are hashed on the device and matched; numbers of people who are not users are never stored; unmatched hashes deleted at once (tests) | NOT_STARTED | P2 | Added by ADR 0020 (2026-12-05). Gap: Wave 5A. |
 
 ## D15 — Store release, FinOps, i18n and readiness
 

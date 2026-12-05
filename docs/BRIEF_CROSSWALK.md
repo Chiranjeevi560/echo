@@ -295,3 +295,22 @@ Added 2026-12-05 at the Wave 2C to 5A boundary, from the owner's decision record
 | L6 | Duo (Taste Twin renamed) and Trio, with anti-stalking and block exclusion | D06-08, D06-22, D10-06, D10-15 | 3 |
 | L8 | Today and All cards wallets; every posted card deletable | D01-19, D02-07 | 5A |
 | L7 | Notifications trimmed by measured uplift | D06-15, D14-13 | Later |
+
+## The habit loop (ADR 0020), card styles (ADR 0021) and the global law map
+
+Added 2026-12-05 at the Wave 5A boundary (after slice 3), from the owner's decisions recorded in ADRs 0020 and 0021
+and the verified `docs/legal/GLOBAL_LAW_MAP.md`.
+
+| Ref | Brief item | Controls or ADR | Wave |
+|---|---|---|---|
+| H1 | Layered age assurance as a launch blocker; no habit mechanic reaches an unverified adult | D09-11, ADR 0020 | 5A |
+| H2 | Friend streaks, reactions, milestones, the 9 PM reveal and guess | D01-20, D01-21, D01-22, D01-23, D01-30 | 5A |
+| H3 | Weekly recap, monthly Wrapped, On this day, taste sky | D01-24, D01-27, D01-28 | 5A |
+| H4 | Daily rings, rare cards from real data, Waves, festival frames, the post reward moment | D01-25, D01-26, D01-29, D01-31, D01-32 | 5A |
+| H5 | Guardrails: one flag and one A/B test per mechanic with a "worth it?" guardrail, no new tab, at most one badge dot, the dark-pattern audit | D01-34, D09-24 | 5A |
+| H6 | Motion and haptics to Apple, Google and Meta practice | D02-24 | 5A |
+| H7 | Echoes and taste labels, heuristics first under the Rules of ML; Duo chemistry with Duo | D06-23, D06-24, D06-26, D06-25 | 5A |
+| H8 | Contact-based invites with hashed matching and no storage of non-users | D14-15 | 5A |
+| H9 | Card styles: Filled and Outline in 28 colours | D01-33, ADR 0021 | 5A |
+| H10 | Global law map and market entry gate; per-source data use; capture within store rules | D09-25, D09-26, D09-27 | 5A |
+| H11 | CERT-In security log: 1 year, identifying fields shredded at 180 days | D13-12, ADR 0019 | 5A |

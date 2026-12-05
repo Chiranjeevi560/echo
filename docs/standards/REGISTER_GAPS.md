@@ -108,3 +108,25 @@ Tier 1 file pins its source's version and date when it is created.
 
 Totals for round 2: about 190 sources accepted into the register (most as Tier 2 or 3), 6 corrections to the
 report, 4 rejected groups, 12 new matrix controls.
+
+## Round 3: the habit loop and the world law map (2026-12-05), Wave 5A boundary
+
+Sources the owner's question "on which standard?" showed the register was missing, and sources from the verified
+world law map. All accepted; each is a gap in the register until it is imported (D11-23, D11-24).
+
+| Source | Verdict | Correction or reason | Wave |
+|---|---|---|---|
+| WWDC 2018 "Designing Fluid Interfaces" | Accept (tier 2) | Interruptible springs, velocity handoff, momentum projection; D02-24 | 5A |
+| Material 3 motion | Accept | Google's motion system for Android and web; D02-24 | 5A |
+| Apple HIG "Playing haptics" and Core Haptics | Accept | Haptic patterns and when to play them; D02-24, D01-32 | 5A |
+| Android haptics design principles | Accept | Android's haptic guidance; D02-24 | 5A |
+| WWDC 2019 "Designing Audio-Haptic Experiences" | Accept (tier 2) | Causality, harmony and utility; D01-32 | 5A |
+| Google "Rules of Machine Learning" | Accept | Heuristics first, logged features, skew checks; D06-26 | 5A |
+| EU DSA Art. 27 and 38 | Accept | Recommender transparency; Echo is exempt as a small enterprise today but builds to it; D06-24 | 5A |
+| Apple App Review 5.1.1 and Google Play User Data policy (contacts) | Accept | Prominent disclosure, hashed upload, no storage of non-users; D14-15 | 5A |
+| Apple App Review 5.1.2(iv) | Accept | No collection of which other apps a person uses for analytics or ads; D09-27 | 5A |
+| Spotify Developer Terms v10 | Accept | No model training or ad targeting on Spotify data; extended quota at 250,000 MAU; D09-26 | 5A |
+| ISO/IEC 27566-1:2025 | Accept | Age assurance framework; D09-11 | 5A |
+| Apple Declared Age Range and Google Play Age Signals | Accept | Store age signals; Play's is in beta and bars use for ads, profiling or analytics; D09-11 | 5A |
+| C2PA specification | Accept | Provenance for AI card art; D10-17 | 5A |
+| DPDP Rules 2025, Rule 8(3) | Accept | Processing logs at least one year; meets ADR 0019's row period | 5A |

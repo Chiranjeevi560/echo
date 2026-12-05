@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Echo Card Styles</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Instrument+Sans:wght@400..700&display=swap">
+<style>
+/* VOICE: calm product spec, the owner's design decision made visible
+   IDEA: a watch-face picker; every colour is a real Echo card in two styles
+   PICTURE: one large live card you can switch, then the full 28-colour wall
+   COLOUR and TYPE: Echo's own prototype tokens, Bricolage Grotesque + Instrument Sans
+   LAYOUT: preview and picker first, families below, rules last */
+:root{color-scheme:light dark;
+--bg:light-dark(#dfe7ea,#0a1318);--screen:light-dark(#eef3f4,#101c23);--surface:light-dark(#ffffff,#1a2a33);
+--fg:light-dark(#14232b,#eaf1f3);--muted:light-dark(#4c5f69,#a3b5bd);--line:light-dark(#c9d5da,#2c404b);
+--focus:light-dark(#2446c8,#9db2ff);--action:light-dark(#14232b,#eaf1f3);--on-action:light-dark(#ffffff,#14232b);
+--display:"Bricolage Grotesque",system-ui,sans-serif;--body:"Instrument Sans",system-ui,sans-serif}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--fg);font:400 16px/1.55 var(--body);overflow-x:clip}
+h1,h2,h3{font-family:var(--display);font-weight:700;letter-spacing:-.02em;line-height:1.05;text-wrap:balance;margin:0}
+h1{font-size:clamp(32px,5vw,48px)}h2{font-size:clamp(24px,3vw,32px)}h3{font-size:17px;letter-spacing:-.01em}
+.band{padding:clamp(28px,4vw,56px) max(5vw,16px)}.wrap{max-width:1180px;margin:0 auto}
+.muted{color:var(--muted)}
+.hero{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:clamp(20px,4vw,48px);align-items:center;margin-top:24px}
+.stage{background:var(--screen);border:1px solid var(--line);border-radius:28px;padding:clamp(16px,3vw,32px);display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.stage figure{margin:0}.stage figcaption{font-size:13px;color:var(--muted);margin-top:8px}
+.picker h3{margin:22px 0 10px}
+.seg{display:inline-flex;background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:4px}
+.seg button{font:600 15px var(--body);border:0;background:none;color:var(--fg);padding:10px 20px;min-height:44px;border-radius:999px;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--action);color:var(--on-action)}
+.dots{display:grid;grid-template-columns:repeat(auto-fill,minmax(44px,1fr));gap:8px;max-width:420px}
+.dot{width:44px;height:44px;border-radius:50%;border:1px solid var(--line);cursor:pointer;padding:0;position:relative}
+.dot[aria-pressed=true]{outline:3px solid var(--focus);outline-offset:3px}
+button:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
+.name{font:700 22px var(--display);margin-top:16px}.hex{font-size:14px;color:var(--muted)}
+.fam{margin-top:36px}.fam h3{margin-bottom:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:18px}
+.item{background:var(--surface);border:1px solid var(--line);border-radius:20px;padding:12px}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.label{display:flex;justify-content:space-between;align-items:baseline;margin-top:10px;font-weight:600}
+.label span{font-weight:400;font-size:13px;color:var(--muted);white-space:nowrap}
+.tag{font-size:12px;font-weight:600;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:1px 8px;margin-left:6px}
+svg.card{display:block;width:100%;height:auto}
+.rules{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;margin-top:20px}
+.rule{background:var(--surface);border:1px solid var(--line);border-radius:20px;padding:18px 20px}
+.rule p{margin:6px 0 0;color:var(--muted)}
+footer{font-size:13px;color:var(--muted)}
+@media(max-width:760px){.hero{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:no-preference){svg.card{transition:transform .25s cubic-bezier(.2,.8,.2,1)}.stage svg.card:hover{transform:translateY(-3px)}}
+</style>
+</head>
+<body>
+<main>
+<section class="band"><div class="wrap">
+<h1>Echo card styles: Filled and Outline, in 28 colours</h1>
+<p class="muted" style="max-width:62ch;margin:12px 0 0">Owner decision, 5 December 2026. Every card can be Filled or Outline, like a watch face with a bold and an outline version. Pick a default in You → Settings, or switch it for one card when posting.</p>
+<div class="hero">
+<div class="stage" id="stage"></div>
+<div class="picker">
+<h3>Style</h3>
+<div class="seg" role="group" aria-label="Card style"><button id="sF" aria-pressed="true">Filled</button><button id="sO" aria-pressed="false">Outline</button></div>
+<h3>Colour</h3>
+<div class="dots" id="dots" role="group" aria-label="Card colour"></div>
+<div class="name" id="nm"></div><div class="hex" id="hx"></div>
+</div>
+</div>
+</div></section>
+<section class="band" style="background:var(--screen)"><div class="wrap">
+<h2>All 28 colours</h2>
+<p class="muted" style="margin:8px 0 0">Each colour is shown as Filled (left) and Outline (right). Prototype colours stay the defaults for their kind of moment.</p>
+<div id="fams"></div>
+</div></section>
+<section class="band"><div class="wrap">
+<h2>Rules for the builder</h2>
+<div class="rules">
+<div class="rule"><h3>Where people choose</h3><p>A default style and colour in You → Settings; both can be switched for one card while posting. Friends see the style and colour the author chose.</p></div>
+<div class="rule"><h3>Outline cards</h3><p>Border, rings and the big number are drawn as lines in the card colour on a dark card. Small text (song, artist, time) stays solid so it reads.</p></div>
+<div class="rule"><h3>Dark colours</h3><p>Black and Navy outlines sit on a light card, because dark lines vanish on a dark card. Filled White has a thin edge so it shows on white screens.</p></div>
+<div class="rule"><h3>Readability</h3><p>Every colour passes WCAG contrast in both styles, in light and dark mode, checked by tests. A colour that fails is adjusted slightly, never dropped without telling the owner.</p></div>
+<div class="rule"><h3>Free</h3><p>Both styles and all 28 colours are free. Paid themes, if they come later, are separate (ADR 0017).</p></div>
+<div class="rule"><h3>Timing</h3><p>Recorded in ADR 0021 and matrix control D01-33; built in Wave 5A.</p></div>
+</div>
+<footer style="margin-top:28px">Sample card text (“7 plays in a row”, Husn by Anuv Jain) is from the prototype.</footer>
+</div></section>
+</main>
+<script>
+{
+const FAM=[["Warm",[["Coral","#FF8474",1],["Clay","#E0A084"],["Peach","#F4B79A"],["Apricot","#F0C58C"],["Honey","#F5C043",1],["Butter","#EFE0A0"]]],
+["Pink and purple",[["Blush","#F2B5C4"],["Rose","#E7A3AB"],["Orchid","#D6AAD6"],["Mauve","#C3A0BC"],["Lilac","#C4B3F2"],["Periwinkle","#95ACFF",1]]],
+["Blue and green",[["Denim","#8FA7CB"],["Sky","#8FC8EC"],["Glacier","#BCDDEB"],["Teal","#7FC3C0"],["Seafoam","#B3E2D4"],["Mint","#9FDCC8"]]],
+["Green and earth",[["Jade","#62CD9B",1],["Pistachio","#C3DA9E"],["Sage","#A9C49F"],["Sand","#E6CDA3"],["Cocoa","#C6A58E"],["Stone","#C8C4BB"]]],
+["Classics",[["White","#F5F5F2"],["Grey","#A7A9AC"],["Navy","#2E3F66"],["Black","#1C1C1E"]]]];
+const ALL=FAM.flatMap(f=>f[1]);
+const NIGHT="#141A22",PAPER="#F5F5F2",INK="#1A1714";
+const isDark=h=>{const n=parseInt(h.slice(1),16);return (0.299*(n>>16)+0.587*(n>>8&255)+0.114*(n&255))<110};
+let uid=0;
+function card(hex,outline){
+  const id="c"+(uid++);
+  const dk=isDark(hex);
+  const bg=outline?(dk?PAPER:NIGHT):hex;
+  const line=outline?hex:(dk?PAPER:INK);
+  const edge=outline?`stroke="${hex}" stroke-width="2"`:(hex==="#F5F5F2"?`stroke="#8A8A8E" stroke-opacity=".5" stroke-width="1.5"`:"");
+  const rings=[18,40,62,84,106,128].map(r=>`<circle cx="240" cy="58" r="${r}"/>`).join("");
+  const big=outline?`fill="none" stroke="${hex}" stroke-width="1.6"`:`fill="${line}"`;
+  return `<svg class="card" viewBox="0 0 300 190" role="img" aria-label="${outline?"Outline":"Filled"} card"><clipPath id="${id}"><rect width="300" height="190" rx="20"/></clipPath>
+<rect x="1" y="1" width="298" height="188" rx="20" fill="${bg}" ${edge}/>
+<g clip-path="url(#${id})" fill="none" stroke="${line}" stroke-opacity="${outline?1:.2}" stroke-width="${outline?1.6:9}">${rings}</g>
+<text x="20" y="34" font-family="Instrument Sans,system-ui" font-size="13" font-weight="600" fill="${line}">✓ Verified</text>
+<text x="20" y="112" font-family="Bricolage Grotesque,system-ui" font-size="62" font-weight="800" ${big}>7</text>
+<text x="20" y="136" font-family="Bricolage Grotesque,system-ui" font-size="18" font-weight="700" ${outline?`fill="none" stroke="${hex}" stroke-width=".9"`:`fill="${line}"`}>plays in a row</text>
+<text x="20" y="162" font-family="Bricolage Grotesque,system-ui" font-size="15" font-weight="700" fill="${line}">Husn</text>
+<text x="20" y="178" font-family="Instrument Sans,system-ui" font-size="12" fill="${line}">Anuv Jain</text></svg>`;
+}
+document.getElementById("fams").innerHTML=FAM.map(([f,cs])=>`<div class="fam"><h3>${f}</h3><div class="grid">${cs.map(([n,h,p])=>`<div class="item"><div class="pair">${card(h,0)}${card(h,1)}</div><div class="label"><div>${n}${p?'<span class="tag">prototype</span>':""}</div><span>${h}</span></div></div>`).join("")}</div></div>`).join("");
+let cur=0,out=false;
+const stage=document.getElementById("stage"),dots=document.getElementById("dots"),sF=document.getElementById("sF"),sO=document.getElementById("sO");
+dots.innerHTML=ALL.map(([n,h],i)=>`<button class="dot" data-i="${i}" style="background:${h}" aria-label="${n}" aria-pressed="${i===0}"></button>`).join("");
+function show(){
+  const [n,h]=ALL[cur];
+  stage.innerHTML=`<figure>${card(h,0)}<figcaption>Filled${!out?" · selected":""}</figcaption></figure><figure>${card(h,1)}<figcaption>Outline${out?" · selected":""}</figcaption></figure>`;
+  document.getElementById("nm").textContent=n;document.getElementById("hx").textContent=h;
+  sF.setAttribute("aria-pressed",String(!out));sO.setAttribute("aria-pressed",String(out));
+  dots.querySelectorAll(".dot").forEach((d,i)=>d.setAttribute("aria-pressed",String(i===cur)));
+}
+dots.addEventListener("click",e=>{const b=e.target.closest(".dot");if(b){cur=+b.dataset.i;show()}});
+sF.addEventListener("click",()=>{out=false;show()});sO.addEventListener("click",()=>{out=true;show()});
+show();
+}
+</script>
+</body>
+</html>

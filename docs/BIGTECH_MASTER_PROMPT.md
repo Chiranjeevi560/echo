@@ -92,10 +92,11 @@ thing within 72 hours their cards stack into a **Friend Collision**.
 
 ## Part 2. Where Echo stands today (from the repository, 2026-12-04)
 
-Computed by `npm run matrix -- --write`: **37 / 100** over 295 controls (95 verified, 29 partial, 155 not started,
-16 external), as of 2026-12-05. It was 46 over 227 until the crosswalk (Part 13) added 19 controls for brief items
+Computed by `npm run matrix -- --write`: **35 / 100** over 319 controls (96 verified, 28 partial, 180 not started,
+15 external), as of 2026-12-05. It was 46 over 227 until the crosswalk (Part 13) added 19 controls for brief items
 nothing tracked, 44 over 247 until ADR 0017 and the standards register added 41 more, 39 after the Wave 2C review
-moved D03-15 back to partial, and 37 once ADR 0018 (the daily loop and the wallets) added 7; each drop from new controls is the
+moved D03-15 back to partial, 37 once ADR 0018 (the daily loop and the wallets) added 7, 38 when Wave 5A slice 3 verified D03-15 again, and 35 once ADRs
+0020 and 0021 (the habit loop, age assurance, card styles) and the world law map added 24; each drop from new controls is the
 scoreboard becoming complete, not lost work. The domain table below is the pre-crosswalk snapshot. This is *coverage of the whole plan*, not quality. Quality per wave is the wave scorecard
 (Wave 2B: 100 on CI run 47226794192 after the close-out, for what CI measures; see Part 13 for which rows that proves). Re-run the matrix for the current number; this table is a snapshot.
 
@@ -616,6 +617,7 @@ with the exact owner action. Build the code side behind ports now (autonomy rule
 | Company type, D-U-N-S, CERT-In point of contact | Owner with counsel | Before store submission |
 | TRAI DLT registration, only if Echo sends SMS | Owner | Before the first SMS |
 | Session-signal and monetization questions (`docs/legal/SESSION_SIGNALS.md` §6, `docs/MONETIZATION_ENGINE.md` §15) | Counsel | Before Wave 3 serves signals |
+| The 19 questions of the world law map (`docs/legal/GLOBAL_LAW_MAP.md`), first: now-playing capture under Apple 5.1.2(iv) and Spotify's terms (Q17), whether an 18+ app with working age assurance is outside the minors' codes (Q7), age-verification methods without storing ID (Q5), ECHO and DUO trademarks (Q18); plus ADR 0019's security-log points and ADR 0020's streaks under the EU KIDS Act | Counsel | Before capture ships beyond the local fake; the rest before 13 May 2027 |
 
 ---
 
