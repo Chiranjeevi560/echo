@@ -1949,3 +1949,66 @@ the 8 mutation shards, 470 of 470 caught, the web half-pixel ring mutant include
 
 **Open:** the pgvector recall test is skipped on this Mac (no pgvector in Homebrew's Postgres); CI installs pgvector
 and runs it. Slice 2 (scope item 2: standards import, seven doors, static analysis, India launch path) is next.
+
+## 2026-12-06 — Advisor boundary after Wave 5A slice 1: security and panel gaps, ADR 0026, phone first
+
+**Asked:**
+- The owner asked whether Echo will be "very very hard to hack" once every wave is done, and asked for a list of
+  every security gap against Apple, Google and Meta.
+- The owner asked for a prompt for ChatGPT and Gemini to find what Echo missed, plus the toughest CI tests.
+- Then the owner decided:
+  - the host;
+  - the budget;
+  - when to buy certificates;
+  - that every gap is fixed before launch;
+  - that the iPhone and Android app is priority one, proven on real devices.
+
+**Done:**
+- Ran a five-part security review against Big Three practice: 105 gaps (3 Critical, 37 High), and 50 of them have
+  no matrix control. Copied it in as `docs/reviews/security-gaps-2026-12-06.md`.
+- Merged four outside AI answers into `docs/reviews/ai-panel-gaps-2026-12-06.md`: 67 gaps in 11 themes, plus 20
+  CI tests (T1 to T20). One answer was rejected for having no sources and false "missing" rows.
+- Wrote ADR 0026:
+  - DigitalOcean Bangalore behind ports;
+  - at most about ₹20,000 a month;
+  - ISO 27001 at about 100,000 users, SOC 2 skipped;
+  - every gap fixed before launch;
+  - phone first;
+  - the repository public until shortly before launch, with GitHub's free protections on now;
+  - an amendment to ADR 0022 decision 7, so forwarded receipts need DKIM aligned to the listed sender's
+    domain, with ARC only from an allowlisted sealer, manual forwards refused, and safe MIME parsing.
+- Updated D05-22's acceptance text and noted the amendment in ADR 0022.
+- Added the "Pre-launch hardening" schedule to `docs/BACKLOG.md`, which places every gap ID in a wave:
+  - **Wave 5A:** the definer owner (SW-01), the real-sender rule, KMS and RFC 9700 before linked tokens, the
+    session-safety bundle, and slice 2's CI, CERT-In and disclosure items.
+  - **A native device proof wave** after 5A and before 6: simulators first, then real devices when the owner
+    buys the accounts.
+  - **The remaining gaps** are scheduled in Waves 6, 3 and 4, and the owner tasks before launch.
+- Corrected `docs/BIGTECH_MASTER_PROMPT.md`: Play has required 16 KB page support since Nov 1, 2025 for apps
+  targeting Android 15 or later. The old line said Feb 1, 2027.
+
+**Checked:**
+- CI run 47585058203 (`cafb733`) and run 47587843667 (`c62705b`) are green in 13 of 13 jobs each (`gh run view`).
+  The tree was clean and no tests were running before any edit.
+- The repository settings in the security report were confirmed with `gh api`.
+- The claims about Echo's files in the panel report were confirmed with grep.
+- `npm run matrix -- --write` gives 34, unchanged.
+- `npm run check` exit 0 on the second run (see below).
+
+**Went wrong:**
+- The builder's slice 1 report said run 47585058203 had 14 jobs. GitHub shows 13, all green, and the builder
+  corrected it.
+- Three research agents hit the usage limit and were resumed after the reset.
+- My first `npm run check` failed 9 tests in `scripts/test/wave-score.test.ts`, because I appended to this log while it
+  ran, so its early reports no longer matched the source fingerprint. Rerun with no edits: exit 0 (Vitest 574
+  passed, 1 skipped; Jest 149 of 149).
+
+**Open:**
+- **Owner tasks:**
+  - Switch on GitHub's free protections (rulesets, secret scanning with push protection, Dependabot, CodeQL,
+    private vulnerability reporting).
+  - Put hardware keys on owner accounts.
+  - Buy the domain and set up DigitalOcean.
+  - Buy the Apple and Play accounts.
+  - Engage counsel. This includes confirming the claimed February 2026 IT Rules amendment before any code.
+- New matrix controls for the 50 gaps that have none are added when their wave starts.

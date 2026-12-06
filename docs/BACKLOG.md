@@ -66,6 +66,91 @@ The items of the previous list were checked in `docs/reviews/wave-5a-slices-1-3.
   consent and deletion in training data (D06-33), and the families Wave 5A features need (A01 to A12, B06, C03, E01 to
   E03). Every other family exists as code with simulated-data tests (D06-19) and sleeps until its wave.
 
+## Pre-launch hardening (ADR 0026, owner decisions 2026-12-06)
+
+Every gap in `docs/reviews/security-gaps-2026-12-06.md` (IDs AB, ID, IF, IN, KD, LR, MO, PG, SC, ST, SW) and
+`docs/reviews/ai-panel-gaps-2026-12-06.md` (themes 1 to 11, tests T1 to T20) is fixed before launch, Critical first.
+A gap with no matrix control becomes one in the commit that starts its wave; each is closed only with its proof
+under the six gates. Law items go to counsel before code. Launch is blocked while any of them is open.
+
+### Wave 5A, the remaining slices (before D05-19 and D05-22 are built)
+
+1. **The definer owner (SW-01).** Every `SECURITY DEFINER` function (77 today) gets a dedicated owner that is
+   neither superuser nor login, through a new migration (ADR 0025). Add a test that fails when any definer function
+   is owned by a superuser, plus its mutation.
+2. **The real-sender rule for forwarded receipts (IN-01 to IN-03).** D05-22 is built to ADR 0026 decision 7:
+   aligned DKIM, no SPF-only pass, ARC only from an allowlisted sealer, manual forwards refused, safe MIME
+   parsing. There is a negative test for each refusal, including a spoofed `zomato.com` mail signed by another
+   domain. The rest of the inbound gaps (IN-04 to IN-09) are built with their features.
+3. **Keys and OAuth before any linked-account token is stored (KD-01, IN-04).** KMS envelope encryption through a
+   port with a local fake (D08-22, from P3), and RFC 9700 for account linking (D08-23, from Wave 6).
+4. **The session-safety bundle (ID-01 to ID-04).**
+   - A list of signed-in devices, with "sign out everywhere".
+   - Using a recovery code ends every other session and issues a fresh code.
+   - A screen to list and remove passkeys.
+   - Security alerts sent through the stored push tokens.
+5. **With slice 2's scope:**
+   - Repository and supply-chain items, in CI: SC-02 to SC-06 and SC-09 onwards, alongside D11-14 and D11-19 to
+     D11-21.
+   - The CERT-In chain (LR-01 to LR-04): the `app.security_events` log of ADR 0019, detection rules that page,
+     an on-call rota, and a timed 6-hour drill.
+   - A disclosure policy now (PG-01, PG-02): `SECURITY.md`, a `security.txt` `Policy:` field and safe-harbour
+     text. D15-13's disclosure half is built behind ports; it is not blocked on the owner.
+
+### Native device proof (owner priority one), after Wave 5A and before Wave 6
+
+Prove every planned factor on iPhone and Android, not only in the Expo web build that `e2e/mobile.spec.ts` drives.
+
+- **Simulator half (no account needed), first:**
+  - Run the seven Maestro flows of D11-10 on an iOS simulator and an Android emulator in CI on every push.
+  - Run native accessibility audits at the largest text size, light and dark (T1), and check drag-alternative
+    parity (T2).
+  - Run the native visual regression for Indic, RTL, 200% text and forced colours (T17).
+  - Check 16 KB ELF alignment and download size (T4).
+  - Run the multi-device offline state-machine property test (T13).
+- **Real-device half (needs the Apple Developer account and the test phones):**
+  - The D11-18 device matrix: a low-end 2 to 4 GB Android, the oldest supported iPhone, the largest text,
+    Telugu and Hindi, dark mode.
+  - Keychain and Keystore, recording that D02-10's `WHEN_UNLOCKED` must become device-only.
+  - Face ID and fingerprint step-up, haptics, real native swipes, push and passkeys.
+  - Macrobenchmark and XCTest metrics (T3), and the wake-lock and alarm torture test (T5).
+  - The PII leak sniffer (T9).
+  - Every D02 control marked "web build only" gets a device proof.
+- **Mobile hardening (MO-01 to MO-13):**
+  - App attestation (D15-06, raised from P3 to P2, shadow mode first), with D10-16 and D10-11.
+  - MASVS L2 plus resilience in place of L1 (D08-18).
+  - Panel themes 1 (accessibility and the deck), 2 (India language craft), 3 (Android platform blockers) and
+    9 (onboarding and notifications).
+
+### Wave 6
+
+- The rest of the server and database work: SW-02 onwards.
+- The staff plane (ST-01 to ST-03): time-limited moderator grants, step-up before reading reports, staff reads
+  visible to the person, and break-glass database access.
+- Abuse defences (AB-01 to AB-07); keys and identity (KD-02 onwards, ID-05 onwards); the edge (IF-01 to IF-05);
+  detection and logging (LR-05 onwards); the programme items (PG-03 onwards), including the threat-model gate.
+- Panel themes 4 (reliability at 9 PM), 5 (privacy), 7 (safety), 8 (search, store and AI search) and 11 (release
+  engineering).
+- Tests T6 to T8, T10 to T12, T16, T18 and T20, with fuzzing (D11-17) raised from P4.
+
+### Waves 3 and 4
+
+- **Wave 3:** panel theme 10 (ML and experiments), with T15 and T19, and ML security (D06-20) before the Wave 5A
+  models serve.
+- **Wave 4:** ads, with T14 (no sensitive category reaches ads).
+
+### Before launch (owner tasks, each listed in ADR 0026)
+
+- GitHub protections now, at no cost.
+- Hardware keys on every owner account.
+- The domain.
+- DigitalOcean Bangalore.
+- The Apple and Play accounts.
+- Counsel, including theme 6 law items such as the claimed February 2026 IT Rules amendment.
+- The CERT-In Point of Contact and the security contact mailbox.
+- An independent penetration test from three quotes (D08-19 raised from P4).
+- Making the repository private on a paid plan.
+
 ## Scheduled for Wave 4 (ads)
 
 - Ads between drafts (D07-37) and the three ad formats (D07-38), under ADR 0023, with the rest of the ad stack; ad

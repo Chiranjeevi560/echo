@@ -316,7 +316,7 @@ Build:
 2. **Android:** target the currently required API level (API 36 for Android 16, *verify* the Play deadline), R8
    shrinking in release builds, no restricted permissions (`QUERY_ALL_PACKAGES`, `ACCESS_BACKGROUND_LOCATION`; the
    notification listener only if ADR 0007 approves it, with its Play declaration), native libraries compatible
-   with 16 KB memory pages (*verify* deadline).
+   with 16 KB memory pages (required by Play since Nov 1, 2025 for apps targeting Android 15 or later; checked 2026-12-06).
 3. **Apple UI craft:** iOS 26 Liquid Glass only on the floating control layer (tab bar, toolbars, Ghost Mode
    control), never on content, through the `@expo/ui` SwiftUI bridge or a small native view; corner concentricity;
    automatic fallbacks for Reduce Transparency, Increase Contrast and Reduce Motion. Gestures and springs on the UI
@@ -655,7 +655,7 @@ checked against the official source:
   Apple Security Bounty amounts; an IEEE S&P 2026 audit of `DifferentialPrivacy.framework` and its figures; the
   Accessibility Nutrition Labels requirement date; the Xcode 26 / iOS 26 SDK deadline (April 28, 2026).
 - Google: 2025 VRP payout totals; Android memory-safety percentages; an Android 17 memory limiter; Play deadlines
-  (API 36 by Aug 31, 2026; 16 KB pages and memory vitals by Feb 1, 2027); the Play trader-status date.
+  (API 36 by Aug 31, 2026; memory vitals by Feb 1, 2027). Checked 2026-12-06 and corrected: 16 KB page support is not a 2027 deadline; Play has required it since Nov 1, 2025 for new apps and updates targeting Android 15 or later; the Play trader-status date.
 - Law: DPDP dates and penalty amounts; the 1-year versus 3-year inactivity period (counsel decides); REPORT Act
   penalty amounts; the COPPA 2025 compliance date; DSA dates.
 - Cost: SOC 2 and ISO 27001 prices and durations; Echo's own cost projections per user count.
