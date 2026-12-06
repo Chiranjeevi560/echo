@@ -71,7 +71,8 @@ The items of the previous list were checked in `docs/reviews/wave-5a-slices-1-3.
 Every gap in `docs/reviews/security-gaps-2026-12-06.md` (IDs AB, ID, IF, IN, KD, LR, MO, PG, SC, ST, SW) and
 `docs/reviews/ai-panel-gaps-2026-12-06.md` (themes 1 to 11, tests T1 to T20) is fixed before launch, Critical first.
 A gap with no matrix control becomes one in the commit that starts its wave; each is closed only with its proof
-under the six gates. Law items go to counsel before code. Launch is blocked while any of them is open.
+under the six gates. Law items go to counsel before code. Launch is blocked while any of them is open, and launch
+comes only after Wave 5B (ADR 0026 decision 8): ads, ML engines and their gaps are all finished before launch.
 
 ### Wave 5A, the remaining slices (before D05-19 and D05-22 are built)
 
@@ -90,6 +91,13 @@ under the six gates. Law items go to counsel before code. Launch is blocked whil
    - A screen to list and remove passkeys.
    - Security alerts sent through the stored push tokens.
 5. **With slice 2's scope:**
+   - Triage the first alerts from GitHub's scanners (2026-12-06). Each one is fixed, or dismissed with a written
+     reason and a test that proves the reason:
+     - 11 CodeQL alerts: 8 `js/missing-rate-limiting`, 6 of them on `apps/api/src/modules/identity/auth.ts`; 2
+       `js/incomplete-sanitization` in the scorecard scripts; 1 `js/clear-text-storage-of-sensitive-data` at
+       `apps/api/src/infrastructure/http/context.ts:71`.
+     - 5 medium Dependabot alerts on `glob` and `minimatch`.
+     - Secret scanning found nothing.
    - Repository and supply-chain items, in CI: SC-02 to SC-06 and SC-09 onwards, alongside D11-14 and D11-19 to
      D11-21.
    - The CERT-In chain (LR-01 to LR-04): the `app.security_events` log of ADR 0019, detection rules that page,
@@ -133,7 +141,7 @@ Prove every planned factor on iPhone and Android, not only in the Expo web build
   engineering).
 - Tests T6 to T8, T10 to T12, T16, T18 and T20, with fuzzing (D11-17) raised from P4.
 
-### Waves 3 and 4
+### Waves 3 and 4 (both before launch)
 
 - **Wave 3:** panel theme 10 (ML and experiments), with T15 and T19, and ML security (D06-20) before the Wave 5A
   models serve.

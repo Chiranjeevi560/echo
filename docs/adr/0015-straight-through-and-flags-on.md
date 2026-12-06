@@ -8,7 +8,8 @@ purposes, consent defaults and limits are unchanged.
 ## 1. Build order
 
 Every wave is built straight through: 2C, 5A, 6, 3, 4, 5B. Launch is not a gate between waves. It happens when the
-owner's accounts, domain, counsel and beta testers are ready, whichever wave is being built then. The crosswalk's
+owner's accounts, domain, counsel and beta testers are ready, whichever wave is being built then. *(Amended by ADR
+0026 decision 8, 2026-12-06: launch comes after every wave, 5B included, and every gap is closed first.)* The crosswalk's
 Wave column is unchanged (it names waves, not their order); the brief's Part 1.2, Part 10 and Part 13 say the new
 order.
 

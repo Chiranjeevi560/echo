@@ -52,6 +52,10 @@ are bought, and whether any gap may wait until after launch. ADR 0002 picked no 
 
    With this rule a fake "Zomato" mail never becomes a draft. D05-22's acceptance text is updated in the same
    commit as this ADR.
+8. **Launch comes after every wave (owner, 2026-12-06, amends ADR 0015 decision 1).** Waves 2C, 5A, the native device
+   proof wave, 6, 3, 4 and 5B are all built, with ads and every ML engine, and every gap of decision 4 closed,
+   before launch. Nothing is built or fixed "after launch". The owner's words: "every feature security we discussed
+   those are before launch only not anything after launch". The order of the waves is unchanged.
 
 ## Consequences
 
@@ -61,7 +65,7 @@ are bought, and whether any gap may wait until after launch. ADR 0002 picked no 
   - a dedicated non-superuser, non-login owner for every `SECURITY DEFINER` function, with a test;
   - KMS envelope encryption (D08-22);
   - the RFC 9700 OAuth controls (D08-23).
-- The native device proof wave is scheduled ahead of Waves 6, 3, 4 and 5B. Its simulator half needs no account.
+- Launch follows Wave 5B (decision 8). The native device proof wave is scheduled ahead of Waves 6, 3, 4 and 5B. Its simulator half needs no account.
   Its real-device half starts when the owner buys the Apple Developer account and has the test phones.
 - Gaps with no matrix control become controls in the commit that starts the wave they are scheduled in. Scores are
   never typed (`npm run matrix -- --write`).

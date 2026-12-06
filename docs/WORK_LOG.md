@@ -2012,3 +2012,49 @@ and runs it. Slice 2 (scope item 2: standards import, seven doors, static analys
   - Buy the Apple and Play accounts.
   - Engage counsel. This includes confirming the claimed February 2026 IT Rules amendment before any code.
 - New matrix controls for the 50 gaps that have none are added when their wave starts.
+
+## 2026-12-06 — GitHub's free protections on; launch only after every wave (ADR 0026 decision 8)
+
+**Asked:**
+- The owner asked me to switch on GitHub's free protections.
+- Asked whether Waves 3, 4 and 5B come after launch, the owner decided: "every feature security we discussed
+  those are before launch only not anything after launch".
+
+**Done:**
+- Set on `Chiranjeevi560/echo` through `gh api`:
+  - secret scanning with push protection;
+  - Dependabot alerts and security updates;
+  - private vulnerability reporting;
+  - CodeQL default setup;
+  - ruleset 28844409 on the working branch and the default branch, which blocks force-push and deletion.
+- Required status checks and pull requests are not in the ruleset yet. The builder and the advisor push straight
+  to the branch, and there is no second reviewer. Add them when there is one.
+- Recorded ADR 0026 decision 8: launch comes after Wave 5B. Ads, ML engines and every gap are finished before
+  launch. This amends ADR 0015 decision 1, and its note is in ADR 0015.
+- Updated `docs/BIGTECH_MASTER_PROMPT.md` to match:
+  - the order line;
+  - the wave table (Waves 3, 4 and 5B are before launch);
+  - the scale table (ISO 27001 at 100,000 people, SOC 2 only for US enterprises);
+  - the craft row.
+- Updated the backlog and the ADR index row.
+
+**Checked:**
+- Every GitHub setting read back through the API.
+- CodeQL setup run 47597437649 succeeded.
+- The docs commit `0ae9092` passed CI run 47597036664 in 13 of 13 jobs.
+- `npm run matrix -- --write` gives 34. `npm run check` exit 0 (Vitest 574 passed, 1 skipped; Jest 149 of 149).
+
+**Went wrong:** before the owner's decision, my first backlog had put ML and ads gaps in Waves 3 and 4, which the
+plan then placed after launch. That contradicted the owner's "every gap before launch". I raised it the same day,
+and decision 8 resolves it.
+
+**Open:**
+- Required checks in the ruleset once a second reviewer exists.
+- The first scans found:
+  - 0 secrets;
+  - 5 medium Dependabot alerts (`glob`, `minimatch`);
+  - 11 CodeQL alerts: 8 missing-rate-limiting, 6 of them on the sign-in routes; 2 incomplete sanitization in
+    the scorecard scripts; 1 clear-text storage in `context.ts`.
+  These are scheduled for slice 2 triage in `docs/BACKLOG.md`.
+- Secret scanning validity checks and non-provider patterns are still off. Check whether GitHub offers them free
+  on public repositories before turning them on.
