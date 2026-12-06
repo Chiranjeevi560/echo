@@ -2258,3 +2258,31 @@ disclosure policy (PG-01, PG-02).
 - pgvector is not installed on this machine, so its definer-owner test skips here; CI installs it and proves it. No
   local mutation covers the optional pgvector file.
 - 73 of 78 Tier 1 standards sources still have no file (D11-23).
+
+## 2026-12-06 — Wave 5A, slice 2: CI record, the gate's second run, matrix
+
+**Asked:** finish slice 2: confirm every CI job green on GitHub and show the CodeQL gate's second run.
+
+**Done:**
+- CI run 47681026610 on `eca27cc`: all 16 jobs passed (counted from GitHub): check (Vitest 636 passed, pgvector
+  included; Jest 149), browser, native config, codeql-gate, secret-scan, zap, quarantine, eight mutation shards
+  (70+70+70+70+70+70+69+69 = 558 of 558; 557 plus the plain-HTTP mutation), scorecard.
+- **The CodeQL gate, run 2:** `codeql-gate` passed on `eca27cc`; GitHub marks #10 and #11 fixed at
+  2026-12-06T17:46:11Z. With run 1 (47637608814, failed on #10 and #11 at `ee3da55`) the gate is proven both ways.
+- Matrix: D08-10, D11-14, D11-20 and D11-22 move to VERIFIED_100 citing that run; `npm run matrix -- --write`
+  reads 36. D11-21 stays PARTIAL with a new gap (below). The other slice 2 rows keep the gaps they name.
+- `PROJECT_REPORT.md` updated.
+
+**Checked:** the job list and shard counts from `gh run view 47681026610`; the alerts from the code-scanning API;
+the checks on Dependabot PRs 1 and 3 from `gh pr checks`.
+
+**Went wrong:**
+- Dependabot opened PRs 1 to 5 against `ee3da55`. Their `check` and mutation shards fail on the pgvector bug fixed
+  in `eca27cc`, and their `codeql-gate` fails closed: CodeQL does not run on Dependabot pull requests ("skipping"),
+  so the gate waits 20 minutes and fails with "CodeQL did not analyse 073ce36… in 20 minutes" (run 47637680269). I
+  did not foresee pull requests when I wrote the gate.
+
+**Open:**
+- D11-21: no Dependabot update can pass the full CI until CodeQL analyses those pull requests or the owner decides
+  how the gate treats them. Not changed here: any change touches the gate (ADR 0016), so it is the owner's call.
+- Everything in the slice 2 entry's Open list stands.
