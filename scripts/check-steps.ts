@@ -9,6 +9,9 @@ export const STEPS: [string, string][] = [
   ['crosswalk', 'node scripts/crosswalk-check.ts'],
   ['quarantine', 'node scripts/quarantine.ts --check'],
   ['migration-lock', 'node scripts/migration-lock.ts --check'],
+  ['standards', 'node scripts/standards.ts --check'],
+  ['skips', 'node scripts/skips.ts --check'],
+  ['supply-chain', 'node scripts/supply-chain.ts'],
   ['openapi', 'node scripts/openapi.ts --check'],
   ['mutations-fresh', 'MUTATE_DRY=1 node db/test/mutate.ts > /dev/null || MUTATE_DRY=1 node db/test/mutate.ts'],
   ['typecheck', 'npm run typecheck'],
@@ -17,7 +20,7 @@ export const STEPS: [string, string][] = [
   ['test', `npx vitest run --reporter=default --reporter=json --outputFile.json=${REPORTS}/vitest.json`],
   ['test-mobile', `cd apps/mobile && npx jest --ci --json --outputFile=../../${REPORTS}/jest.json`],
   ['build', 'npm run build'],
-  ['audit', `npm audit --audit-level=high --json > ${REPORTS}/audit.json || (npm audit --audit-level=high ; exit 1)`],
+  ['audit', `npm audit --audit-level=moderate --json > ${REPORTS}/audit.json || (npm audit --audit-level=moderate ; exit 1)`],
 ];
 /** Reports a complete check run writes (stamped ones and tool output it vouches for). */
 export const CHECK_REPORTS = ['check', 'vitest', 'jest', 'eslint', 'eslint-mobile', 'plans', 'continuity', 'bundle', 'audit'];

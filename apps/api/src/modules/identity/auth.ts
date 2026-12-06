@@ -92,6 +92,7 @@ export function authRoutes(app: FastifyInstance, { db, passkeys, oidc, origin, d
     if (req.body.client === 'mobile') {
       const token = secret();
       await db.query("SELECT app.create_session($1,$2,'MOBILE')", [Number(u), hash(token)]);
+      req.securityUser = Number(u);
       return { token };
     }
     await startSession(db, rep, Number(u));
@@ -162,6 +163,7 @@ export function authRoutes(app: FastifyInstance, { db, passkeys, oidc, origin, d
     if (req.body.client === 'mobile') {
       const token = secret();
       await db.query("SELECT app.create_session($1,$2,'MOBILE')", [u, hash(token)]);
+      req.securityUser = u;
       return { userId: u, token };
     }
     await startSession(db, rep, u);

@@ -20,6 +20,10 @@ import { addDeprecationHeaders } from './deprecation.ts';
 import { idempotency } from './idempotency.ts';
 import { isGpc } from './kit.ts';
 import { collectRoutes } from './openapi.ts';
+import { plainHttp } from '../../domain/transport.ts';
+import { securityTxt } from '../../domain/disclosure.ts';
+import { localKms } from '../adapters/kms/localKms.ts';
+import { securityLog } from './securityLog.ts';
 
 const DB_ERRORS: Record<string, [number, ErrorCode]> = {
   EC001: [404, 'DRAFT_NOT_FOUND'], EC002: [409, 'GHOST_MODE'], EC004: [404, 'NO_SUCH_PERSON'], EC005: [409, 'CIRCLE_FULL'], EC006: [404, 'NOT_FOUND'],
@@ -40,6 +44,8 @@ export const LOG_SERIALIZERS = {
   err: (e: Error & { code?: string }) => ({ type: e.name, code: e.code, message: e.message, stack: e.stack ?? '' }),
 };
 const REQUEST_ID = /^[A-Za-z0-9._-]{8,64}$/;
+/** The vulnerability disclosure policy, from SECURITY.md at the root of the repository (one text, served and read). */
+const POLICY = readFileSync(new URL('../../../../../SECURITY.md', import.meta.url), 'utf8');
 
 export function buildServer(opts: Options) {
   const { pool, origin, limits = {}, trustProxy = false, webRoot, log, securityContact } = opts;
@@ -47,12 +53,24 @@ export function buildServer(opts: Options) {
   const app = Fastify({ bodyLimit: 16_384, logger: log ? { level: 'info', stream: log, serializers: LOG_SERIALIZERS } : false,
     genReqId: (req) => { const h = req.headers['x-request-id']; return typeof h === 'string' && REQUEST_ID.test(h) ? h : randomUUID(); }, trustProxy: trustProxy ? (_addr: string, hop: number) => hop < 1 : false, ajv: { customOptions: { removeAdditional: false, coerceTypes: 'array' } } });
   app.decorateRequest('session', null);
+  app.decorateRequest('securityUser', null);
+  app.decorateRequest('errorCode', null);
+  app.decorateRequest('plainHttp', false);
+  const kms = opts.kms ?? localKms();
+  app.decorate('securityLog', securityLog(app, db, kms));
   const routes = collectRoutes(app);
   app.decorate('routeTable', routes);
 
   app.addHook('onRequest', async (req, rep) => {
     const cfg = req.routeOptions.config;
     rep.header('x-request-id', req.id);
+    // Behind a trusted proxy, a request that arrived over plain HTTP is sent to HTTPS (a read) or refused (a write: its
+    // body already crossed the network in clear text). Probes come from inside and never carry the header (D11-20).
+    if (trustProxy && !cfg.probe && req.headers['x-forwarded-proto'] === 'http') {
+      const p = plainHttp(req.method, origin, req.url);
+      if (p && 'redirect' in p) return rep.redirect(p.redirect, 308);
+      if (p) { req.plainHttp = true; throw new HttpError(403, 'FORBIDDEN'); }
+    }
     // Liveness must not depend on the database, and static pages are served from memory without touching it (E-13).
     if (cfg.probe || cfg.static) return;
     const bearer = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(req.headers.authorization ?? '')?.[1];
@@ -74,7 +92,8 @@ export function buildServer(opts: Options) {
     // app sends neither, so a write with no Origin is refused only when it carries a cookie.
     const from = req.headers.origin;
     if (write && !bearer && req.url !== '/share' && (from ? from !== origin : Boolean(req.headers.cookie))) throw new HttpError(403, 'BAD_ORIGIN');
-    if (cfg.public) return;
+    // A path that is no route is simply not found, signed in or not (D11-20: /.env and /.git/config are 404, not 401).
+    if (cfg.public || req.routeOptions.url === undefined) return;
     if (!req.session) {
       // A token of an account deleted elsewhere says so, so a phone removes that person's data instead of keeping it
       // for a sign-in that can never come (final review of Wave 2B, finding 8; migration 0009). Looked up only after
@@ -99,7 +118,10 @@ export function buildServer(opts: Options) {
     if (dep) addDeprecationHeaders(rep, dep);
   });
   // One shape for every failure: { error: code from the shared list, message: the words people see } (D01-08).
-  const fail = (rep: FastifyReply, status: number, code: ErrorCode, extra: Record<string, unknown> = {}) => rep.code(status).send({ error: code, message: ERRORS[code], ...extra });
+  const fail = (rep: FastifyReply, status: number, code: ErrorCode, extra: Record<string, unknown> = {}) => {
+    rep.request.errorCode = code;
+    return rep.code(status).send({ error: code, message: ERRORS[code], ...extra });
+  };
   app.setErrorHandler((e: Error & { code?: string; status?: number; statusCode?: number }, req, rep) => {
     if (e instanceof HttpError) return fail(rep, e.status, e.message as ErrorCode, e.extra);
     const m = DB_ERRORS[e.code ?? ''];
@@ -113,7 +135,7 @@ export function buildServer(opts: Options) {
 
   idempotency(app, db, opts.now ?? (() => new Date()));
   // Composition: ports built once from the options, then every module's controllers (ADR 0006).
-  const deps: Deps = { ...opts, db, passkeys: webAuthnPasskeys(origin), oidc: opts.oauth ? oidcProvider(opts.oauth) : null };
+  const deps: Deps = { ...opts, db, kms, passkeys: webAuthnPasskeys(origin), oidc: opts.oauth ? oidcProvider(opts.oauth) : null };
   const welcome = demoWelcome(app, deps);
   if (welcome) deps.welcome = welcome;
   authRoutes(app, deps);
@@ -124,13 +146,13 @@ export function buildServer(opts: Options) {
     const ok = await Promise.race([db.query('SELECT 1').then(() => true, () => false), new Promise<boolean>((r) => setTimeout(() => r(false), 2000).unref())]);
     return rep.code(ok ? 200 : 503).send({ ok });
   });
-  if (securityContact) {
-    if (!/^(mailto:|https:\/\/)/.test(securityContact)) throw new Error('ECHO_SECURITY_CONTACT must be a mailto: or https: address');
-    app.get('/.well-known/security.txt', { config: { public: true, static: true } }, async (_req, rep) => {
-      const expires = new Date(Date.now() + 180 * 86_400_000).toISOString();
-      return rep.type('text/plain; charset=utf-8').send(`Contact: ${securityContact}\nExpires: ${expires}\nPreferred-Languages: en\nCanonical: ${origin}/.well-known/security.txt\n`);
-    });
-  }
+  // Disclosure (PG-01, PG-02): security.txt and the policy are served by every server, configured or not.
+  const txt = { origin, ...(securityContact ? { contact: securityContact } : {}), ...(opts.securityPolicy ? { policy: opts.securityPolicy } : {}) };
+  securityTxt({ ...txt, now: new Date() }); // a bad address stops the server here, not on the first request
+  app.get('/.well-known/security.txt', { config: { public: true, static: true } }, async (_req, rep) =>
+    rep.type('text/plain; charset=utf-8').send(securityTxt({ ...txt, now: new Date() })));
+  app.get('/security-policy', { config: { public: true, static: true } }, async (_req, rep) =>
+    rep.headers({ 'content-type': 'text/markdown; charset=utf-8', 'cache-control': 'no-cache' }).send(POLICY));
   // The service worker handles shares. This is the fallback before it is installed.
   app.addContentTypeParser('application/x-www-form-urlencoded', (_r, p, done) => { p.resume(); p.on('end', () => done(null, {})); });
   app.post('/share', { config: { public: true } }, async (_req, rep) => rep.redirect('/#log', 303));

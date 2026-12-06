@@ -27,8 +27,9 @@ describe('mutation targets (a later migration that re-creates a function makes i
     expect(shadowedBy('apps/api/src/x.ts', 'RETURN 1;', dir)).toBeNull();
   });
 
-  it('finds the real case: 0009 re-creates app.run_job from 0007', () => {
-    expect(shadowedBy('db/migrations/0007_platform.sql', 'lim constant integer := 10000')).toBe('0009_deleted_sessions.sql');
-    expect(shadowedBy('db/migrations/0009_deleted_sessions.sql', 'lim constant integer := 10000')).toBeNull();
+  it('finds the real case: app.run_job of 0007 and 0009 is re-created by 0012, whose own is live', () => {
+    expect(shadowedBy('db/migrations/0007_platform.sql', 'lim constant integer := 10000')).toBe('0012_security_log.sql');
+    expect(shadowedBy('db/migrations/0009_deleted_sessions.sql', 'lim constant integer := 10000')).toBe('0012_security_log.sql');
+    expect(shadowedBy('db/migrations/0012_security_log.sql', 'lim constant integer := 10000')).toBeNull();
   });
 });

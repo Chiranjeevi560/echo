@@ -52,6 +52,21 @@ export interface PasskeyPort {
   verifyAuthentication(response: unknown, challenge: string, stored: PasskeyCredential): Promise<{ newCounter: number } | null>;
 }
 
+/** Key management (ADR 0019 decision 3, blueprint section 5). Data keys are wrapped by a key that never leaves the
+ *  KMS, and keyed hashes use a key that never leaves it either, so a copy of the database alone names no one. The
+ *  cloud adapter is D08-22; the local one passes the same contract tests (apps/api/test/security-log.test.ts). */
+export interface KmsPort {
+  /** A fresh 32-byte data key, and the same key wrapped. */
+  newDataKey(): Promise<{ plain: Buffer; wrapped: Buffer }>;
+  /** The data key inside a wrapped key; throws if it was not wrapped by this KMS. */
+  unwrap(wrapped: Buffer): Promise<Buffer>;
+  /** HMAC-SHA-256 of `data` under the key for `purpose` (32 bytes). */
+  mac(purpose: string, data: string): Promise<Buffer>;
+}
+/** One page to the person on call (LR-03, D12-14). */
+export interface Page { rule: string; severity: 'page' | 'notify'; summary: string; count: number; from: Date; to: Date; onCall: string; runbook: string }
+export interface PagerPort { page(p: Page): Promise<void> }
+
 /** An OpenRTB-style bid request with no raw personal data (Wave 4, behind FF_ADS_PARTNER_EXCHANGE). */
 export interface BidRequest { id: string; slot: string; floorMinor: number; segments: string[]; region: string | null }
 export interface Bid { bidder: string; priceMinor: number; creativeId: string }

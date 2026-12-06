@@ -1,0 +1,14 @@
+{
+  "about": "Checked by node scripts/supply-chain.ts --check (npm run check): D11-14 licence allowlist, D11-21 install scripts. A change here is reviewed like code.",
+  "licences": {
+    "MIT": "permissive", "MIT-0": "permissive", "ISC": "permissive", "0BSD": "permissive", "BSD-2-Clause": "permissive", "BSD-3-Clause": "permissive",
+    "Apache-2.0": "permissive", "BlueOak-1.0.0": "permissive", "Python-2.0": "permissive", "Unlicense": "public domain", "CC0-1.0": "public domain",
+    "CC-BY-4.0": "attribution only; caniuse-lite's browser data",
+    "MPL-2.0": "reciprocal at file level (Google's 'reciprocal' category): used unmodified; a change to one of its files must be published"
+  },
+  "installScripts": {
+    "esbuild": "development build tool; downloads its own native binary; CI installs with --ignore-scripts",
+    "@parcel/watcher": "development file watcher under Expo; builds a native module; CI installs with --ignore-scripts",
+    "fsevents": "optional macOS file events for watchers; builds a native module; CI installs with --ignore-scripts"
+  }
+}

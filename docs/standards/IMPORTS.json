@@ -1,0 +1,47 @@
+{
+  "asvs": {
+    "register": "S1",
+    "version": "5.0.0",
+    "url": "https://github.com/OWASP/ASVS/releases/download/v5.0.0_release/OWASP_Application_Security_Verification_Standard_5.0.0_en.flat.json",
+    "raw": "sources/asvs-5.0.0.flat.json",
+    "sha256": "8201b20eec2908c3380ac600c91c8ba746346fbb808859366abb232027532311",
+    "rows": 345,
+    "imported": "2026-12-06"
+  },
+  "masvs": {
+    "register": "S2",
+    "version": "2.1.0",
+    "url": "https://github.com/OWASP/masvs/releases/download/v2.1.0/OWASP_MASVS.cdx.json",
+    "raw": "sources/masvs-2.1.0.cdx.json",
+    "sha256": "abedfcdf6cbd38ffa30a2ae6fc9f98ad7cddff59f0ad35932117559a2a27e0ae",
+    "rows": 24,
+    "imported": "2026-12-06"
+  },
+  "cwe-top25": {
+    "register": "S4",
+    "version": "2025",
+    "url": "https://cwe.mitre.org/data/csv/1435.csv.zip",
+    "raw": "sources/cwe-top25-2025.csv",
+    "sha256": "a0c3c340c27a9b0fee208e18df5ee8f9b1a83bbb0ba5afc1af34d2bd0d9dc550",
+    "rows": 25,
+    "imported": "2026-12-06"
+  },
+  "scorecard": {
+    "register": "G6",
+    "version": "v5.7.0",
+    "url": "https://raw.githubusercontent.com/ossf/scorecard/v5.7.0/docs/checks/internal/checks.yaml",
+    "raw": "sources/scorecard-v5.7.0-checks.yaml",
+    "sha256": "9690a648d8c043d5ccb074be2138c03f268387e7141901a616b13f837f356610",
+    "rows": 20,
+    "imported": "2026-12-06"
+  },
+  "wcag": {
+    "register": "E1",
+    "version": "2.2",
+    "url": "https://www.w3.org/WAI/WCAG22/wcag.json",
+    "raw": "sources/wcag-2.2.json",
+    "sha256": "cc65737864c240abff66b005194c49918258d8baf686e342ca57096b61f2d460",
+    "rows": 87,
+    "imported": "2026-12-06"
+  }
+}

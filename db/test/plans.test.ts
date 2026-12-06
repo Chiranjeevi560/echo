@@ -88,6 +88,36 @@ describe('query plans at scale', () => {
     expect(blocks(p.Plan), why).toBeLessThan(BLOCK_BUDGET);
     expect(p['Execution Time'], why).toBeLessThan(50);
   });
+  /* The security log (ADR 0019): 120,000 events over three months, as the hot paths read them. The reader's day range
+     reads one month's partition only (pruning), a person's activity and the shred job's candidates stay on their
+     partial indexes, and detection's 5-minute window reads only that window. Run as the owner: no request role can
+     read the table, so these are the definer functions' own queries. */
+  it('security log at 120,000 events: partition pruning and indexes, no large sequential scan', async () => {
+    await owner.query(`INSERT INTO app.security_events (occurred_at, event_type, request_id, route, status, subject, key_day, sealed_ip, sealed_agent)
+      SELECT t, (ARRAY['SIGN_IN','SIGN_IN_FAILED','UNAUTHENTICATED','RATE_LIMITED'])[1 + g % 4], 'r' || g, '/v1/feed', 401,
+        CASE WHEN g % 3 = 0 THEN NULL ELSE sha256(int4send(g % 5000)) END, (t AT TIME ZONE 'UTC')::date, '\x0102', '\x0304'
+      FROM generate_series(1, 120000) g, LATERAL (SELECT date_trunc('month', now()) - interval '1 month' + (g % 2400) * interval '1 hour' + (g % 3600) * interval '1 second' AS t) x;
+      ANALYZE app.security_events;`);
+    const q: [string, string, unknown[], string[]][] = [
+      ['security log: reader, one day', `SELECT occurred_at, event_type, request_id, route, status, subject, key_day, sealed_ip, sealed_agent FROM app.security_events e
+        WHERE e.occurred_at >= date_trunc('month', now()) + interval '3 days' AND e.occurred_at < date_trunc('month', now()) + interval '4 days' ORDER BY e.occurred_at`, [], []],
+      ['security log: my activity', 'SELECT occurred_at, event_type, route FROM app.security_events e WHERE e.subject = sha256(int4send(42)) ORDER BY e.occurred_at DESC LIMIT 50', [], []],
+      ['security log: shred candidates', `SELECT tableoid, ctid FROM app.security_events WHERE key_day < (now() - interval '20 days')::date AND (sealed_ip IS NOT NULL OR sealed_agent IS NOT NULL) LIMIT 10000`, [], []],
+      ['security log: detection window', `SELECT e.event_type, e.subject, count(*) FROM app.security_events e WHERE e.occurred_at >= now() - interval '5 minutes' AND e.occurred_at < now() GROUP BY 1, 2`, [], []],
+    ];
+    for (const [name, sql] of q) {
+      const p = (await owner.query(`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${sql}`)).rows[0]['QUERY PLAN'][0] as { Plan: Node; 'Execution Time': number };
+      const why = `${name}: ${JSON.stringify(p).slice(0, 4000)}`;
+      measured.push({ query: name, ms: Math.round(p['Execution Time'] * 100) / 100, largeSeqScans: scans(p.Plan), jit: false, blocks: blocks(p.Plan) });
+      expect(scans(p.Plan), why).toEqual([]);
+      expect(p['Execution Time'], why).toBeLessThan(name.includes('shred') ? 200 : 50);
+      if (!name.includes('shred')) expect(blocks(p.Plan), why).toBeLessThan(BLOCK_BUDGET);
+      if (name.includes('reader') || name.includes('detection')) {
+        const rels = JSON.stringify(p.Plan).match(/"Relation Name":"security_events[^"]*"/g) ?? [];
+        expect(new Set(rels).size, `${name} reads one partition: ${[...new Set(rels)]}`).toBeLessThanOrEqual(1);
+      }
+    }
+  });
   it('the gate itself catches a sequential scan', async () => {
     const p = await plan("SELECT count(*) FROM app.cultural_entities WHERE canonical_url LIKE '%9%'");
     expect(scans(p.Plan)).toEqual(['cultural_entities:2000']);

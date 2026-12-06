@@ -1,0 +1,8 @@
+{
+  "start": "2026-11-30",
+  "handoverHourIst": 10,
+  "people": [
+    { "id": "owner", "role": "product owner; incident commander until a second person joins" }
+  ],
+  "note": "A week each, handing over on Monday at 10:00 India time (apps/api/src/domain/detection.ts, onCall). Pages go to PAGER_WEBHOOK_URL. Names and phone numbers live in the paging tool, not here. A second person is needed before launch, so the primary always has a secondary (Google SRE: two people per rotation at least)."
+}

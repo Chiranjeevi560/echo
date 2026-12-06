@@ -29,10 +29,39 @@ const events = async (u: number) => (await owner.query('SELECT * FROM app.user_b
 beforeEach(async () => { a = await mk(); b = await mk(); await consent(a); await consent(b); });
 
 describe('roles', () => {
-  it('neither request role can bypass RLS', async () => {
-    const r = await owner.query("SELECT rolname, rolsuper, rolbypassrls FROM pg_roles WHERE rolname LIKE 'echo_%'");
-    expect(r.rows).toHaveLength(2);
+  it('no Echo role can bypass RLS', async () => {
+    const r = await owner.query("SELECT rolname, rolsuper, rolbypassrls FROM pg_roles WHERE rolname LIKE 'echo_%' ORDER BY rolname");
+    expect(r.rows.map((x) => x.rolname)).toEqual(['echo_api', 'echo_authenticated', 'echo_definer', 'echo_security_reader']);
     for (const x of r.rows) expect([x.rolsuper, x.rolbypassrls]).toEqual([false, false]);
+  });
+  it('security definer functions run as a dedicated owner: not a superuser, no login, no request role can act as it (SW-01)', async () => {
+    const definers = await owner.query(`SELECT p.oid::regprocedure::text f, r.rolname, r.rolsuper, r.rolcanlogin FROM pg_proc p
+      JOIN pg_namespace n ON n.oid = p.pronamespace JOIN pg_roles r ON r.oid = p.proowner WHERE p.prosecdef AND n.nspname = 'app'`);
+    expect(definers.rows.length).toBeGreaterThanOrEqual(58);
+    expect(definers.rows.filter((x) => x.rolsuper || x.rolcanlogin || x.rolname !== 'echo_definer').map((x) => `${x.f} owned by ${x.rolname}`)).toEqual([]);
+    // Every table belongs to that owner too (definer functions attach partitions), and the owner is held by FORCE RLS:
+    // one policy for it alone, so no other role gains anything.
+    const tables = await owner.query(`SELECT c.relname, pg_get_userbyid(c.relowner) own, (SELECT array_agg(p.polname::text) FROM pg_policy p
+      WHERE p.polrelid = c.oid AND p.polroles = ARRAY['echo_definer'::regrole::oid]) pol FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'app' AND c.relkind IN ('r', 'p') AND NOT c.relispartition`);
+    expect(tables.rows.filter((x) => x.own !== 'echo_definer' || String(x.pol) !== 'definer').map((x) => x.relname)).toEqual([]);
+    const member = await owner.query(`SELECT r.rolname FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.member
+      WHERE m.roleid = 'echo_definer'::regrole AND (m.inherit_option OR r.rolname LIKE 'echo_%')`); // only the migration role, to hand it objects
+    expect(member.rows).toEqual([]);
+    await expect(api.query('SET ROLE echo_definer')).rejects.toThrow(/permission denied/);
+  });
+  it('the security log (app.security_events, ADR 0019): no request role reads it, a person\'s erasure keeps it, the export shows only their own', async () => {
+    await api.query("SELECT app.security_record('SIGN_IN','rls-1','/v1/dev/session',200,$1,NULL,NULL,NULL)", [Buffer.alloc(32, a % 256)]);
+    await expect(api.query('SELECT * FROM app.security_events')).rejects.toThrow(/permission denied/);
+    await expect(asUser(api, a, (c) => c.query('SELECT * FROM app.security_events'))).rejects.toThrow(/permission denied/);
+    // The export finds rows by the subject the API sets for this person; without it, none.
+    expect((await asUser(api, a, (c) => c.query('SELECT app.export_me() e'))).rows[0].e.security_events).toEqual([]);
+    const mine = await asUser(api, a, async (c) => { await c.query("SELECT set_config('app.security_subject', $1, true)", [Buffer.alloc(32, a % 256).toString('hex')]); return (await c.query('SELECT app.export_me() e')).rows[0].e.security_events; });
+    expect(mine).toMatchObject([{ type: 'SIGN_IN', route: '/v1/dev/session' }]);
+    // A subject with no person behind the transaction is ignored.
+    expect((await api.query("SELECT set_config('app.security_subject', $1, true), app.security_subject() s", [Buffer.alloc(32, 1).toString('hex')])).rows[0].s).toBeNull();
+    await asUser(api, a, (c) => c.query('SELECT app.delete_me()'));
+    expect((await owner.query("SELECT count(*)::int n FROM app.security_events WHERE request_id = 'rls-1'")).rows[0].n).toBe(1);
   });
   it('every table has RLS forced', async () => {
     const r = await owner.query("SELECT relname FROM pg_class c JOIN pg_namespace s ON s.oid=c.relnamespace WHERE s.nspname='app' AND relkind IN ('r','p') AND NOT (relrowsecurity AND relforcerowsecurity)");

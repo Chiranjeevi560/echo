@@ -1,0 +1,54 @@
+/* Detection rules over the security log (LR-03, D12-14), and who is on call.
+
+   Every 5 minutes or more, one server claims the window since the last claim (app.security_detect_claim, so each event
+   is judged once) and gets counts by event type and subject. A rule fires when its events in the window reach its
+   threshold, over all subjects or for any one subject; a firing rule pages the person on call. The rules follow
+   Google's SRE book (page on symptoms that need a person now; notify for the rest) and Meta's account-takeover
+   signals: bursts of failed sign-ins or step-ups, probing of other people's data, floods, and server errors. */
+import type { SecurityEventType } from './securityEvents.ts';
+
+export interface Rule { id: string; types: SecurityEventType[]; threshold: number; perSubject: boolean; severity: 'page' | 'notify'; summary: string }
+/** Thresholds per window of 5 to 6 minutes. */
+export const RULES: readonly Rule[] = [
+  { id: 'SIGN_IN_FAILURES', types: ['SIGN_IN_FAILED'], threshold: 50, perSubject: false, severity: 'page', summary: 'a burst of failed sign-ins (credential stuffing or a broken sign-in)' },
+  { id: 'STEP_UP_FAILURES', types: ['STEP_UP_FAILED'], threshold: 5, perSubject: true, severity: 'page', summary: 'one account failing step-up again and again (a stolen session)' },
+  { id: 'RECOVERY_BURST', types: ['RECOVERY_USED'], threshold: 10, perSubject: false, severity: 'page', summary: 'many recovery codes used at once (account takeover)' },
+  { id: 'PROBING', types: ['FORBIDDEN', 'BAD_ORIGIN'], threshold: 30, perSubject: true, severity: 'page', summary: 'one account refused again and again (probing for other people\'s data)' },
+  { id: 'RATE_FLOOD', types: ['RATE_LIMITED'], threshold: 500, perSubject: false, severity: 'page', summary: 'a flood of rate-limited requests (abuse or a denial of service)' },
+  { id: 'SERVER_ERRORS', types: ['SERVER_ERROR'], threshold: 20, perSubject: false, severity: 'page', summary: 'server errors (an outage or an exploit attempt)' },
+  { id: 'SSRF', types: ['SSRF_BLOCKED', 'WEBHOOK_SIGNATURE_FAILED'], threshold: 1, perSubject: false, severity: 'page', summary: 'a blocked server-side request or a forged webhook' },
+  { id: 'PRIVILEGED_CHANGE', types: ['STAFF_ACTION', 'FLAG_CHANGED'], threshold: 1, perSubject: false, severity: 'notify', summary: 'a staff action or a feature flag change' },
+];
+export interface Count { type: string; subject: string | null; n: number }
+export interface Firing { rule: Rule; count: number; subject: string | null }
+
+/** The rules that fire on one window's counts: one firing per rule over all subjects, or per subject for per-subject
+ *  rules. Events with no subject never count towards a per-subject rule. */
+export function evaluate(counts: readonly Count[], rules: readonly Rule[] = RULES): Firing[] {
+  const out: Firing[] = [];
+  for (const rule of rules) {
+    const hits = counts.filter((c) => (rule.types as readonly string[]).includes(c.type));
+    if (!rule.perSubject) {
+      const n = hits.reduce((s, c) => s + c.n, 0);
+      if (n >= rule.threshold) out.push({ rule, count: n, subject: null });
+      continue;
+    }
+    const by = new Map<string, number>();
+    for (const c of hits) if (c.subject !== null) by.set(c.subject, (by.get(c.subject) ?? 0) + c.n);
+    for (const [subject, n] of [...by].sort()) if (n >= rule.threshold) out.push({ rule, count: n, subject });
+  }
+  return out;
+}
+
+/** The on-call rota (docs/runbooks/on-call.json): people take turns a week each, handing over on Monday at 10:00
+ *  India time; the next person in the list is the secondary. */
+export interface Rota { start: string; handoverHourIst: number; people: { id: string; role: string }[] }
+const IST_MS = 5.5 * 3600_000, WEEK_MS = 7 * 86_400_000;
+export function onCall(rota: Rota, at: Date): { primary: string; secondary: string | null } {
+  if (!rota.people.length) throw new Error('the on-call rota has no one on it');
+  const start = Date.parse(`${rota.start}T${String(rota.handoverHourIst).padStart(2, '0')}:00:00+05:30`);
+  if (Number.isNaN(start) || new Date(start + IST_MS).getUTCDay() !== 1) throw new Error('the rota must start on a Monday');
+  if (at.getTime() < start) throw new Error('the rota starts after this time');
+  const week = Math.floor((at.getTime() - start) / WEEK_MS), n = rota.people.length;
+  return { primary: rota.people[week % n]!.id, secondary: n > 1 ? rota.people[(week + 1) % n]!.id : null };
+}

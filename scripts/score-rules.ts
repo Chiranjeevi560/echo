@@ -126,6 +126,10 @@ export function countIn(dirs: string[], re: RegExp, file: RegExp, root = '.'): n
 }
 
 /** The card's crosswalk section for a wave, computed from the two files. */
+/** Text made safe for one Markdown table cell: backslashes first, so an escaped pipe can never be undone by a
+ *  trailing backslash (CodeQL js/incomplete-sanitization), then pipes, then line breaks. */
+export const mdCell = (s: string): string => s.replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
+
 export function crosswalkSection(wave: string, crosswalk: string, matrix: string, note = ''): string[] {
   const cell = (s: string) => s.replace(/\|/g, '\\|').replace(/\n/g, ' ');
   const rows = waveRows(wave.replace(/^wave-/i, '').toUpperCase(), crosswalk, matrix);

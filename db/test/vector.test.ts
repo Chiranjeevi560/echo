@@ -44,7 +44,7 @@ beforeAll(async () => {
   available = (await owner.query("SELECT 1 FROM pg_available_extensions WHERE name = 'vector'")).rowCount === 1;
   if (!available && process.env.CI) throw new Error('CI must install postgresql-17-pgvector');
   if (!available) return;
-  await owner.query(readFileSync(new URL('../migrations/optional/pgvector.sql', import.meta.url), 'utf8'));
+  for (const f of ['pgvector.sql', 'pgvector_definer_owner.sql']) await owner.query(readFileSync(new URL(`../migrations/optional/${f}`, import.meta.url), 'utf8'));
   await owner.query(`INSERT INTO app.cultural_entities (domain, slug, canonical_url) SELECT 'MUSIC', 'v/' || g, 'https://open.spotify.com/track/v' || g FROM generate_series(1, ${N}) g`);
   const ids = (await owner.query("SELECT entity_id FROM app.cultural_entities WHERE slug LIKE 'v/%' ORDER BY entity_id")).rows.map((r) => Number(r.entity_id));
   for (let i = 0; i < N; i += 1000) {
@@ -58,7 +58,7 @@ afterAll(async () => { await owner?.end(); await api?.end(); db?.stop(); });
 
 describe('pgvector HNSW', () => {
   it('finds at least 95% of the true 10 nearest through the index, as a signed-in person', async (ctx) => {
-    if (!available) ctx.skip();
+    if (!available) ctx.skip('pgvector is not installed here; CI installs it and fails without it');
     const ids = (await owner.query("SELECT entity_id FROM app.cultural_entities WHERE slug LIKE 'v/%' ORDER BY entity_id")).rows.map((r) => Number(r.entity_id));
     const user = Number((await api.query("SELECT app.create_user('vec_user','IN','Asia/Kolkata',true,1) id")).rows[0].id);
     const queries = Array.from({ length: Q }, (_, i) => i * 197), got: number[][] = [];
@@ -67,5 +67,11 @@ describe('pgvector HNSW', () => {
     expect(recall(got, exact)).toBeGreaterThanOrEqual(0.95);
     const plan = (await owner.query(`EXPLAIN (FORMAT JSON) SELECT entity_id FROM app.entity_embeddings ORDER BY embedding <=> (SELECT embedding FROM app.entity_embeddings LIMIT 1) LIMIT 10`)).rows[0]['QUERY PLAN'];
     expect(JSON.stringify(plan)).toContain('entity_embeddings_hnsw');
+  });
+  it('runs as the dedicated definer owner, like every other app function (SW-01)', async (ctx) => {
+    if (!available) ctx.skip('pgvector is not installed here; CI installs it and fails without it');
+    const r = await owner.query(`SELECT pg_get_userbyid(p.proowner) fn, pg_get_userbyid(c.relowner) tbl FROM pg_proc p, pg_class c
+      WHERE p.oid = 'app.similar_entities(bigint, integer)'::regprocedure AND c.oid = 'app.entity_embeddings'::regclass`);
+    expect(r.rows).toEqual([{ fn: 'echo_definer', tbl: 'echo_definer' }]);
   });
 });

@@ -2,7 +2,7 @@ import type { ErrorCode } from '../../../../../packages/shared/src/contracts/err
 import { createHash, randomBytes } from 'node:crypto';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { TERMS_VERSION } from '../../../../../packages/shared/src/contracts/api.ts';
-import type { DatabasePort, DemoSeedPort, OAuthProviderPort, PasskeyPort, Sql } from '../../application/ports.ts';
+import type { DatabasePort, DemoSeedPort, KmsPort, OAuthProviderPort, PagerPort, PasskeyPort, Sql } from '../../application/ports.ts';
 import type { DemoClock } from '../../domain/demo.ts';
 import type { PgPool } from '../adapters/postgres/database.ts';
 import type { DeprecationNotice } from './deprecation.ts';
@@ -23,11 +23,14 @@ export interface Options {
   limits?: Partial<Record<RateClass, [number, number]>>; trustProxy?: boolean; webRoot?: string;
   /** Where JSON logs go; off when absent. */ log?: { write(line: string): void };
   /** A mailto: or https: address for /.well-known/security.txt. */ securityContact?: string;
+  /** Key management for the security log (ADR 0019); a random local key when absent (tests, development). */ kms?: KmsPort;
+  /** Where detection rules page the on-call person (LR-03); the local pager when absent. */ pager?: PagerPort;
+  /** A https: address of the vulnerability disclosure policy for security.txt (PG-01); the served /security-policy when absent. */ securityPolicy?: string;
   /** Local demo mode (domain/demo.ts): only ever set by main.ts after demoDecision, on a developer's machine. */
   demo?: { clock: DemoClock; seed: DemoSeedPort };
 }
 /** What every HTTP module receives: the options plus the ports built from them in server.ts. */
-export interface Deps extends Options { db: DatabasePort; passkeys: PasskeyPort; oidc: OAuthProviderPort | null;
+export interface Deps extends Options { db: DatabasePort; passkeys: PasskeyPort; oidc: OAuthProviderPort | null; kms: KmsPort;
   /** Demo mode only: fills the sample world around an account made by development sign-in. */ welcome?: (userId: number) => Promise<void> }
 export interface Session { userId: number; sessionId: number; kind: 'WEB' | 'EXTENSION' | 'MOBILE'; fresh: boolean; tokenHash: Buffer }
 /** An error with an HTTP status and a code from the shared list; sent as { error, message } (D01-08). */
@@ -36,8 +39,10 @@ export class HttpError extends Error {
   constructor(status: number, code: ErrorCode, extra: Record<string, unknown> = {}) { super(code); this.status = status; this.extra = extra; }
 }
 declare module 'fastify' {
-  interface FastifyRequest { session: Session | null }
-  interface FastifyInstance { routeTable: import('./openapi.ts').RouteInfo[] }
+  interface FastifyRequest { session: Session | null;
+    /** Who a sign-in signed in, for the security log (ADR 0019); the session's person otherwise. */ securityUser: number | null;
+    /** The error code sent, for the security log. */ errorCode: string | null; plainHttp: boolean }
+  interface FastifyInstance { routeTable: import('./openapi.ts').RouteInfo[]; securityLog: import('./securityLog.ts').SecurityLog }
   interface FastifyContextConfig { public?: boolean; rate?: RateClass; stepUp?: boolean; extension?: boolean; probe?: boolean; static?: boolean;
     /** false: never store this route's responses (they hold secrets). */ idempotent?: boolean; deprecated?: DeprecationNotice }
 }
@@ -83,5 +88,6 @@ export const MOBILE_SIGNUP = { ...SIGNUP, client: { const: 'mobile' } };
 export async function startSession(db: Sql, rep: FastifyReply, userId: number): Promise<void> {
   const token = secret();
   await db.query("SELECT app.create_session($1,$2,'WEB')", [userId, hash(token)]);
+  rep.request.securityUser = userId;
   setCookie(rep, SESSION_COOKIE, token, 30 * 86_400);
 }

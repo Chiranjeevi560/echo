@@ -6,7 +6,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import fc from 'fast-check';
-import { crosswalkSection, refreshCrosswalk, waveRows, ATTACK, ciJobs, ciMetric, completeMutationSet, countIn, floor1, headline, jestLike, MARKERS, mergeOf, pct, uncovered } from '../score-rules.ts';
+import { crosswalkSection, mdCell, refreshCrosswalk, waveRows, ATTACK, ciJobs, ciMetric, completeMutationSet, countIn, floor1, headline, jestLike, MARKERS, mergeOf, pct, uncovered } from '../score-rules.ts';
 import { testFiles } from '../check-steps.ts';
 import { fingerprintOf } from '../report.ts';
 import { isFiltered } from '../../e2e/global-setup.ts';
@@ -238,5 +238,28 @@ describe('final review of Wave 2B, finding 4: the card lists its wave\'s crosswa
     expect(card).toContain('1 of 4 rows are proven.');
     expect(() => refreshCrosswalk(measured, [])).toThrow(/not a wave card/);
     expect(() => refreshCrosswalk('## Results not counted\n' + crosswalkSection('2B', walk, now).join('\n'), [])).toThrow(/not a wave card/);
+  });
+});
+
+describe('a table cell (CodeQL js/incomplete-sanitization, alerts #10 and #11)', () => {
+  /** Splits a Markdown table row the way GitHub's parser (cmark-gfm) does: a backslash escapes the next character,
+   *  and only an unescaped pipe ends a cell. Returns each cell with its escapes undone. */
+  const split = (row: string): string[] => {
+    const cells: string[] = []; let cur = '';
+    for (let i = 1; i < row.length - 1; i++) {
+      if (row[i] === '\\' && i + 1 < row.length - 1) { cur += row[++i]; continue; }
+      if (row[i] === '|') { cells.push(cur.trim()); cur = ''; continue; }
+      cur += row[i];
+    }
+    return [...cells, cur.trim()];
+  };
+  it('keeps a cell ending in a backslash, or holding one before a pipe, in its own column', () => {
+    for (const s of ['a\\', 'a\\|b', 'C:\\path\\', '|', '\\\\|', 'plain']) expect(split(`| ${mdCell(s)} | next |`)).toEqual([s, 'next']);
+    expect(mdCell('two\nlines\r\nhere')).toBe('two lines here');
+  });
+  it('any text stays one cell and reads back as itself', () => {
+    fc.assert(fc.property(fc.string({ unit: fc.constantFrom('a', ' ', '\\', '|', 'x') }), (s) => {
+      expect(split(`| ${mdCell(s)} | next |`)).toEqual([s.trim(), 'next']);
+    }), { numRuns: 2000 });
   });
 });

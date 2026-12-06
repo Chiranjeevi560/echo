@@ -8,7 +8,8 @@ import { startPg } from './pg.ts';
 /* Continuity gate (CLAUDE.md, gate 1), read from the live catalog: every table that holds a person's data must have
    row-level security forced, appear in app.export_me(), go away when the person is deleted (a cascading or nulling
    foreign key to app.users), have a retention rule, and be named by the isolation and erasure suite (rls.test.ts).
-   A table counts as a person's if it is app.users, points at it, or has a user_id or actor_id column.
+   A table counts as a person's if it is app.users, points at it, or has a user_id or actor_id column, or a subject column
+   (a keyed hash that stands for a person, as in the security log of ADR 0019).
 
    Review finding 14: that rule misses tables that hold a person's id inside a value (rate_windows keys such as
    "write:u42") or sign-in ceremony state (auth_flows). So every table in the schema must now be classified: found by
@@ -30,6 +31,7 @@ const ACCOUNT_LIFETIME: Record<string, string> = {
 // Tables whose rows deliberately outlive the person. Each needs a reason a reviewer can check.
 const KEPT_ON_DELETION: Record<string, string> = {
   audit_chain: 'tamper-evident chain of ids and flags, never content (0001); rewriting it would break the chain, and the bare id names no one once the account is gone',
+  security_events: 'CERT-In security log (ADR 0019 decision 7): a legal duty keeps it (DPDP s. 8(7), GDPR Art. 17(3)(b)); linked only by a keyed hash, addresses shredded at 180 days, rows gone at 365',
 };
 
 // Hold a person's key or ceremony state for minutes. Checked: no role a person signs in as can read them, an
@@ -43,6 +45,10 @@ const HELD_BRIEFLY: Record<string, string> = {
 const NOT_PERSONAL: Record<string, string> = {
   cultural_entities: 'the shared catalogue of public works (songs, films, links); who saved one is in captures',
   jobs: 'the schedule of maintenance jobs',
+  security_log_settings: 'the two retention periods of the security log, one row',
+  security_log_keys: 'one wrapped data key per day; destroying it shreds that day\'s sealed fields (ADR 0019)',
+  incidents: 'incident records: an Annexure I type, a title and times; who acted is in the audit chain',
+  security_detection: 'the end of the last window the detection rules judged, one row',
 };
 
 let db: ReturnType<typeof startPg>, owner: pg.Pool, api: pg.Pool;
@@ -63,7 +69,7 @@ describe('every table holding a person\'s data is wired into the privacy control
       FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
       WHERE n.nspname = 'app' AND c.relkind IN ('r', 'p') AND NOT c.relispartition
         AND (c.relname = 'users' OR EXISTS (SELECT 1 FROM pg_constraint k WHERE k.conrelid = c.oid AND k.contype = 'f' AND k.confrelid = 'app.users'::regclass)
-          OR EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attname IN ('user_id', 'actor_id') AND NOT a.attisdropped))
+          OR EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attname IN ('user_id', 'actor_id', 'subject') AND NOT a.attisdropped))
       ORDER BY 2`)).rows as { oid: number; t: string; rls: boolean }[];
     // Foreign keys between app tables: c = cascade, n = set null. A row goes with the person if a key cascades from
     // app.users, directly or through another table that does (published_cards goes with publish_days).

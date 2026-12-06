@@ -1,5 +1,6 @@
 import type pg from 'pg';
-import type { PushMessage, PushNotificationPort } from '../../../application/ports.ts';
+import type { PagerPort, PushMessage, PushNotificationPort } from '../../../application/ports.ts';
+import { evaluate, onCall, type Rota } from '../../../domain/detection.ts';
 
 interface Log { info(o: object, m: string): void; error(o: object, m: string): void }
 /** Claims one due job with SKIP LOCKED and runs it in the same transaction; a failure backs the job off (ADR 0005). */
@@ -76,13 +77,43 @@ export async function deliverOutbox(pool: pg.Pool, push: PushNotificationPort, l
   return done;
 }
 
-/** Runs every due job, then delivers the outbox, each tick. stop() waits for a tick in progress. */
-export function startWorker(pool: pg.Pool, log?: Log, everyMs = 60_000, push?: PushNotificationPort): { stop(): Promise<void> } {
+export const RUNBOOK = 'docs/runbooks/cert-in-incident.md';
+/** Judges the security log's next window with the detection rules (LR-03) and pages the person on call for each rule
+ *  that fires. The window is claimed in the same transaction as the pages are sent: a page that fails rolls the claim
+ *  back, so the window is judged again on the next tick (at least once, never lost). Returns the pages sent. */
+export async function detectOnce(pool: pg.Pool, pager: PagerPort, rota: Rota, at: () => Date = () => new Date()): Promise<number> {
+  const c = await pool.connect();
+  let broken: Error | undefined;
+  try {
+    await c.query('BEGIN');
+    const rows = (await c.query('SELECT * FROM app.security_detect_claim()')).rows as { window_from: Date; window_to: Date; event_type: string; subject: Buffer | null; n: number }[];
+    let sent = 0;
+    if (rows.length) {
+      const firing = evaluate(rows.map((r) => ({ type: r.event_type, subject: r.subject ? r.subject.toString('hex') : null, n: r.n })));
+      const who = onCall(rota, at());
+      for (const f of firing) {
+        await pager.page({ rule: f.rule.id, severity: f.rule.severity, count: f.count, from: rows[0]!.window_from, to: rows[0]!.window_to, onCall: who.primary, runbook: RUNBOOK,
+          summary: `${f.rule.summary}: ${f.count} in the window${f.subject ? ` for subject ${f.subject.slice(0, 12)}` : ''}` });
+        sent++;
+      }
+    }
+    await c.query('COMMIT');
+    return sent;
+  } catch (e) {
+    await c.query('ROLLBACK').catch((r: Error) => { broken = r; });
+    throw e;
+  } finally {
+    c.release(broken);
+  }
+}
+/** Runs every due job, then delivers the outbox, then runs detection, each tick. stop() waits for a tick in progress. */
+export function startWorker(pool: pg.Pool, log?: Log, everyMs = 60_000, push?: PushNotificationPort, detection?: { pager: PagerPort; rota: Rota }): { stop(): Promise<void> } {
   let current: Promise<void> = Promise.resolve(), stopped = false;
   const tick = () => {
     current = (async () => {
       for (let i = 0; i < 50 && !stopped; i++) if (!(await runOneJob(pool, log))) break;
       if (push && !stopped) await deliverOutbox(pool, push, log);
+      if (detection && !stopped) await detectOnce(pool, detection.pager, detection.rota).catch((e: Error) => log?.error({ err: e }, 'detection failed; the window is judged again next tick'));
     })().catch((e: Error) => log?.error({ err: e }, 'worker tick failed'));
   };
   tick();

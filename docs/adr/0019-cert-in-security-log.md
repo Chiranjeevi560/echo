@@ -194,3 +194,26 @@ The blueprint prompt (`docs/BIGTECH_MASTER_PROMPT.md`, section 6) says "security
    India needs a shorter row period, or a key that is destroyed at `delete_me`.
 
 The author is not a lawyer. Counsel must confirm before launch (D09-18).
+
+## Implementation (Wave 5A, slice 2, 2026-12-06)
+
+Built in migration `0012_security_log.sql`, `apps/api/src/domain/{securityEvents,detection,residency}.ts`,
+`apps/api/src/infrastructure/http/securityLog.ts`, the KMS and pager adapters, `scripts/incident-drill.ts` and the
+runbook `docs/runbooks/cert-in-incident.md`. Where the build differs from the decision above, and why:
+
+1. **The jobs read `app.clock()`.** It is `now()` for the worker, which never sets a request time, so a test can run
+   both jobs at any date; the fast-check property in `db/test/security-log.test.ts` does that.
+2. **Rows are deleted, then empty months dropped.** `PURGE_SECURITY_EVENTS` deletes rows older than the row period in
+   batches of 10,000 and then drops months that end before the cut, so no row outlives 365 days by a month.
+3. **The export finds a person's rows through a transaction setting.** The database never holds the keyed-hash key,
+   so the API sets `app.security_subject` (the person's hash) next to the person's id, and `app.security_subject()`
+   returns it only while a person is set. `app.export_me()` and `GET /v1/me/security-activity` use it.
+4. **The local KMS only.** `KmsPort` has the local adapter (AES-256-GCM key wrapping, HKDF-derived HMAC keys);
+   production refuses to start without a kept key (`ECHO_KMS_LOCAL_KEY`). The cloud adapter is D08-22.
+5. **Detection is part of this slice.** Rules in `domain/detection.ts` page through `PagerPort` (a webhook, or the
+   log); `app.security_detect_claim()` gives each window of at least 5 minutes to exactly one server.
+6. **Residency is checked at start.** Production refuses a `SECURITY_LOG_REGION` outside India
+   (`domain/residency.ts`).
+7. **Not built yet:** the clock offset probe (decision 9), unsealing under the two-person rule (decision 6; today
+   the reader unwraps keys alone and every read is audited), the approximate location in the person's activity view
+   (decision 7), and the 1,000,000-row benchmark (the plan test uses 120,000 rows).

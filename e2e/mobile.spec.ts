@@ -10,6 +10,7 @@ import type pg from 'pg';
 import { startPg } from '../db/test/pg.ts';
 import { appendReport } from '../scripts/report.ts';
 import { CARD_PARTS, CARD_TOLERANCE, comparer, hideText, limit, pixelDiff, prototype, TOLERANCE } from './fidelity.ts';
+import { secretsIn } from './secrets.ts';
 import { buildServer } from '../apps/api/src/infrastructure/http/server.ts';
 
 const ROOT = fileURLToPath(new URL('../apps/mobile/dist-web', import.meta.url)), PORT = 4174, ORIGIN = `http://localhost:${PORT}`, BIG: [number, number] = [100_000, 60];
@@ -357,3 +358,10 @@ for (const scheme of ['light', 'dark'] as const) {
     }
   });
 }
+
+test('phone: the seven doors, door 2: no secret reaches the phone bundle (D11-20)', ({ browserName }) => {
+  test.skip(browserName !== 'chromium', 'reads files on disk; one engine is enough');
+  const r = secretsIn(fileURLToPath(new URL('../apps/mobile/dist-web', import.meta.url)));
+  expect(r.files).toBeGreaterThan(1);
+  expect(r.found).toEqual([]);
+});

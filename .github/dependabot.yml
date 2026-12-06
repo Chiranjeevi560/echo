@@ -1,0 +1,15 @@
+# Dependency updates (D11-21): Dependabot opens a pull request for each new version of an npm package or a GitHub
+# Action, weekly, and at once for a security advisory. Nothing merges on its own: every update passes the full CI
+# (tests, mutation testing, licence and install-script policy in scripts/supply-chain.ts) and a person merges it.
+# scripts/supply-chain.ts fails npm run check if a workflow ever enables auto-merge or this file drops an ecosystem.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule: { interval: weekly, day: monday, timezone: Asia/Kolkata }
+    open-pull-requests-limit: 10
+    groups:
+      minor-and-patch: { update-types: [minor, patch] }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly, day: monday, timezone: Asia/Kolkata }

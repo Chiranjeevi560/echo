@@ -1,6 +1,6 @@
-import { spawn } from 'node:child_process';
-import { createHash, randomUUID } from 'node:crypto';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -377,6 +377,28 @@ describe('limits and edges', () => {
     expect(r).toEqual([200, 200, 429]);
     await tight.close();
   });
+  it('limits every sign-in route: each one answers 429 past the auth limit (CodeQL js/missing-rate-limiting)', async () => {
+    // Every route of the identity module that a person can reach before or while signing in. If one loses its
+    // rate:'auth' it falls back to the write class, which is unlimited here, so it stops answering 429.
+    const AUTH = ['GET /v1/auth/oauth/callback', 'GET /v1/auth/oauth/start', 'POST /v1/auth/oauth/finish', 'POST /v1/auth/passkey/add/options',
+      'POST /v1/auth/passkey/add/verify', 'POST /v1/auth/passkey/login/options', 'POST /v1/auth/passkey/login/verify', 'POST /v1/auth/passkey/register/options',
+      'POST /v1/auth/passkey/register/verify', 'POST /v1/auth/recovery/use', 'POST /v1/auth/stepup/passkey', 'POST /v1/dev/session', 'POST /v1/dev/stepup'];
+    const base = `http://localhost:${(idp.server.address() as { port: number }).port}`;
+    const others = Object.fromEntries(['read', 'write', 'capture', 'events', 'account', 'message', 'report', 'social', 'privacy', 'publish'].map((k) => [k, BIG]));
+    const tight = buildServer({ pool, origin: ORIGIN, devAuth: true, limits: { ...others, auth: [2, 3600] },
+      oauth: { issuer: base, clientId: 'client', authorizationEndpoint: `${base}/authorize`, tokenEndpoint: `${base}/token`, jwksUri: `${base}/jwks` } });
+    await tight.ready();
+    const rated = tight.routeTable.filter((r) => r.config?.rate === 'auth').map((r) => `${r.method} ${r.url}`).sort();
+    expect(rated).toEqual(AUTH);
+    for (const route of AUTH) {
+      const [method, url] = route.split(' ') as ['GET' | 'POST', string];
+      await owner.query('DELETE FROM app.rate_windows');
+      const r: number[] = [];
+      for (let i = 0; i < 3; i++) r.push((await tight.inject({ method, url, headers: { origin: ORIGIN }, ...(method === 'POST' ? { payload: {} } : {}) })).statusCode);
+      expect([route, r[0] === 429 || r[1] === 429, r[2]]).toEqual([route, false, 429]);
+    }
+    await tight.close();
+  });
   it('refuses minors, extra fields, bad ids and unknown people', async () => {
     const a = await user();
     expect((await call('POST', '/v1/dev/session', {}, { handle: 'kid1', country: 'IN', adult: false, terms: 1 })).status).toBe(400);
@@ -532,15 +554,32 @@ describe('sprint 1: operations', () => {
     expect(JSON.stringify(LOG_SERIALIZERS.err(err))).not.toContain('alice');
     await s.close();
   });
-  it('sends HSTS preload, and security.txt only when a contact is set', async () => {
+  it('sends HSTS preload, and security.txt (RFC 9116) with a contact and a policy on every server (PG-01)', async () => {
     expect(String((await app.inject({ url: '/healthz' })).headers['strict-transport-security'])).toBe('max-age=63072000; includeSubDomains; preload');
-    expect((await app.inject({ url: '/.well-known/security.txt' })).statusCode).not.toBe(200);
-    const s = buildServer({ pool, origin: ORIGIN, securityContact: 'mailto:security@echo.test' });
+    // Unconfigured: GitHub's private vulnerability reporting, and the policy this server serves.
+    const d = await app.inject({ url: '/.well-known/security.txt' });
+    expect(d.statusCode).toBe(200);
+    const fields = Object.fromEntries(d.body.trim().split('\n').map((l) => [l.slice(0, l.indexOf(':')), l.slice(l.indexOf(':') + 2)]));
+    expect(fields).toMatchObject({ Contact: 'https://github.com/Chiranjeevi560/echo/security/advisories/new', Policy: `${ORIGIN}/security-policy`,
+      'Preferred-Languages': 'en', Canonical: `${ORIGIN}/.well-known/security.txt` });
+    const days = (Date.parse(fields.Expires!) - Date.now()) / 86_400_000;
+    expect(days).toBeGreaterThan(179); expect(days).toBeLessThan(366); // RFC 9116: less than a year ahead
+    const s = buildServer({ pool, origin: ORIGIN, securityContact: 'mailto:security@echo.test', securityPolicy: 'https://echo.test/policy' });
     const r = await s.inject({ url: '/.well-known/security.txt' });
     expect(r.headers['content-type']).toMatch(/^text\/plain/);
-    expect(r.body).toMatch(/^Contact: mailto:security@echo\.test\nExpires: \d{4}-/);
+    expect(r.body).toMatch(/^Contact: mailto:security@echo\.test\nExpires: \d{4}-.*\nPolicy: https:\/\/echo\.test\/policy\n/);
     await s.close();
-    expect(() => buildServer({ pool, origin: ORIGIN, securityContact: 'http://insecure' })).toThrow();
+    expect(() => buildServer({ pool, origin: ORIGIN, securityContact: 'http://insecure' })).toThrow(/mailto: or https:/);
+    expect(() => buildServer({ pool, origin: ORIGIN, securityContact: 'mailto:' })).toThrow(/mailto: or https:/);
+    expect(() => buildServer({ pool, origin: ORIGIN, securityPolicy: 'http://echo.test/policy' })).toThrow(/https:/);
+  });
+  it('serves the disclosure policy with safe harbour and its promises, from SECURITY.md (PG-01, PG-02)', async () => {
+    const r = await app.inject({ url: '/security-policy' });
+    expect(r.statusCode).toBe(200);
+    expect(r.headers['content-type']).toMatch(/^text\/markdown/);
+    expect(r.body).toBe(readFileSync('SECURITY.md', 'utf8'));
+    for (const promise of ['## Safe harbour', 'we consider your research authorised', 'within **3 business days**', 'within **30 days** for critical and high', 'than **90 days**, you may publish', 'security/advisories/new'])
+      expect(r.body).toContain(promise);
   });
   it('serves public pages without their extension', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'echoweb-'));
@@ -550,7 +589,9 @@ describe('sprint 1: operations', () => {
     await s.close();
   });
   it('the real server runs jobs, finishes a request in flight on SIGTERM, then exits cleanly', async () => {
-    const env = { PATH: process.env.PATH, NODE_ENV: 'production', ECHO_ORIGIN: ORIGIN, PORT: '0', DATABASE_URL: `postgresql://echo_api@${encodeURIComponent(db.dir)}/postgres` };
+    // Production needs a kept security-log key and an Indian region for the log (ADR 0019); without them it refuses to start.
+    const env = { PATH: process.env.PATH, NODE_ENV: 'production', ECHO_ORIGIN: ORIGIN, PORT: '0', DATABASE_URL: `postgresql://echo_api@${encodeURIComponent(db.dir)}/postgres`,
+      ECHO_KMS_LOCAL_KEY: randomBytes(32).toString('base64url'), SECURITY_LOG_REGION: 'blr1' };
     await owner.query('DELETE FROM app.rate_windows'); // earlier tests in this file share the sign-in limit
     const child = spawn(process.execPath, ['apps/api/src/main.ts'], { env });
     let out = '';
@@ -849,5 +890,89 @@ describe('wave 2A: API platform', () => {
     expect(again.status).toBe(200);
     for (const x of [...five, again]) x.close();
     await live.close();
+  });
+});
+
+describe('the seven doors (D11-20)', () => {
+  it('door 1: /.env, /.env.local and /.git/config are never served, even when they sit in the web folder', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'echoweb-'));
+    writeFileSync(join(dir, 'index.html'), 'app'); writeFileSync(join(dir, '.env'), 'DATABASE_URL=postgresql://x:secret@db/echo');
+    writeFileSync(join(dir, '.env.local'), 'OAUTH_CLIENT_SECRET=secret'); mkdirSync(join(dir, '.git')); writeFileSync(join(dir, '.git', 'config'), '[remote "origin"]');
+    const s = buildServer({ pool, origin: ORIGIN, webRoot: dir, limits: { read: BIG } });
+    expect((await s.inject({ url: '/' })).body).toBe('app');
+    for (const url of ['/.env', '/.env.local', '/.git/config', '/.git/', '/%2eenv', '/.ENV']) {
+      const r = await s.inject({ url });
+      expect([url, r.statusCode, r.body.includes('secret') || r.body.includes('remote')]).toEqual([url, 404, false]);
+    }
+    await s.close();
+  });
+  it('door 3: every route that is not public refuses a request without a session', async () => {
+    const closed = app.routeTable.filter((r) => !r.config?.public && !r.config?.probe && !r.config?.static);
+    expect(closed.length).toBeGreaterThan(40);
+    for (const r of closed) {
+      const res = await call(r.method as 'GET', r.url.replace(/:id/g, '1').replace(/:name/g, 'FF_X'), {}, r.method === 'GET' || r.method === 'DELETE' ? undefined : {});
+      expect([r.method, r.url, res.status, res.body.error]).toEqual([r.method, r.url, 401, 'SIGN_IN']);
+    }
+  });
+  it('door 4: swapping in another person\'s id never reaches their data', async () => {
+    const a = await user(), friend = await user(), b = await user();
+    await call('POST', '/v1/circle', a.ck, { handle: friend.handle }); await call('POST', '/v1/circle', friend.ck, { handle: a.handle });
+    await obsess(a);
+    const d = (await drafts(a)).drafts[0].id, c = (await call('GET', '/v1/log', a.ck)).body.items[0].id;
+    await publish(friend);
+    const card = (await call('GET', '/v1/feed', a.ck)).body.items[0].cards[0];
+    const mine = (await owner.query('SELECT card_id, entity_id FROM app.published_cards WHERE user_id=$1', [friend.id])).rows[0];
+    expect(Number(mine.card_id)).toBe(card.cardId);
+    await call('POST', `/v1/threads/${mine.entity_id}`, friend.ck, { body: 'only for the circle' });
+    const dev = randomUUID(); await call('POST', '/v1/events', a.ck, { events: [ev()] }, { 'x-echo-device': dev });
+    // Every route that takes an id of something a person owns; relations (blocks, mutes, circle) take the other person's id.
+    const OWNED: [string, string, string, object?][] = [
+      ['DELETE', '/v1/drafts/:id', `/v1/drafts/${d}`], ['POST', '/v1/drafts/:id/publish', `/v1/drafts/${d}/publish`, { theme: 'rings' }],
+      ['DELETE', '/v1/captures/:id', `/v1/captures/${c}`], ['DELETE', '/v1/cards/:id', `/v1/cards/${mine.card_id}`],
+      ['GET', '/v1/threads/:id', `/v1/threads/${mine.entity_id}`], ['GET', '/v1/threads/:id/stream', `/v1/threads/${mine.entity_id}/stream`],
+      ['POST', '/v1/threads/:id', `/v1/threads/${mine.entity_id}`, { body: 'let me in' }], ['DELETE', '/v1/devices/:id', `/v1/devices/${dev}`],
+    ];
+    const RELATIONS = ['DELETE /v1/blocks/:id', 'DELETE /v1/mutes/:id', 'DELETE /v1/circle/:id', 'POST /v1/ops/reports/:id', 'PUT /v1/ops/flags/:name'];
+    expect(app.routeTable.filter((r) => /:(id|name)/.test(r.url)).map((r) => `${r.method} ${r.url}`).sort()).toEqual([...OWNED.map(([m, u]) => `${m} ${u}`), ...RELATIONS].sort());
+    for (const [method, route, url, payload] of OWNED) {
+      const r = await call(method as 'GET', url, b.ck, payload);
+      const leaked = JSON.stringify(r.body).includes('only for the circle');
+      expect([route, r.status >= 400 || (method === 'GET' && r.body.messages?.length === 0), leaked]).toEqual([route, true, false]);
+    }
+    expect((await drafts(a)).drafts.map((x: { id: number }) => x.id)).toEqual([d]);
+    expect((await call('GET', '/v1/log', a.ck)).body.items[0].id).toBe(c);
+    expect((await owner.query('SELECT count(*)::int n FROM app.published_cards WHERE card_id=$1', [mine.card_id])).rows[0].n).toBe(1);
+    expect((await owner.query("SELECT count(*)::int n FROM app.thread_messages WHERE body = 'let me in'")).rows[0].n).toBe(0);
+    expect((await call('GET', '/v1/devices', a.ck)).body.devices.map((x: { id: string }) => x.id)).toEqual([dev]);
+  });
+  it('door 5: every staff route refuses a person who is not a moderator', async () => {
+    const someone = await user();
+    const ops = app.routeTable.filter((r) => r.url.startsWith('/v1/ops/'));
+    expect(ops.map((r) => `${r.method} ${r.url}`).sort()).toEqual(['GET /v1/ops/reports', 'POST /v1/ops/reports/:id', 'PUT /v1/ops/flags/:name']);
+    for (const r of ops) {
+      const { FLAGS } = await import('../src/domain/flags.ts');
+      const body = r.url.includes('flags') ? { enabled: true } : r.method === 'GET' ? undefined : { action: 'DISMISS' };
+      const res = await call(r.method as 'GET', r.url.replace(':id', '1').replace(':name', [...FLAGS][0]!), someone.ck, body);
+      expect([r.method, r.url, res.status, res.body.error]).toEqual([r.method, r.url, 403, 'FORBIDDEN']);
+    }
+  });
+  it('door 6: production refuses plain HTTP: no http:// origin off this machine, and a plain request behind the proxy is sent to HTTPS or refused', async () => {
+    const { originDecision } = await import('../src/domain/transport.ts');
+    for (const ok of ['https://echo.app', 'http://localhost:3000', 'http://127.0.0.1:8080', 'http://[::1]:3000']) expect(() => originDecision(ok)).not.toThrow();
+    for (const bad of ['http://echo.app', 'http://192.168.1.4:3000', 'http://localhost.evil.test', 'ftp://echo.app']) expect(() => originDecision(bad)).toThrow(/https:\/\//);
+    const r = spawnSync(process.execPath, ['apps/api/src/main.ts'], { encoding: 'utf8', timeout: 20_000, env: { PATH: process.env.PATH!, NODE_ENV: 'production', ECHO_ORIGIN: 'http://echo.app', DATABASE_URL: 'postgresql://nobody@127.0.0.1:1/none', PORT: '0' } });
+    expect([r.status === 0, /ECHO_ORIGIN must be an https:\/\/ address/.test(r.stderr)]).toEqual([false, true]);
+    const proxied = buildServer({ pool, origin: ORIGIN, trustProxy: true, limits: { read: BIG, write: BIG, auth: BIG } });
+    const get = await proxied.inject({ url: '/v1/me?x=1', headers: { 'x-forwarded-proto': 'http' } });
+    expect([get.statusCode, get.headers.location]).toEqual([308, `${ORIGIN}/v1/me?x=1`]);
+    const post = await proxied.inject({ method: 'POST', url: '/v1/auth/passkey/login/options', headers: { 'x-forwarded-proto': 'http', origin: ORIGIN } });
+    expect([post.statusCode, post.json().error]).toEqual([403, 'FORBIDDEN']);
+    expect((await proxied.inject({ method: 'POST', url: '/v1/auth/passkey/login/options', headers: { 'x-forwarded-proto': 'https', origin: ORIGIN } })).statusCode).toBe(200);
+    expect((await proxied.inject({ url: '/healthz', headers: { 'x-forwarded-proto': 'http' } })).statusCode).toBe(200);
+    await proxied.close();
+    // Without a trusted proxy the header is anyone's to set, so it changes nothing.
+    const direct = buildServer({ pool, origin: ORIGIN, limits: { auth: BIG } });
+    expect((await direct.inject({ method: 'POST', url: '/v1/auth/passkey/login/options', headers: { 'x-forwarded-proto': 'http', origin: ORIGIN } })).statusCode).toBe(200);
+    await direct.close();
   });
 });

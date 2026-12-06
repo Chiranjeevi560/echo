@@ -124,9 +124,76 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with: { name: quarantine-firefox, path: reports/, if-no-files-found: warn, retention-days: 30 }
+  # Static analysis gate (D11-20): GitHub's CodeQL default setup analyses every push in two languages; this job waits
+  # for both analyses of this commit and fails on any open alert of high or critical security severity
+  # (scripts/security-gates.ts). An alert leaves the list only when it is fixed, or dismissed by a person with a reason.
+  codeql-gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions: { contents: read, security-events: read }
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with: { node-version: 24 }
+      - name: CodeQL alerts of this commit
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: node scripts/security-gates.ts codeql
+  # Full-history secret scan (D11-14): gitleaks over every commit of every branch, not only the tip. The binary is
+  # pinned by version and SHA-256, so a changed download fails the job instead of running.
+  secret-scan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - name: gitleaks 8.30.1, every commit
+        run: |
+          curl -fsSL -o gitleaks.tgz https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  gitleaks.tgz" | sha256sum -c -
+          tar -xzf gitleaks.tgz gitleaks
+          ./gitleaks git --log-opts=--all --redact --no-banner --exit-code 1 .
+  # Dynamic scan (D11-20): the OWASP ZAP baseline (passive) against the built web app and API, run as in production
+  # (no developer sign-in). The image is pinned by digest. scripts/security-gates.ts fails on any High alert, and on a
+  # report that does not hold a scan of the target.
+  zap:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with: { node-version: 24, cache: npm }
+      - id: week
+        run: echo "week=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: ~/pg-debs, key: "pg17-pgvector-${{ runner.os }}-ubuntu-24.04-${{ steps.week.outputs.week }}" }
+      - name: Install Postgres 17
+        run: bash scripts/ci/install-postgres.sh
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: npm
+        with: { path: "node_modules\napps/*/node_modules\npackages/*/node_modules", key: "node-modules-${{ runner.os }}-node24-${{ hashFiles('package-lock.json') }}" }
+      - if: steps.npm.outputs.cache-hit != 'true'
+        run: npm ci --ignore-scripts
+      - name: Start Echo
+        run: |
+          npm run build
+          (PORT=3000 node db/dev.ts > zap-server.log 2>&1 &)
+          for i in $(seq 60); do curl -fs http://localhost:3000/healthz && break; sleep 1; done
+          curl -fs http://localhost:3000/healthz
+      - name: ZAP baseline
+        run: |
+          mkdir -p reports && chmod 777 reports
+          docker run --rm --network host -v "$PWD/reports:/zap/wrk:rw" ghcr.io/zaproxy/zaproxy:2.16.1@sha256:7840969c7c9fead565bf9734b12f49f6886db90b1d35b1f74d79710bbd081dab zap-baseline.py -t http://localhost:3000 -J zap.json -r zap.html -I || code=$?
+          # zap-baseline.py exits 3 when the scan itself failed; the gate below judges the findings.
+          test "${code:-0}" -ne 3
+          node scripts/security-gates.ts zap reports/zap.json http://localhost:3000
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: zap-report, path: "reports/zap.*", if-no-files-found: warn, retention-days: 30 }
   # The quality scorecard for this commit, from the results every job above measured (scripts/wave-score.ts).
   scorecard:
-    needs: [check, slow]
+    needs: [check, slow, codeql-gate, secret-scan, zap]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 10

@@ -8,6 +8,7 @@ import { buildServer } from '../apps/api/src/infrastructure/http/server.ts';
 import { demoClock } from '../apps/api/src/domain/demo.ts';
 import { demoSeed } from '../db/demo.ts';
 import { CARD_PARTS, comparer, hideText, limit, NO_TEXT, pixelDiff, prototype, TOLERANCE, useFont } from './fidelity.ts';
+import { secretsIn } from './secrets.ts';
 import { tlsHost } from './tls.ts';
 
 const BIG: [number, number] = [100_000, 60];
@@ -178,7 +179,7 @@ test('drag to delete, undo, then delete for good', async ({ browser }) => {
   await clean(p);
 });
 test('share target, blocklist and Ghost Mode', async ({ browser, browserName }) => {
-  test.skip(browserName !== 'chromium');
+  test.skip(browserName !== 'chromium', 'the Web Share Target API exists in Chromium only');
   const { page: p } = await dev(browser);
   await p.evaluate(async () => { await navigator.serviceWorker.ready; });
   await p.reload();
@@ -223,7 +224,7 @@ for (const colorScheme of ['light', 'dark'] as const) test(`every tab is accessi
   await clean(p);
 });
 test('page is quick and stable', async ({ browser, browserName }) => {
-  test.skip(browserName !== 'chromium');
+  test.skip(browserName !== 'chromium', 'the largest-contentful-paint and layout-shift observers exist in Chromium only');
   const { page: p } = await dev(browser); await p.reload(); await expect(p.getByRole('navigation')).toBeVisible();
   const m = await p.evaluate(() => new Promise<{ lcp: number; cls: number }>((res) => {
     const out = { lcp: 0, cls: 0 };
@@ -235,7 +236,7 @@ test('page is quick and stable', async ({ browser, browserName }) => {
   expect(m.lcp).toBeLessThan(1800); expect(m.cls).toBeLessThan(0.05);
 });
 test('screenshots', async ({ browser, browserName }) => {
-  test.skip(browserName !== 'chromium' || Boolean(process.env.CI));
+  test.skip(browserName !== 'chromium' || Boolean(process.env.CI), 'pictures for people on a developer machine, not a check; nothing is asserted');
   const { page: p } = await dev(browser); await obsess(p); await expect(p.locator('.top-card')).toBeVisible();
   await p.screenshot({ path: 'test-results/shots/tonight.png' });
   await p.getByRole('link', { name: 'You' }).click(); await expect(p.locator('#sw-taste')).toBeVisible(); await p.screenshot({ path: 'test-results/shots/you.png' });
@@ -825,3 +826,10 @@ for (const scheme of ['light', 'dark'] as const) {
     }
   });
 }
+
+test('the seven doors, door 2: no secret reaches the web bundle (D11-20)', ({ browserName }) => {
+  test.skip(browserName !== 'chromium', 'reads files on disk; one engine is enough');
+  const r = secretsIn(fileURLToPath(new URL('../apps/web/dist', import.meta.url)));
+  expect(r.files).toBeGreaterThan(5);
+  expect(r.found).toEqual([]);
+});
