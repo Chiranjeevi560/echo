@@ -38,6 +38,8 @@ has reported "CI green, stopped" and `git status` is clean.
    - `Bar:` the Apple, Google or Meta source (register id, HIG or Material page, ADR) each change follows;
    - `Proof:` the test names and the GitHub CI run number;
    - `Not met:` anything below the bar, or `none`.
+   - A test that was skipped or not run locally before a push (for example pgvector without the extension) is named
+     under `Not met` as unproven until CI runs it (review 2026-12-07, L10).
 
    A claim without a test name or a run number counts as not done. The advisor checks every claim on GitHub and in
    the files before relaying it to the owner.

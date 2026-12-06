@@ -20,7 +20,8 @@ but never added to the register itself.
 1. **The gates come from published standards, line by line.** `docs/standards/proposed/ml-ads/` holds 1,109 rows
    generated from hashed source files: Google's *ML Test Score* (28), *Rules of ML* (43), the NIST AI RMF playbook
    (72), OWASP AISVS 1.01 (213), OWASP ML Top 10 (10), MITRE ATLAS mitigations (44) and techniques (235), Google's
-   SRE launch checklist (29), the ads research's 161 mapped controls plus Gemini's 18 (179), 186 planted bugs and 45
+   SRE launch checklist (29), the ads research's 161 mapped controls plus Gemini's 18 (179), 186 planted bugs (175 defined; 11 GPT rows the
+   report only lists by ID, which the builder writes before Wave 4 starts) and 45
    properties, and the 25-stage launch ladder. The count is whatever the sources hold, not a target.
 2. **A row is a GATE only if** a machine enforces it (a required CI check, git hook or database rule); a planted bug
    turns it red and the fix turns it green, both runs on record; every pass leaves its run ID, test name and result;

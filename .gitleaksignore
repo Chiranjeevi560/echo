@@ -1,0 +1,8 @@
+# gitleaks fingerprints to ignore: <commit>:<file>:<rule>:<line>. Each line needs a reason and a review.
+#
+# 03fe663 (2026-12-07) saved Google's public "Rules of ML" page as a standards source. Line 3917 was the page's
+# DevSite loader config, holding nine of Google's own browser API keys (gcp-api-key), served to every visitor of
+# developers.google.com. They are not Echo's or the owner's. The scripts were removed from the file in the next
+# commit; gitleaks scans full history, so the original commit is listed here. Found by CI run 47691163811 and by
+# docs/reviews/wave-5a-slice-2.md H1. Nothing else is ignored; any new finding still fails the job.
+03fe6636acf2397503af491943076ff2ffc1277a:docs/standards/proposed/ml-ads/sources/rules-of-ml.html:gcp-api-key:3917

@@ -1,6 +1,6 @@
 # Ads and money engine: GPT + Gemini merge sheet
 
-Date: 2026-12-06. Prepared by the advisor. This is not in the repo yet. It goes in as one batch at the slice 2 boundary, after the builder reports STOPPED.
+Date: 2026-12-06. Prepared by the advisor. Committed at the slice 2 boundary (`03fe663`). The owner's answers were given in the advisor chat of 2026-12-06 and 07; ADR 0028 decisions 1 to 29 and section G are the record.
 
 ## Files
 

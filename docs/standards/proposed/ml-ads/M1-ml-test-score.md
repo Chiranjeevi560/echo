@@ -1,6 +1,6 @@
 # M1: Google, The ML Test Score (28 tests)
 
-Source: Breck, Cai, Nielsen, Salib, Sculley, *The ML Test Score: A Rubric for ML Production Readiness and Technical Debt Reduction*, IEEE Big Data 2017. Kept as `sources/mltestscore.pdf`, SHA-256 `8db5862dc7c7aaa2c55bb43bd42fc55531a0503782b7026b5811c00c98befd31`. 28 tests, all found in the PDF text (Monitor 1 to 4 by their section text). Titles are paraphrased; the paper is not openly licensed. Every test applies to every Echo model, per model (register row G8).
+Source: Breck, Cai, Nielsen, Salib, Sculley, *The ML Test Score: A Rubric for ML Production Readiness and Technical Debt Reduction*, IEEE Big Data 2017. Not kept in the repo (not openly licensed); the advisor's copy `sources/mltestscore.pdf` has SHA-256 `8db5862dc7c7aaa2c55bb43bd42fc55531a0503782b7026b5811c00c98befd31`. 28 tests, all found in the PDF text (Monitor 1 to 4 by their section text). Titles are paraphrased; the paper is not openly licensed. Every test applies to every Echo model, per model (register row G8).
 
 | ID | Test (paraphrased) | Type | Stage | Echo control |
 |---|---|---|---|---|

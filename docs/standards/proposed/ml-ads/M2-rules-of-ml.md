@@ -1,6 +1,6 @@
 # M2: Google, Rules of Machine Learning (43 rules)
 
-Source: Martin Zinkevich, *Rules of Machine Learning: Best Practices for ML Engineering*, <https://developers.google.com/machine-learning/guides/rules-of-ml>, CC BY 4.0. Kept as `sources/rules-of-ml.html`, SHA-256 `7fa14beab6240a491d1b1467897a1f0c97c49e9bbf0e2a91e15a6d19894762ce`. 43 rules, quoted. Echo cites this source in D06-26 and accepted it in `REGISTER_GAPS.md` round 3, but it was never added to `docs/standards/BIG_THREE_PARITY.md`. GUIDANCE rows are advice that no machine can check: they are recorded and reviewed, never counted as gates.
+Source: Martin Zinkevich, *Rules of Machine Learning: Best Practices for ML Engineering*, <https://developers.google.com/machine-learning/guides/rules-of-ml>, CC BY 4.0. Kept as `sources/rules-of-ml.html`, SHA-256 `a0f74905fb8ea80c77815c7aa5aeb05eee28fa652ed26c62532a63d2b7baeda0` (saved with the page's `<script>` blocks removed on 2026-12-07: they held Google's own DevSite browser keys, which the secret scan flags). 43 rules, quoted. Echo cites this source in D06-26 and accepted it in `REGISTER_GAPS.md` round 3, but it was never added to `docs/standards/BIG_THREE_PARITY.md`. GUIDANCE rows are advice that no machine can check: they are recorded and reviewed, never counted as gates.
 
 | ID | Rule (quoted) | Type | Stage | Echo control |
 |---|---|---|---|---|

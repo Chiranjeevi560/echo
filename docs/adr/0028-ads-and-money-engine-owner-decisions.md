@@ -74,7 +74,7 @@ the builder checks them (merge sheet section 4).
 17. **Daily budgets are averaged** (decision 2). One day may spend up to 75% over the daily budget when a better
     opportunity comes; a week never exceeds 7 times the daily budget; the campaign total is never exceeded; the
     prepaid wallet never goes below zero. The budget screen says so ("₹100 a day can be up to ₹175 on one day").
-    This follows Meta's published rule.
+    This follows Meta's rule; the 75% figure is only partly verified (see Consequences).
 18. **Learning:** a Learning Calibration Engine decides when an ad leaves learning, from advertiser history, budget,
     audience, category, model confidence and past CTR and CVR; no fixed impression count is written into the docs.
     Learning-phase variance is disclosed and not refunded. New and small advertisers get a learning allowance booked

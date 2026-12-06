@@ -1,6 +1,6 @@
 # M8: Google SRE, Launch Coordination Checklist
 
-Source: *Site Reliability Engineering*, Appendix E, <https://sre.google/sre-book/launch-checklist/>, CC BY-NC-ND 4.0 (no derivatives, so items are paraphrased, not quoted). Kept as `sources/sre-launch-checklist.html`, SHA-256 `ae4b0e5fa8b99701a6d1deccbb84e9c0d4c54773a9ef3138c90f959222b23335`. 29 items. Register row G1. Applies to every ads and ML service launch.
+Source: *Site Reliability Engineering*, Appendix E, <https://sre.google/sre-book/launch-checklist/>, CC BY-NC-ND 4.0 (no derivatives, so items are paraphrased, not quoted). Not kept in the repo (CC BY-NC-ND); the advisor's copy `sources/sre-launch-checklist.html` has SHA-256 `ae4b0e5fa8b99701a6d1deccbb84e9c0d4c54773a9ef3138c90f959222b23335`. 29 items. Register row G1. Applies to every ads and ML service launch.
 
 | ID | Area | Type | Stage | Item (paraphrased) |
 |---|---|---|---|---|

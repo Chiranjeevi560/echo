@@ -4,9 +4,10 @@ Ideas and checks that arrive while a wave is running. Nothing here goes into a r
 the advisor schedules items into a wave (or the review) and moves them out of "Unscheduled" (`docs/WORKFLOW.md`).
 Standards go to `docs/standards/REGISTER_GAPS.md` instead.
 
-## For the reviewer of the rest of Wave 5A (everything after `8b02314`)
+## For the reviewer of the rest of Wave 5A (everything after the commit that adds `docs/reviews/wave-5a-slice-2.md`)
 
-The items of the previous list were checked in `docs/reviews/wave-5a-slices-1-3.md` §3.
+The items of the previous lists were checked in `docs/reviews/wave-5a-slices-1-3.md` §3 and
+`docs/reviews/wave-5a-slice-2.md` §3. The list stands for the next review.
 
 1. **Test quality (owner decision 2026-12-05).** For each new test, ask whether it would fail if the behaviour broke.
    Flag tests that assert nothing real, snapshot-only tests, tests that mock the thing under test, tests that match
@@ -22,6 +23,17 @@ The items of the previous list were checked in `docs/reviews/wave-5a-slices-1-3.
    gates 4 and 6 are back at 95 or better.
 
 ## Next slice, first step (owner decision 2026-12-07, before anything else in its prompt)
+
+- **The findings of `docs/reviews/wave-5a-slice-2.md` come first.** H1 (the red secret scan), M5 and L9 were closed
+  by the advisor in the commit that adds the review: `.gitleaksignore` lists the nine Google page keys of `03fe663`
+  with the reason, and the page is kept without its scripts. The builder confirms H1 on the next green run and fixes
+  M1 to M4, L1 to L8 and L10 with tests and planted bugs (M3 is the clock bug below).
+- **The pgvector optional files have no single run order** (advisor, held back on 2026-12-06 as a blind check of the
+  reviewer, which did not report it). `pgvector_definer_grants.sql` must run after `pgvector.sql` and
+  `pgvector_definer_owner.sql`, but that order lives only in `db/test/vector.test.ts:47`; no migrate or deploy
+  script applies the optional files. A server that runs the owner file without the grant fails `app.similar_entities`
+  with "permission denied". Fix: one ordered list that the runner and the test both read, a test that the list
+  matches the files, and a planted bug that swaps the order. Medium. Pairs with review L4 (lock `optional/*.sql`).
 
 - **CodeQL on every pull request (Option A, the tougher one).** Replace CodeQL default setup with an advanced-setup
   workflow that runs on push and on every pull request, Dependabot's included (explicit `security-events: write`).
@@ -262,9 +274,17 @@ boundary before any code.
   lead ads, location and the AI-label rule (ADR 0028 consequences).
 - Brand-safety reporting for advertisers is NEW-AD-12 (Echo Brand Suitability Policy), moved here from Unscheduled.
 
+## Scheduled for Wave 5B (owner's fixed decisions, 2026-12-06 and 07: built before launch)
+
+Each gets its own matrix control in the commit that starts Wave 5B, its own flag (on by default, ADR 0015) and an ADR
+line; Ghost Mode, blocks, mutes, export and delete are wired to each.
+
+1. **Post a card privately to selected friends**, with a zero-friction picker like Apple's share sheet.
+2. **Public accounts and global cards**: cards anyone can see, with the age gate (D09-11) and moderation in place.
+3. **Snapchat**: no tracking (Snapchat does not allow it). Share-out through Snap Kit's Creative Kit, "Share to Echo"
+   from the share sheet into an automatic private draft (on-device understanding, D06-18), and the data-export
+   import (counsel first).
+
 ## Unscheduled
 
-- Two card features (owner, 2026-12-06): post a card privately to selected friends with a zero-friction picker; and
-  public accounts whose cards anyone can see (global cards). Each needs its own controls, flag and ADR line.
-- Snapchat: no tracking (not allowed); Snap Kit Creative Kit share-out, Share to Echo, and the data-export import
-  (counsel).
+Nothing. Every owner decision so far is in a wave.

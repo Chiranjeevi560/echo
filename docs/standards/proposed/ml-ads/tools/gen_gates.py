@@ -100,7 +100,7 @@ MLTS = [
     ("Monitor 7", "No regression in prediction quality on served data", "GATE", "L24", "D07-39"),
 ]
 write("M1-ml-test-score.md", "M1: Google, The ML Test Score (28 tests)",
-      f"Source: Breck, Cai, Nielsen, Salib, Sculley, *The ML Test Score: A Rubric for ML Production Readiness and Technical Debt Reduction*, IEEE Big Data 2017. Kept as `sources/mltestscore.pdf`, SHA-256 `{sha(S/'mltestscore.pdf')}`. 28 tests, all found in the PDF text (Monitor 1 to 4 by their section text). Titles are paraphrased; the paper is not openly licensed. Every test applies to every Echo model, per model (register row G8).",
+      f"Source: Breck, Cai, Nielsen, Salib, Sculley, *The ML Test Score: A Rubric for ML Production Readiness and Technical Debt Reduction*, IEEE Big Data 2017. Not kept in the repo (not openly licensed); the advisor's copy `sources/mltestscore.pdf` has SHA-256 `{sha(S/'mltestscore.pdf')}`. 28 tests, all found in the PDF text (Monitor 1 to 4 by their section text). Titles are paraphrased; the paper is not openly licensed. Every test applies to every Echo model, per model (register row G8).",
       ["ID", "Test (paraphrased)", "Type", "Stage", "Echo control"], [list(r) for r in MLTS], "M1")
 
 # ---------- M2 Rules of ML ----------
@@ -239,7 +239,7 @@ SRE = [
  ("Schedule", "Runbooks for this service and the ones it touches", "REVIEW", "L23"),
 ]
 write("M8-sre-launch-checklist.md", "M8: Google SRE, Launch Coordination Checklist",
-      f"Source: *Site Reliability Engineering*, Appendix E, <https://sre.google/sre-book/launch-checklist/>, CC BY-NC-ND 4.0 (no derivatives, so items are paraphrased, not quoted). Kept as `sources/sre-launch-checklist.html`, SHA-256 `{sha(S/'sre-launch-checklist.html')}`. {len(SRE)} items. Register row G1. Applies to every ads and ML service launch.",
+      f"Source: *Site Reliability Engineering*, Appendix E, <https://sre.google/sre-book/launch-checklist/>, CC BY-NC-ND 4.0 (no derivatives, so items are paraphrased, not quoted). Not kept in the repo (CC BY-NC-ND); the advisor's copy `sources/sre-launch-checklist.html`, SHA-256 `{sha(S/'sre-launch-checklist.html')}`. {len(SRE)} items. Register row G1. Applies to every ads and ML service launch.",
       ["ID", "Area", "Type", "Stage", "Item (paraphrased)"],
       [[f"SRE-{i:02d}", a, t, st, it] for i, (a, it, t, st) in enumerate(SRE, 1)], "M8")
 
@@ -256,6 +256,12 @@ for l in L[51:247]:
         def trim(s, n=260): s = re.sub(r"\s+", " ", s); return s if len(s) <= n else s[:n - 1] + "…"
         rows.append([f"GPT-{tbl}{sum(1 for r in rows if r[0].startswith('GPT-'+tbl))+1:02d}", trim(c[0], 90), "GATE", TSTAGE[tbl], trim(c[5]), trim(c[7]), trim(c[8], 200)])
 assert len(rows) == 161, len(rows)
+# Owner amendment (ADR 0028 decision 15): advertiser-visible totals need k >= 100, never the report's 50.
+K100 = " **[AMENDED: ADR 0028 decision 15 keeps k>=100; the report said 50]**"
+for r in rows:
+    if r[0] in ("GPT-B04", "GPT-B08"):
+        r[4:6] = [x.replace("k>=50", "k>=100").replace("k<50", "k<100") for x in r[4:6]]
+        r[4] += K100
 NEWAD = ["Lead ads with a review screen and unticked consent", "Coarse-area ads (city, pin code, H3), sensitive places excluded",
  "Creator Partnership Ads with locale labels", "Click-to-WhatsApp and Share to Echo", "AI creative assist with AI labels and C2PA",
  "MRC viewability billing", "Special Ad Category locks, per country (owner answer 2)", "India tax and RBI e-mandate spec",

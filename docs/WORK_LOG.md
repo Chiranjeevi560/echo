@@ -2328,3 +2328,38 @@ skipped, 1 failed, in a file this batch does not touch (below).
   market but India; the unverified claims of the merge sheet section 4 (Meta's 75% daily figure among them).
 - The importers and the mapping review of ADR 0029 (Wave 3 boundary).
 - Option A (next slice, first step); D11-21 stays PARTIAL until then.
+
+## 2026-12-07 — Review of Wave 5A slice 2 committed; the red secret scan, M5 and L9 closed; Wave 5B scheduled
+
+**Asked:** the owner handed the night's work to the advisor: run the review, record every decision in a wave, start
+the builder. The owner also confirmed that the two card features and Snapchat are fixed decisions, not optional.
+
+**Done:**
+- The owner's own "5A Reviewer" chat wrote `docs/reviews/wave-5a-slice-2.md` (H1, M1 to M5, L1 to L10; gates 1, 3
+  and 6 below 95). The advisor had also started a reviewer session; two reviewers on one folder share one Postgres and
+  one report file, so the advisor stopped its own before it ran anything.
+- **H1, the red secret scan (CI run 47691163811 on `03fe663`, the advisor's boundary commit).** The saved *Rules of
+  ML* page held Google's DevSite loader config with nine of Google's public browser keys; gitleaks scans all history,
+  so every later push would fail. `.gitleaksignore` lists that one fingerprint (commit, file, `gcp-api-key`, line
+  3917) with the reason; the page is kept without its `<script>` blocks and its new SHA-256 is in M2. No other finding
+  is ignored. History was not rewritten (that needs the owner).
+- **M5:** GPT-B04 and GPT-B08 in M9 now say k ≥ 100, marked AMENDED, and the generator applies the same amendment.
+  GPT-B05's "surge detector (k>=50)" is a trend threshold, not an advertiser report floor, and is left as written.
+- **L9:** ADR 0028 decision 17 no longer says "Meta's published rule"; ADR 0029 says 175 of the 186 planted bugs are
+  defined and 11 are listed by ID only; M1 and M8 say their sources are not kept in the repo; the merge sheet's
+  header is current. **L10:** `docs/WORKFLOW.md` now asks that a test skipped locally before a push be named as
+  unproven under `Not met`.
+- BACKLOG: the review findings first in the next slice; the pgvector optional-file order (held back since 2026-12-06
+  as a blind check of the reviewer, which did not report it; review L4 is a neighbour, not the same gap); the two card
+  features and Snapchat moved from "Unscheduled" to Wave 5B; "Unscheduled" is empty.
+- ADR 0029 and BACKLOG (`094dd0b`, pushed with this): KuaiRand and KuaiRec are CC BY-SA 4.0 in their licence files.
+
+**Checked:** the reviewer's counts against `gh run view` (558 of 558 mutations, Vitest 636, 14 of 14 required jobs on
+47685659717); the nine `AIza` keys all on line 3917 of the committed page and none in the new copy; the 43 rules
+still parse from the new copy; the working tree clean of the reviewer's mutants before editing.
+
+**Went wrong:** the advisor committed a scraped web page without running a secret scan first, which turned the branch
+red. Next time: scan any downloaded source before committing it (an industrial guard: gitleaks in the pre-commit hook).
+
+**Open:** the builder's slice (review findings, the pgvector order, Option A, the clock bug); confirm H1 green on the
+next CI run; the pre-commit secret scan joins the industrial guards.
