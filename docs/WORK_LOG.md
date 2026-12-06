@@ -1943,5 +1943,9 @@ and after screenshots, light and dark.
   forces the race (fails 5 of 5 on the mutant).
 - The first Linux run failed before the tests: the copy had no `.git` for the build's commit stamp.
 
+**CI:** run 47585058203 on `cafb733` green in every job (check, browser, native config, quarantine, scorecard and
+the 8 mutation shards, 470 of 470 caught, the web half-pixel ring mutant included); the pgvector test ran there
+(3 tests). `npm run matrix -- --write` changed nothing (overall 34).
+
 **Open:** the pgvector recall test is skipped on this Mac (no pgvector in Homebrew's Postgres); CI installs pgvector
 and runs it. Slice 2 (scope item 2: standards import, seven doors, static analysis, India launch path) is next.
