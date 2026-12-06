@@ -161,6 +161,39 @@ Prove every planned factor on iPhone and Android, not only in the Expo web build
   models serve.
 - **Wave 4:** ads, with T14 (no sensitive category reaches ads).
 
+### Five Big Three practices the plan did not have (owner, 2026-12-06, before launch)
+
+These were found by asking what would still be missing if every control were built. Each becomes a matrix control
+in the commit that starts its wave. On-device AI changes where models run, so it gets its own ADR at the Wave 3
+boundary before any code.
+
+1. **On-device AI (Wave 3, with ADR 0024).**
+   - Like Core ML and Apple Intelligence, and LiteRT and Gemini Nano: models that read private signals run on
+     the phone, and only what the person posts or consents to leaves it.
+   - For each family in `docs/ml/MODEL_CATALOGUE.md`, record whether it runs on the device or the server.
+   - Prove on device that private inputs never reach the network (with T9's leak sniffer), and that the models
+     fit the size, memory and battery budgets on the low-end Android of D11-18.
+2. **User research (native device proof wave, then every wave with a new screen).**
+   - Moderated usability sessions with real people on real phones for each core flow: sign-up, the first
+     draft, swipe, post, privacy, deletion. Five people per round, with Telugu and Hindi speakers included.
+   - Findings are recorded under `docs/research/`, fixed and re-tested.
+   - The software half is built now: a research build flag, consented session notes, and a task script per
+     flow. The participants wait for the owner.
+3. **A standing red team (Wave 6, then every wave).**
+   - An adversarial suite that attacks Echo on every release, not once: automated attack agents for IDOR,
+     auth, injection, SSRF, abuse and ML prompt or model attacks, run in CI against a staging build.
+   - A fresh hostile audit at each wave boundary, as well as the one pen test before launch.
+   - Every finding gets a regression test.
+4. **Apple Watch and Wear OS (Wave 5B).**
+   - A small companion: tonight's draft count, approve or skip a draft, and the 9 PM summary.
+   - It is built to Apple's watchOS and Google's Wear OS guidelines, with the same privacy rules, Ghost Mode and
+     deletion as the phone.
+5. **Dynamic Island and App Clips (Dynamic Island with D02-22; App Clips in Wave 6).**
+   - D02-22's 9 PM Live Activity also designs its Dynamic Island states: compact, minimal and expanded.
+   - An App Clip opens a shared card without installing Echo.
+   - The Android counterpart is chosen when its wave starts. Google Play Instant's status is *verify*: it may be
+     retired, in which case verified app links (D02-16) are the fallback.
+
 ### Before launch (owner tasks, each listed in ADR 0026)
 
 - GitHub protections now, at no cost.

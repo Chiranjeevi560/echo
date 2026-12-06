@@ -2089,3 +2089,29 @@ open until the table test exists.
 **Open:**
 - Per-account lockout across addresses, the edge shield (IF-01) and bot detection (AB-01 to AB-07) remain
   scheduled gaps. Echo's limits count requests per person or per address.
+
+## 2026-12-06 — Five missing Big Three practices added to the backlog
+
+**Asked:** the owner asked what would still be missing against Apple, Google and Meta, in software, if every
+planned control were built, and then approved adding what was found.
+
+**Done:** I searched the matrix for practices the Big Three ship that Echo's plan lacks. Five were missing:
+- on-device AI;
+- user research;
+- a standing red team;
+- Apple Watch and Wear OS;
+- Dynamic Island and App Clips. Widgets, Live Activities and App Intents were already in D02-22.
+
+Each is now in `docs/BACKLOG.md` with a wave, all before launch (ADR 0026 decision 8). On-device AI needs its
+own ADR at the Wave 3 boundary.
+
+**Checked:**
+- `grep` of `docs/DOMAIN_MASTERY_MATRIX.md` for each feature.
+- `npm run check` exit 0 (Vitest 574 passed, 1 skipped; Jest 149 of 149).
+- `npm run matrix -- --write` gives 34.
+
+**Went wrong:** nothing.
+
+**Open:**
+- Whether Google Play Instant is still offered needs checking before App Clips' Android half is designed.
+- The user research participants need the owner.
