@@ -278,7 +278,8 @@ describe('the server writes the log', () => {
     expect(statuses[0]).toBe(401);
     expect(statuses.slice(1).every((x) => x === 429)).toBe(true);
     // The first refusal of each type is written at once; the other 999 429s wait for the minute to end.
-    expect((await rows('request_id = ANY($1)', [ids])).map((r) => [r.event_type, r.repeats])).toEqual([['UNAUTHENTICATED', 1], ['RATE_LIMITED', 1]]);
+    // (Each type's first row is written as its response is sent; the two writes may land in either order.)
+    expect((await rows('request_id = ANY($1)', [ids])).map((r) => [r.event_type, r.repeats]).sort()).toEqual([['RATE_LIMITED', 1], ['UNAUTHENTICATED', 1]]);
     t += 60_000; // the next minute: its first 429 writes the last minute's count, then itself
     await hit(); await tight.securityLog.idle();
     const got = await rows('request_id = ANY($1)', [ids]);
@@ -303,7 +304,7 @@ describe('the server writes the log', () => {
     const ids: string[] = [];
     for (let i = 0; i < 5; i++) ids.push((await s.inject({ method: 'GET', url: '/v1/feed', headers: { 'x-forwarded-for': '198.51.100.78' } })).headers['x-request-id'] as string);
     await s.close();
-    expect((await rows('request_id = ANY($1)', [ids])).map((r) => [r.event_type, r.repeats])).toEqual([['UNAUTHENTICATED', 1], ['UNAUTHENTICATED', 2], ['UNAUTHENTICATED', 2]]);
+    expect((await rows('request_id = ANY($1)', [ids])).map((r) => [r.event_type, r.repeats]).sort()).toEqual([['UNAUTHENTICATED', 1], ['UNAUTHENTICATED', 2], ['UNAUTHENTICATED', 2]]);
     expect(() => buildServer({ pool, origin: ORIGIN, securityRepeatsPerRow: MAX_REPEATS + 1 })).toThrow(/securityRepeatsPerRow/);
   });
   it('after 3 hours down, detection pages DETECTION_LAG and then judges every window, an hour at a time (review of slice 2, M4)', async () => {

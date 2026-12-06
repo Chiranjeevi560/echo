@@ -2416,6 +2416,10 @@ pgvector is absent), each fixed with a test and re-run: all caught. `db/test` an
 **Went wrong:**
 - The first filtered run left four planted bugs alive (above); the export, zone, worker and order tests were missing.
 - A worker test first stopped the worker before its first tick reached detection; it now waits for the tick.
+- CI run 47704208955 on `2fa340d` failed: every job passed except mutation shard 2, whose baseline failed on the new
+  flood test. The test assumed the 401 row lands before the 429 row, but the two are written concurrently. The test
+  was wrong, not the code: the assertion now ignores the order (as the next assertion already did), and the same in
+  the shutdown test. The file then passed 20 of 20 runs locally. `scorecard` failed because it needs every job.
 - pgvector cannot be installed for Postgres 17 here (Homebrew builds it for 18 and 19 only; installed and removed again),
   so the two pgvector tests are skipped locally and unproven until CI runs them.
 
