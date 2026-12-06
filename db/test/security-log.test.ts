@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import fc from 'fast-check';
 import type pg from 'pg';
 import { asUser } from '../../apps/api/src/infrastructure/adapters/postgres/database.ts';
-import { startPg, untilBlocked } from './pg.ts';
+import { PG_TIMEZONE, startPg, untilBlocked } from './pg.ts';
 
 let db: ReturnType<typeof startPg>, owner: pg.Pool, api: pg.Pool, reader: pg.Pool;
 beforeAll(async () => {
@@ -30,16 +30,57 @@ describe('who can touch the security log', () => {
     const u = Number((await api.query("SELECT app.create_user('sl_1','IN','Asia/Kolkata',true,1) id")).rows[0].id);
     await expect(asUser(api, u, (c) => c.query('SELECT * FROM app.security_events'))).rejects.toThrow(/permission denied/);
     await expect(asUser(api, u, (c) => c.query("SELECT app.security_record('SIGN_IN',NULL,NULL,200,NULL,NULL,NULL,NULL)"))).rejects.toThrow(/permission denied/);
-    for (const f of ["app.security_events_read(now() - interval '1 day', now(), 'reading for a test')", "app.incident_open('iii','A test incident',now())", "app.security_keys(ARRAY[current_date])"])
+    for (const f of ["app.security_events_read(now() - interval '1 day', now(), 'reading for a test')", "app.incident_open('iii','A test incident',now())", "app.security_keys(ARRAY[(clock_timestamp() AT TIME ZONE 'UTC')::date], 'reading for a test')"])
       await expect(api.query(`SELECT * FROM ${f}`)).rejects.toThrow(/permission denied/);
     await record();
     expect((await owner.query("SELECT count(*)::int n FROM app.security_events WHERE request_id = 'req-1'")).rows[0].n).toBeGreaterThan(0);
   });
-  it('refuses an event type outside the closed list, and sealed fields under any key but today\'s', async () => {
+  it('refuses an event type outside the closed list, and sealed fields under any key but today\'s (UTC)', async () => {
+    const UTC_TODAY = "(clock_timestamp() AT TIME ZONE 'UTC')::date";
     await expect(api.query("SELECT app.security_record('LOOKED_AROUND',NULL,NULL,200,NULL,NULL,NULL,NULL)")).rejects.toThrow(/check constraint/);
-    await expect(api.query("SELECT app.security_record('SIGN_IN',NULL,NULL,200,NULL,current_date - 1,'\\x01','\\x02')")).rejects.toMatchObject({ code: 'EC020' });
+    await expect(api.query(`SELECT app.security_record('SIGN_IN',NULL,NULL,200,NULL,${UTC_TODAY} - 1,'\\x01','\\x02')`)).rejects.toMatchObject({ code: 'EC020' });
+    await expect(api.query(`SELECT app.security_record('SIGN_IN',NULL,NULL,200,NULL,${UTC_TODAY} + 1,'\\x01','\\x02')`)).rejects.toMatchObject({ code: 'EC020' });
     await expect(api.query("SELECT app.security_record('SIGN_IN',NULL,NULL,200,NULL,NULL,'\\x01',NULL)")).rejects.toMatchObject({ code: 'EC020' });
-    await api.query("SELECT app.security_record('SIGN_IN',NULL,NULL,200,NULL,current_date - 1,NULL,NULL)"); // nothing sealed: no key needed
+    await api.query(`SELECT app.security_record('SIGN_IN',NULL,NULL,200,NULL,${UTC_TODAY},'\\x01','\\x02')`);
+    await api.query(`SELECT app.security_record('SIGN_IN',NULL,NULL,200,NULL,${UTC_TODAY} - 1,NULL,NULL)`); // nothing sealed: no key needed
+  });
+  it('judges the key day in UTC whatever the session\'s time zone, at any hour (review of slice 2, M3: the test failed 00:00 to 05:30 IST)', async () => {
+    // At every instant one of these zones is on a different date from UTC (+14 from 10:00 UTC, -12 before 12:00 UTC),
+    // and India is on the next date from 18:30 UTC. Under each, the session's date is refused unless it is the UTC
+    // date, and the UTC date is accepted: the result no longer depends on the hour or the machine's zone.
+    let differed = 0;
+    for (const zone of ['Pacific/Kiritimati', 'Etc/GMT+12', 'Asia/Kolkata', 'UTC']) {
+      const c = await api.connect();
+      try {
+        await c.query('BEGIN');
+        await c.query(`SET LOCAL TIME ZONE '${zone}'`);
+        const { local, utc } = (await c.query("SELECT current_date::text AS local, (clock_timestamp() AT TIME ZONE 'UTC')::date::text AS utc")).rows[0] as { local: string; utc: string };
+        await c.query('SAVEPOINT s');
+        if (local !== utc) {
+          differed++;
+          await expect(c.query("SELECT app.security_record('SIGN_IN',NULL,NULL,200,NULL,current_date,'\\x01','\\x02')")).rejects.toMatchObject({ code: 'EC020' });
+          await c.query('ROLLBACK TO SAVEPOINT s');
+        }
+        await c.query("SELECT app.security_record('SIGN_IN',NULL,NULL,200,NULL,(clock_timestamp() AT TIME ZONE 'UTC')::date,'\\x01','\\x02')");
+        await c.query('ROLLBACK');
+      } finally { c.release(); }
+    }
+    expect(differed).toBeGreaterThanOrEqual(1);
+    // The test server's zone is pinned, never the host's (UTC, or Asia/Kolkata in the CI job that sets it): a server
+    // started on a host in another zone still runs in it.
+    expect((await owner.query('SHOW timezone')).rows[0].TimeZone).toBe(PG_TIMEZONE);
+    const host = process.env.TZ;
+    process.env.TZ = PG_TIMEZONE === 'Pacific/Kiritimati' ? 'Etc/GMT+12' : 'Pacific/Kiritimati';
+    let other: ReturnType<typeof startPg> | undefined;
+    try { other = startPg(); } finally { if (host === undefined) delete process.env.TZ; else process.env.TZ = host; }
+    const p = other.pool('owner');
+    try { expect((await p.query('SHOW timezone')).rows[0].TimeZone).toBe(PG_TIMEZONE); } finally { await p.end(); other.stop(); }
+  }, 60_000);
+  it('only refusals carry a count above one, and never under one (review of slice 2, M1)', async () => {
+    await api.query("SELECT app.security_record('RATE_LIMITED','agg-1','/v1/feed',429,NULL,NULL,NULL,NULL,999)");
+    expect((await owner.query("SELECT repeats FROM app.security_events WHERE request_id = 'agg-1'")).rows).toEqual([{ repeats: 999 }]);
+    for (const [type, n] of [['SIGN_IN', 2], ['RATE_LIMITED', 0], ['FORBIDDEN', -1]] as const)
+      await expect(api.query('SELECT app.security_record($1,NULL,NULL,200,NULL,NULL,NULL,NULL,$2)', [type, n])).rejects.toThrow(/REPEATS|check constraint/);
   });
 });
 
@@ -52,10 +93,11 @@ describe('two stages of retention, with floors the database enforces (ADR 0019 d
   });
 
   // Runs both jobs at `at` (through app.clock()) on rows aged `ages` days, in a transaction that is rolled back.
-  const runAt = async (at: Date, ages: number[]) => {
+  const runAt = async (at: Date, ages: number[], setup?: (c: pg.PoolClient) => Promise<unknown>) => {
     const c = await owner.connect();
     try {
       await c.query('BEGIN');
+      await setup?.(c);
       await c.query('DELETE FROM app.security_events; DELETE FROM app.security_log_keys');
       for (const [i, age] of ages.entries()) {
         const t = new Date(at.getTime() - age * DAY), day = t.toISOString().slice(0, 10);
@@ -99,9 +141,17 @@ describe('two stages of retention, with floors the database enforces (ADR 0019 d
       }), { numRuns: 40 });
   });
   it('the jobs take the floor even if a setting were lower, and drop whole months only after their last row is past the cut', async () => {
-    const run = (await owner.query("SELECT prosrc FROM pg_proc WHERE proname = 'run_job'")).rows[0].prosrc as string;
-    expect(run).toContain('greatest(s.identifying_days, 180)');
-    expect(run).toContain('greatest(s.row_days, 365)');
+    // Behaviour, not source text (review of slice 2, L2): with the CHECKs dropped and both settings at 100 days, the
+    // jobs still keep fields under 180 days and rows under 365 days (all rolled back).
+    const lowered = await runAt(new Date('2027-07-01T12:00:00Z'), [10, 150, 179.5, 181, 300, 364.9, 365.1], async (c) => {
+      await c.query(`DO $$ DECLARE k text; BEGIN FOR k IN SELECT conname FROM pg_constraint WHERE conrelid = 'app.security_log_settings'::regclass AND contype = 'c' LOOP
+        EXECUTE format('ALTER TABLE app.security_log_settings DROP CONSTRAINT %I', k); END LOOP; END $$`);
+      await c.query('UPDATE app.security_log_settings SET identifying_days = 100, row_days = 100');
+    });
+    expect([...lowered.entries()].sort((x, y) => x[0] - y[0])).toEqual([
+      [0, { sealed: true, key: true }], [1, { sealed: true, key: true }], [2, { sealed: true, key: true }],
+      [3, { sealed: false, key: false }], [4, { sealed: false, key: false }], [5, { sealed: false, key: false }],
+    ]);
     const c = await owner.connect();
     try {
       await c.query('BEGIN');
@@ -133,6 +183,20 @@ describe('the reader (ADR 0019 decision 6, D13-10)', () => {
     expect(rows.some((r) => r.event_type === 'STEP_UP_FAILED' && r.subject.equals(H(9)))).toBe(true);
     const audit = (await owner.query("SELECT action, payload FROM app.audit_chain WHERE stream = 'SECURITY_LOG' ORDER BY seq DESC LIMIT 1")).rows[0];
     expect(audit).toMatchObject({ action: 'READ', payload: { reader: 'sec_asha', reason: 'investigating incident 7' } });
+    expect((await owner.query("SELECT app.audit_verify('SECURITY_LOG') ok")).rows[0].ok).toBe(true);
+  });
+  it('reading wrapped keys needs a reason and at most 31 days, and every read is in the audit chain (review of slice 2, L7)', async () => {
+    const today = (await owner.query("SELECT (clock_timestamp() AT TIME ZONE 'UTC')::date::text d")).rows[0].d as string;
+    await api.query('SELECT * FROM app.security_day_key($1)', [Buffer.alloc(40, 3)]);
+    await expect(reader.query('SELECT * FROM app.security_keys($1::date[], $2)', [[today], 'short'])).rejects.toThrow(/BAD_READ/);
+    await expect(reader.query('SELECT * FROM app.security_keys($1::date[], $2)', [[], 'investigating incident 8'])).rejects.toThrow(/BAD_READ/);
+    const many = Array.from({ length: 32 }, (_, i) => new Date(Date.parse(today) - i * DAY).toISOString().slice(0, 10));
+    await expect(reader.query('SELECT * FROM app.security_keys($1::date[], $2)', [many, 'investigating incident 8'])).rejects.toThrow(/BAD_READ/);
+    await expect(reader.query('SELECT * FROM app.security_keys($1::date[])', [[today]])).rejects.toThrow(/does not exist/); // the unaudited form is gone
+    const keys = (await reader.query('SELECT key_day::text d FROM app.security_keys($1::date[], $2)', [[today], 'investigating incident 8'])).rows;
+    expect(keys).toEqual([{ d: today }]);
+    const audit = (await owner.query("SELECT action, payload FROM app.audit_chain WHERE stream = 'SECURITY_LOG' ORDER BY seq DESC LIMIT 1")).rows[0];
+    expect(audit).toMatchObject({ action: 'KEYS', payload: { reader: 'sec_asha', days: [today], reason: 'investigating incident 8' } });
     expect((await owner.query("SELECT app.audit_verify('SECURITY_LOG') ok")).rows[0].ok).toBe(true);
   });
 });
@@ -171,15 +235,46 @@ describe('two servers starting a day at once (forced race)', () => {
 });
 
 describe('detection claims each window once (LR-03)', () => {
-  it('a window shorter than 5 minutes is not claimed; a claimed one is not claimed again; at most an hour is judged', async () => {
-    await owner.query("UPDATE app.security_detection SET detected_to = clock_timestamp() - interval '3 hours'");
+  it('a window shorter than 5 minutes is not claimed; a claimed one is not claimed again', async () => {
+    await owner.query("UPDATE app.security_detection SET detected_to = clock_timestamp() - interval '10 minutes'");
     await record('SIGN_IN_FAILED');
-    const w = (await api.query('SELECT * FROM app.security_detect_claim()')).rows;
-    expect(w.length).toBeGreaterThan(0);
-    expect((w[0].window_to - w[0].window_from) / 60_000).toBeCloseTo(60, 0);
+    expect((await api.query('SELECT * FROM app.security_detect_claim()')).rows.length).toBeGreaterThan(0);
     await record('SIGN_IN_FAILED'); // a new event, but the window since the claim is under 5 minutes
     expect((await api.query('SELECT * FROM app.security_detect_claim()')).rows).toEqual([]);
     await owner.query("UPDATE app.security_detection SET detected_to = clock_timestamp() - interval '6 minutes'");
     expect((await api.query('SELECT sum(n)::int n FROM app.security_detect_claim()')).rows[0].n).toBeGreaterThanOrEqual(1);
+  });
+  it('after 3 hours down, claims of at most an hour drain the backlog and every event is judged exactly once (review of slice 2, M4)', async () => {
+    await owner.query("UPDATE app.security_detection SET detected_to = clock_timestamp() - interval '3 hours'");
+    // Events 170, 100, 61, 30 and 2 minutes ago; the last is counted 7 times (an aggregated row, M1).
+    await owner.query(`INSERT INTO app.security_events (occurred_at, event_type, request_id, repeats) SELECT clock_timestamp() - m * interval '1 minute', 'SSRF_BLOCKED', 'lag-' || m, r
+      FROM (VALUES (170, 1), (100, 1), (61, 1), (30, 1), (2, 7)) v(m, r)`);
+    await owner.query("INSERT INTO app.security_events (occurred_at, event_type, request_id) VALUES (clock_timestamp() - interval '4 hours', 'SSRF_BLOCKED', 'lag-old')");
+    const windows: { from: number; to: number; n: number }[] = [];
+    for (let i = 0; i < 10; i++) {
+      const rows = (await api.query("SELECT window_from, window_to, coalesce(sum(n) FILTER (WHERE event_type = 'SSRF_BLOCKED'), 0)::int n FROM app.security_detect_claim() GROUP BY 1, 2")).rows;
+      const lag = (await api.query('SELECT extract(epoch FROM app.security_detection_lag()) s')).rows[0].s as number;
+      if (rows[0]) windows.push({ from: +rows[0].window_from, to: +rows[0].window_to, n: rows[0].n });
+      if (lag < 300) break;
+    }
+    // Three hours claimed back to back, an hour each; nothing from before the outage, nothing twice: 1 + 2 + (1 + 7).
+    expect(windows.length).toBe(3);
+    for (const [i, w] of windows.entries()) {
+      expect(w.to - w.from).toBeLessThanOrEqual(3_600_000);
+      if (i) expect(w.from).toBe(windows[i - 1]!.to);
+    }
+    expect(windows.map((w) => w.n)).toEqual([1, 2, 8]);
+  });
+  it('a second server never waits on the first one\'s claim: it skips the tick (review of slice 2, L8)', async () => {
+    await owner.query("UPDATE app.security_detection SET detected_to = clock_timestamp() - interval '10 minutes'");
+    await record('SIGN_IN_FAILED');
+    const one = await api.connect(), two = await api.connect();
+    try {
+      await one.query('BEGIN');
+      expect((await one.query('SELECT * FROM app.security_detect_claim()')).rows.length).toBeGreaterThan(0); // holds the row, as while paging
+      await two.query("SET statement_timeout = '3s'");
+      expect((await two.query('SELECT * FROM app.security_detect_claim()')).rows).toEqual([]);
+      await one.query('COMMIT');
+    } finally { await two.query('RESET statement_timeout'); one.release(); two.release(); }
   });
 });

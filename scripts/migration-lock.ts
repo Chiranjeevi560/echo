@@ -1,6 +1,7 @@
 /* Migrations are immutable once committed (ADR 0025), as Flyway's and Rails' checksums and Google's and Meta's schema
    change processes treat them: a change to the schema is a new migration, never an edit to an old one.
-   db/migrations/LOCK.json holds the SHA-256 of every migration. A new migration adds its line; an edit to a locked one,
+   db/migrations/LOCK.json holds the SHA-256 of every migration, the optional ones in db/migrations/optional included
+   (review of slice 2, L4). A new migration adds its line; an edit to a locked one,
    a migration without a line and a line without a migration all fail npm run check. It runs as a check step, not a
    Vitest test, so the mutation runner's own edits to migrations are still judged by the tests of their behaviour.
 
@@ -9,8 +10,8 @@
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 
-export const DIR = 'db/migrations', LOCK = `${DIR}/LOCK.json`;
-const MIGRATION = /^\d{4}_.*\.sql$/;
+export const DIR = 'db/migrations', LOCK = `${DIR}/LOCK.json`, OPTIONAL = 'optional';
+const MIGRATION = /^\d{4}_.*\.sql$/, OPTIONAL_MIGRATION = /^[a-z0-9_]+\.sql$/;
 export const sha = (b: Buffer | string): string => createHash('sha256').update(b).digest('hex');
 
 /** What is wrong, given the lock and each migration file's hash. */
@@ -24,12 +25,33 @@ export function lockErrors(lock: Record<string, string>, files: Record<string, s
   return errors;
 }
 
-const current = (): Record<string, string> => Object.fromEntries(readdirSync(DIR).filter((f) => MIGRATION.test(f)).sort().map((f) => [f, sha(readFileSync(`${DIR}/${f}`))]));
+/** Every migration the lock covers, by its path under db/migrations, with its hash. */
+export const current = (dir = DIR): Record<string, string> => Object.fromEntries([
+  ...readdirSync(dir).filter((f) => MIGRATION.test(f)).sort(),
+  ...readdirSync(`${dir}/${OPTIONAL}`).filter((f) => OPTIONAL_MIGRATION.test(f)).sort().map((f) => `${OPTIONAL}/${f}`),
+].map((f) => [f, sha(readFileSync(`${dir}/${f}`))]));
+/** The optional migrations in the one order every runner applies them (db/migrations/optional/ORDER.json). */
+export const optionalOrder = (dir = DIR): string[] => (JSON.parse(readFileSync(`${dir}/${OPTIONAL}/ORDER.json`, 'utf8')) as { order: string[] }).order;
+/** What is wrong with that order: a file missing from it or listed twice, a name that is no file, or a file whose
+ *  first line does not name the one before it ("after <file>"). */
+export function orderErrors(order: string[], files: Record<string, string>): string[] {
+  const errors: string[] = [], names = Object.keys(files);
+  for (const f of names) if (order.filter((o) => o === f).length !== 1) errors.push(`${f}: must be listed once in ${OPTIONAL}/ORDER.json`);
+  for (const o of order) if (!(o in files)) errors.push(`${o}: listed in ${OPTIONAL}/ORDER.json but no such file`);
+  for (const [i, o] of order.entries()) {
+    if (!(o in files)) continue;
+    const head = (files[o] ?? '').split('\n')[0]!, before = order[i - 1];
+    if (before ? !head.includes(`after ${before}`) : /\bafter \S+\.sql/.test(head)) errors.push(`${o}: its first line must say ${before ? `"after ${before}"` : 'it comes first'}`);
+  }
+  return errors;
+}
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const lock = JSON.parse(readFileSync(LOCK, 'utf8')) as Record<string, string>, files = current();
   if (process.argv[2] === '--check') {
-    const errors = lockErrors(lock, files);
+    const optional = Object.fromEntries(Object.keys(files).filter((f) => f.startsWith(`${OPTIONAL}/`))
+      .map((f) => [f.slice(OPTIONAL.length + 1), readFileSync(`${DIR}/${f}`, 'utf8')]));
+    const errors = [...lockErrors(lock, files), ...orderErrors(optionalOrder(), optional)];
     for (const e of errors) console.error(`migration lock: ${e}`);
     if (errors.length) process.exit(1);
     console.log(`migration lock: ${Object.keys(files).length} migrations match`);

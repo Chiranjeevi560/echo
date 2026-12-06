@@ -8,8 +8,8 @@ import { startPg } from '../../../db/test/pg.ts';
 import { buildServer } from '../src/infrastructure/http/server.ts';
 import { kmsDecision, localKms } from '../src/infrastructure/adapters/kms/localKms.ts';
 import { localPager, webhookPager } from '../src/infrastructure/adapters/pager/pagers.ts';
-import { detectOnce, RUNBOOK } from '../src/infrastructure/adapters/postgres/worker.ts';
-import { subjectOf } from '../src/infrastructure/http/securityLog.ts';
+import { detectAll, detectOnce, RUNBOOK, startWorker } from '../src/infrastructure/adapters/postgres/worker.ts';
+import { countRows, MAX_REPEATS, subjectOf } from '../src/infrastructure/http/securityLog.ts';
 import { agentOf, seal, SECURITY_EVENT_TYPES, securityEvent, unseal, utcDay } from '../src/domain/securityEvents.ts';
 import { evaluate, onCall, RULES, type Rota } from '../src/domain/detection.ts';
 import { residencyDecision } from '../src/domain/residency.ts';
@@ -185,10 +185,17 @@ describe('the server writes the log', () => {
     expect(await rows('request_id = $1', [o.headers['x-request-id']])).toMatchObject([{ event_type: 'BAD_ORIGIN', status: 403 }]);
     const h = await call('POST', '/v1/capture', '', { url: 'https://x' }, { 'x-forwarded-proto': 'http' });
     expect(await rows('request_id = $1', [h.headers['x-request-id']])).toMatchObject([{ event_type: 'PLAIN_HTTP_REFUSED', status: 403 }]);
-    // A flood of plain-HTTP writes (refused before the rate limiter) writes one row per client a minute, not one each.
+    // A flood of plain-HTTP writes (refused before the rate limiter) writes the first at once and the count of the rest
+    // when the minute is over; every one is counted (review of slice 2, L3: at least one row, not just at most two).
     const flood = [];
     for (let i = 0; i < 5; i++) flood.push((await call('POST', '/v1/capture', '', { url: 'https://x' }, { 'x-forwarded-proto': 'http', 'x-forwarded-for': '203.0.113.99' })).headers['x-request-id']);
-    expect((await rows('request_id = ANY($1)', [flood])).length).toBeLessThanOrEqual(2); // 2 only if a minute turned
+    const first = await rows('request_id = ANY($1)', [flood]);
+    expect(first.length).toBeGreaterThanOrEqual(1);
+    expect(first.length).toBeLessThanOrEqual(2); // 2 only if a minute turned
+    app.securityLog.flush(true); await app.securityLog.idle();
+    const all = await rows('request_id = ANY($1)', [flood]);
+    expect(all.every((r) => r.event_type === 'PLAIN_HTTP_REFUSED')).toBe(true);
+    expect(all.reduce((t, r) => t + r.repeats, 0)).toBe(5);
   });
   it('is recorded whatever the person\'s consent: Ghost Mode and Sec-GPC do not stop it (ADR 0019 decision 5)', async () => {
     const u = await signUp();
@@ -197,7 +204,8 @@ describe('the server writes the log', () => {
     for (let i = 0; i < 8; i++) statuses.push((await call('GET', '/v1/log', u.ck, undefined, { 'sec-gpc': '1' })).statusCode);
     expect(statuses).toContain(429);
     const subject = await subjectOf(kms, u.id);
-    expect((await rows('subject = $1 AND event_type = $2', [subject, 'RATE_LIMITED'])).length).toBe(statuses.filter((x) => x === 429).length);
+    app.securityLog.flush(true); await app.securityLog.idle();
+    expect((await rows('subject = $1 AND event_type = $2', [subject, 'RATE_LIMITED'])).reduce((t, r) => t + r.repeats, 0)).toBe(statuses.filter((x) => x === 429).length);
   });
   it('the person sees their own security activity and nobody else\'s, and the export carries it', async () => {
     const a = await signUp(), b = await signUp();
@@ -259,6 +267,74 @@ describe('the server writes the log', () => {
     expect(got).toHaveLength(2);
     expect((await Promise.all(got.map(open))).map((x) => x[1]).sort()).toEqual(['one', 'two']);
     await one.close(); await two.close();
+  });
+  it('a flood of 1,000 refusals from one client is two rows whose counts add up to 1,000, not 1,000 rows (review of slice 2, M1)', async () => {
+    let t = Date.parse('2026-12-07T10:00:05Z');
+    const tight = buildServer({ pool, origin: ORIGIN, kms, trustProxy: true, now: () => new Date(t), limits: { read: [1, 3600] } });
+    const ip = '198.51.100.77', ids: string[] = [], statuses: number[] = [];
+    const hit = async () => { const r = await tight.inject({ method: 'GET', url: '/v1/feed', headers: { 'x-forwarded-for': ip, 'user-agent': 'flood/1' } }); ids.push(r.headers['x-request-id'] as string); statuses.push(r.statusCode); };
+    for (let i = 0; i < 1001; i++) await hit();
+    await tight.securityLog.idle();
+    expect(statuses[0]).toBe(401);
+    expect(statuses.slice(1).every((x) => x === 429)).toBe(true);
+    // The first refusal of each type is written at once; the other 999 429s wait for the minute to end.
+    expect((await rows('request_id = ANY($1)', [ids])).map((r) => [r.event_type, r.repeats])).toEqual([['UNAUTHENTICATED', 1], ['RATE_LIMITED', 1]]);
+    t += 60_000; // the next minute: its first 429 writes the last minute's count, then itself
+    await hit(); await tight.securityLog.idle();
+    const got = await rows('request_id = ANY($1)', [ids]);
+    // (The count and the new minute's first row are written at once, in either order.)
+    expect(got.map((r) => [r.event_type, r.repeats, r.request_id === ids[1000]]).sort()).toEqual([['RATE_LIMITED', 1, false], ['RATE_LIMITED', 1, false], ['RATE_LIMITED', 999, true], ['UNAUTHENTICATED', 1, false]]);
+    // The count row names the client like any other: its address is sealed under the day's key.
+    expect(await open(got.find((r) => r.repeats === 999))).toEqual([ip, 'flood/1']);
+    // Shutdown writes what is still counted (none here) and leaves nothing pending.
+    await tight.close();
+    expect((await rows('request_id = ANY($1)', [ids])).reduce((n, r) => n + r.repeats, 0)).toBe(1002);
+  });
+  it('a count above one row\'s bound is written as several rows, none refused', () => {
+    expect(countRows(0)).toEqual([]);
+    expect(countRows(999)).toEqual([999]);
+    expect(countRows(2 * MAX_REPEATS + 5)).toEqual([MAX_REPEATS, MAX_REPEATS, 5]);
+    expect(MAX_REPEATS).toBe(1_000_000); // the CHECK on app.security_events.repeats (migration 0013)
+  });
+  it('a count still held when the server shuts down is written, not lost', async () => {
+    const t = Date.parse('2026-12-07T11:00:05Z');
+    // With at most 2 a row (the real bound is 1,000,000), the 4 after the first are written as 2 and 2.
+    const s = buildServer({ pool, origin: ORIGIN, kms, trustProxy: true, now: () => new Date(t), securityRepeatsPerRow: 2 });
+    const ids: string[] = [];
+    for (let i = 0; i < 5; i++) ids.push((await s.inject({ method: 'GET', url: '/v1/feed', headers: { 'x-forwarded-for': '198.51.100.78' } })).headers['x-request-id'] as string);
+    await s.close();
+    expect((await rows('request_id = ANY($1)', [ids])).map((r) => [r.event_type, r.repeats])).toEqual([['UNAUTHENTICATED', 1], ['UNAUTHENTICATED', 2], ['UNAUTHENTICATED', 2]]);
+    expect(() => buildServer({ pool, origin: ORIGIN, securityRepeatsPerRow: MAX_REPEATS + 1 })).toThrow(/securityRepeatsPerRow/);
+  });
+  it('after 3 hours down, detection pages DETECTION_LAG and then judges every window, an hour at a time (review of slice 2, M4)', async () => {
+    await owner.query("UPDATE app.security_detection SET detected_to = clock_timestamp() - interval '3 hours'");
+    // 60 failed sign-ins 150 minutes ago: in the first hour of the outage, which the old claim skipped.
+    await owner.query("INSERT INTO app.security_events (occurred_at, event_type, request_id) SELECT clock_timestamp() - interval '150 minutes', 'SIGN_IN_FAILED', 'old-' || g FROM generate_series(1, 60) g");
+    const pager = localPager();
+    expect(await detectAll(pool, pager, ROTA, () => new Date('2026-12-08T00:00:00Z'))).toBeGreaterThanOrEqual(2);
+    expect(pager.pages[0]).toMatchObject({ rule: 'DETECTION_LAG', severity: 'page', onCall: 'ravi', runbook: RUNBOOK });
+    expect(pager.pages[0]!.count).toBeGreaterThanOrEqual(179);
+    expect(pager.pages.filter((p) => p.rule === 'SIGN_IN_FAILURES').map((p) => p.count)).toEqual([60]);
+    expect(Number((await pool.query('SELECT extract(epoch FROM app.security_detection_lag()) s')).rows[0].s)).toBeLessThan(300);
+    // Caught up: the next tick pages nothing, and a lag under 15 minutes is not paged.
+    expect(await detectAll(pool, pager, ROTA)).toBe(0);
+  });
+  it('a pager that refuses the lag page still lets the windows that need no page be judged, then reports the failure', async () => {
+    await owner.query("UPDATE app.security_detection SET detected_to = clock_timestamp() - interval '2 hours'");
+    const pages: string[] = [];
+    const picky = { async page(p: Page) { if (p.rule === 'DETECTION_LAG') throw new Error('lag page refused'); pages.push(p.rule); } };
+    await expect(detectAll(pool, picky, ROTA, () => new Date('2026-12-08T00:00:00Z'))).rejects.toThrow(/lag page refused/);
+    expect(Number((await pool.query('SELECT extract(epoch FROM app.security_detection_lag()) s')).rows[0].s)).toBeLessThan(300);
+  });
+  it('the worker runs detection with catch-up on every tick (main.ts starts it)', async () => {
+    await owner.query("UPDATE app.security_detection SET detected_to = clock_timestamp() - interval '90 minutes'");
+    const pager = localPager();
+    const w = startWorker(pool, undefined, 3_600_000, undefined, { pager, rota: ROTA });
+    // The first tick runs at once: due jobs, then detection. Wait for its pages (at most 20 s), then stop.
+    for (let i = 0; i < 200 && !pager.pages.length; i++) await new Promise((r) => setTimeout(r, 100));
+    await w.stop();
+    expect(pager.pages.map((p) => p.rule)).toContain('DETECTION_LAG');
+    expect(Number((await pool.query('SELECT extract(epoch FROM app.security_detection_lag()) s')).rows[0].s)).toBeLessThan(300);
   });
   it('detection pages the person on call once per window, and judges a window again if the page failed', async () => {
     await owner.query("UPDATE app.security_detection SET detected_to = clock_timestamp() - interval '10 minutes'");

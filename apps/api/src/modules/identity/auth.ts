@@ -125,6 +125,9 @@ export function authRoutes(app: FastifyInstance, { db, passkeys, oidc, origin, d
     });
     app.get<{ Querystring: { code?: string; state?: string } }>('/v1/auth/oauth/callback', { config: pub }, async (req, rep) => {
       const f = await take<Flow>(req, rep, 'OAUTH');
+      // The route's own outcome names the event (review of slice 2, L1): a step-up is not a sign-in, and a first-time
+      // identity sent to finish signing up has signed no one in (its sign-up is logged by /v1/auth/oauth/finish).
+      if (f.stepUp !== null) req.securityOutcome = 'STEP_UP_FAILED';
       if (!req.query.code || req.query.state !== f.state) throw new HttpError(400, 'OAUTH_REJECTED');
       const claims = await oidc.exchange(req.query.code, f.verifier, redirect);
       if (!claims || claims.nonce !== f.nonce) throw new HttpError(400, 'OAUTH_REJECTED');
@@ -135,10 +138,12 @@ export function authRoutes(app: FastifyInstance, { db, passkeys, oidc, origin, d
         const recent = claims.authTime !== null && claims.authTime > Date.now() / 1000 - 300;
         if (Number(known) !== s.userId || f.stepUp !== s.userId || !recent) throw new HttpError(403, 'STEP_UP_FAILED');
         await db.query('SELECT app.refresh_auth($1,$2)', [s.tokenHash, s.userId]);
+        req.securityOutcome = 'STEP_UP';
         return rep.redirect('/#you', 303);
       }
       if (known === null) {
         await begin(rep, 'PENDING', { issuer: oidc.issuer, subject: claims.subject });
+        req.securityOutcome = 'NONE';
         return rep.redirect('/#finish', 303);
       }
       await startSession(db, rep, Number(known));

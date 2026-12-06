@@ -56,8 +56,9 @@ export function buildServer(opts: Options) {
   app.decorateRequest('securityUser', null);
   app.decorateRequest('errorCode', null);
   app.decorateRequest('plainHttp', false);
+  app.decorateRequest('securityOutcome', null);
   const kms = opts.kms ?? localKms();
-  app.decorate('securityLog', securityLog(app, db, kms));
+  app.decorate('securityLog', securityLog(app, db, kms, () => (opts.now?.() ?? new Date()).getTime(), opts.securityRepeatsPerRow));
   const routes = collectRoutes(app);
   app.decorate('routeTable', routes);
 

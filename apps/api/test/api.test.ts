@@ -275,12 +275,16 @@ describe('OAuth PKCE', () => {
   };
   const back = (flow: object, state: string, ck = {}) => call('GET', `/v1/auth/oauth/callback?code=c&state=${state}`, { ...ck, ...flow });
   const reset = (claims: object) => { Object.assign(idpState, { claims, key: 'good', aud: 'client' }); };
+  // The security event a response was logged as (review of slice 2, L1), or null when it was none.
+  const logged = async (r: Res) => { await app.securityLog.idle(); return ((await owner.query('SELECT event_type FROM app.security_events WHERE request_id = $1', [r.headers['x-request-id']])).rows[0]?.event_type ?? null) as string | null; };
   const signUp = async (sub: string) => {
     const s = await start(); reset({ sub, nonce: s.p.get('nonce') });
     const r = await back(s.flow, s.p.get('state')!);
     expect(r.headers.location).toBe('/#finish');
+    expect(await logged(r)).toBeNull(); // no one is signed in yet; the sign-up is logged by finish
     const done = await call('POST', '/v1/auth/oauth/finish', { [F]: r.cookies[F]! }, { handle: `o_${++n}`, country: 'IN', adult: true, terms: 1 });
     expect(done.status).toBe(200);
+    expect(await logged(done)).toBe('SIGN_UP');
     return { [S]: done.cookies[S]! };
   };
   it('signs up, then signs back in to the same account', async () => {
@@ -289,6 +293,7 @@ describe('OAuth PKCE', () => {
     reset({ sub: 's1', nonce: s.p.get('nonce') });
     const r = await back(s.flow, s.p.get('state')!);
     expect(r.headers.location).toBe('/');
+    expect(await logged(r)).toBe('SIGN_IN');
     expect((await call('GET', '/v1/me', { [S]: r.cookies[S]! })).body.userId).toBe((await call('GET', '/v1/me', ck)).body.userId);
   });
   it.each([
@@ -309,13 +314,17 @@ describe('OAuth PKCE', () => {
   it('step-up needs the same account and a recent sign-in', async () => {
     const ck = await signUp('s3'); await signUp('s4');
     const old = () => owner.query("UPDATE app.sessions SET auth_at = now() - interval '1 hour'");
-    const go = async (claims: object) => { await old(); const s = await start(ck, '?stepup=1'); expect(s.p.get('max_age')).toBe('0'); reset({ ...claims, nonce: s.p.get('nonce') }); return (await back(s.flow, s.p.get('state')!, ck)).status; };
+    // Each answer with the event it was logged as: a step-up is never a sign-in, and its failures are STEP_UP_FAILED,
+    // which the per-person STEP_UP_FAILURES rule counts (review of slice 2, L1).
+    const go = async (claims: object, state?: string) => { await old(); const s = await start(ck, '?stepup=1'); expect(s.p.get('max_age')).toBe('0'); reset({ ...claims, nonce: s.p.get('nonce') });
+      const r = await back(s.flow, state ?? s.p.get('state')!, ck); return [r.status, await logged(r)]; };
     const t = Math.floor(Date.now() / 1000);
-    expect(await go({ sub: 's4', auth_time: t })).toBe(403);
-    expect(await go({ sub: 's3', auth_time: t - 4000 })).toBe(403);
-    expect(await go({ sub: 's3' })).toBe(403);
+    expect(await go({ sub: 's4', auth_time: t })).toEqual([403, 'STEP_UP_FAILED']);
+    expect(await go({ sub: 's3', auth_time: t - 4000 })).toEqual([403, 'STEP_UP_FAILED']);
+    expect(await go({ sub: 's3' })).toEqual([403, 'STEP_UP_FAILED']);
+    expect(await go({ sub: 's3', auth_time: t }, 'wrong')).toEqual([400, 'STEP_UP_FAILED']);
     expect((await call('GET', '/v1/export', ck)).body.error).toBe('STEP_UP');
-    expect(await go({ sub: 's3', auth_time: t })).toBe(303);
+    expect(await go({ sub: 's3', auth_time: t })).toEqual([303, 'STEP_UP']);
     expect((await call('GET', '/v1/export', ck)).status).toBe(200);
   });
 });

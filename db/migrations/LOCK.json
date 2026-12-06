@@ -10,5 +10,9 @@
   "0009_deleted_sessions.sql": "b4dd660df3aa21e9f723f45695cae8ef2438a17da7579c17397ee345bbb87246",
   "0010_flags_default_on.sql": "c52ec843ff16b601ed4104c48a4c30a405cc90b6652084e016666cc02d9742d4",
   "0011_definer_owner.sql": "7911c02d13bdfc815d48846d33c96c72be47df7776f3c79b4a58c8e251ac11aa",
-  "0012_security_log.sql": "68feac16bc9239380b454e0ec6d9d08419281f58bbdf47fa5a991acf749fc8d6"
+  "0012_security_log.sql": "68feac16bc9239380b454e0ec6d9d08419281f58bbdf47fa5a991acf749fc8d6",
+  "optional/pgvector.sql": "9b7844bd46a30ff176f3c1549b972cd731862179af47383249265d18d63b30c8",
+  "optional/pgvector_definer_grants.sql": "0d57161e46170d0c96ed4852281a4dbb7858bfc1891b0fdc8d85668631805614",
+  "optional/pgvector_definer_owner.sql": "f7c6a245a41ea44de55ed9e3ff18e3b099331a684cb6bda1d0f058749f011300",
+  "0013_security_log_fixes.sql": "fc7d008bb3c3b5ffdd02c390d9a8905fd30223d4be7b2755e200167fb5d8002c"
 }

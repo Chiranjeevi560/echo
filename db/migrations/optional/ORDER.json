@@ -1,0 +1,4 @@
+{
+  "why": "Optional migrations, applied in this order after every numbered migration, only where the pgvector extension is installed (D04-09). Each file names the one before it in its first line; scripts/test/migration-lock.test.ts checks this list against the files, and db/test/pg.ts (migrateOptional) is the one runner that applies them.",
+  "order": ["pgvector.sql", "pgvector_definer_owner.sql", "pgvector_definer_grants.sql"]
+}

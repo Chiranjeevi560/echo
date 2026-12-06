@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type pg from 'pg';
 import { exactTopK, LshIndex } from '../../packages/shared/src/math/vectorSearch.ts';
@@ -44,7 +43,7 @@ beforeAll(async () => {
   available = (await owner.query("SELECT 1 FROM pg_available_extensions WHERE name = 'vector'")).rowCount === 1;
   if (!available && process.env.CI) throw new Error('CI must install postgresql-17-pgvector');
   if (!available) return;
-  for (const f of ['pgvector.sql', 'pgvector_definer_owner.sql', 'pgvector_definer_grants.sql']) await owner.query(readFileSync(new URL(`../migrations/optional/${f}`, import.meta.url), 'utf8'));
+  await db.migrateOptional(); // the order of db/migrations/optional/ORDER.json, the one list every runner reads
   await owner.query(`INSERT INTO app.cultural_entities (domain, slug, canonical_url) SELECT 'MUSIC', 'v/' || g, 'https://open.spotify.com/track/v' || g FROM generate_series(1, ${N}) g`);
   const ids = (await owner.query("SELECT entity_id FROM app.cultural_entities WHERE slug LIKE 'v/%' ORDER BY entity_id")).rows.map((r) => Number(r.entity_id));
   for (let i = 0; i < N; i += 1000) {
@@ -56,6 +55,13 @@ beforeAll(async () => {
 }, 180_000);
 afterAll(async () => { await owner?.end(); await api?.end(); db?.stop(); });
 
+describe('the optional migrations', () => {
+  it('the runner applies them in the one committed order, wherever it runs (pgvector or not)', async () => {
+    const applied: string[] = [];
+    await db.migrateOptional(async (f, sql) => { applied.push(f); expect(sql.length).toBeGreaterThan(0); });
+    expect(applied).toEqual(['pgvector.sql', 'pgvector_definer_owner.sql', 'pgvector_definer_grants.sql']);
+  });
+});
 describe('pgvector HNSW', () => {
   it('finds at least 95% of the true 10 nearest through the index, as a signed-in person', async (ctx) => {
     if (!available) ctx.skip('pgvector is not installed here; CI installs it and fails without it');

@@ -2363,3 +2363,61 @@ red. Next time: scan any downloaded source before committing it (an industrial g
 
 **Open:** the builder's slice (review findings, the pgvector order, Option A, the clock bug); confirm H1 green on the
 next CI run; the pre-commit secret scan joins the industrial guards.
+
+## 2026-12-07 — Wave 5A, slice 2 fixes: the review's M1 to M4, L1 to L8 and L10, and the pgvector run order
+
+**Asked:** the advisor's frozen prompt for slice 3, narrowed mid-run by the advisor (CLAUDE.md "95+ Phase Exit Gate":
+slice 2 has not passed all six gates) to "slice 2 fixes" only: confirm H1 green, fix M1 to M4, L1 to L8 and L10 of
+`docs/reviews/wave-5a-slice-2.md`, each with a test that fails without the fix and a planted bug, plus the pgvector
+optional-file run order from the backlog. Option A (CodeQL on Dependabot pull requests) and the industrial guards
+wait for a fresh review that scores every gate 95+.
+
+**Done (ADR 0030, migration `0013_security_log_fixes.sql`; 0012 is not edited):**
+- **H1:** `secret-scan` is green on CI run 47696990413 (`ae42705`, the advisor's `.gitleaksignore`); the whole run
+  finished green before this push.
+- **M1, log flooding:** repeated refusals (429, 401, 403, bad Origin, plain HTTP) are aggregated per client (or
+  person), type and minute: the first is written at once, the rest are counted in memory and written as one more row
+  with `repeats` when the minute ends (next event, 15 s sweep, or shutdown). Counts above 1,000,000 split into rows.
+  `app.security_record` refuses a count above 1 for any other type; detection sums `repeats`; the export carries it.
+- **M2:** `echo_definer`'s default privileges revoke EXECUTE from PUBLIC. Test: no `app` function is PUBLIC-executable,
+  and one created as `echo_definer` in a rolled-back transaction is not either.
+- **M3, the clock bug:** the test now uses the UTC date; a new test runs the key-day check under four session zones
+  (+14, -12, India, UTC), so it catches a session-date bug at any hour; the test server's zone is pinned
+  (`ECHO_PG_TIMEZONE`, default UTC; a test starts one from a host in another zone); a CI job "database in IST" runs
+  `db/test` and `apps/api/test` with `TZ` and Postgres in Asia/Kolkata. The `current_date` search found the two lines of
+  this test and three in `db/test/plans.test.ts`, which only seed rows for plan shapes (no rule judges their day).
+- **M4 and L8, detection:** a claim takes the next window, at most an hour, from where the last ended; `detectAll`
+  claims until caught up (at most 48 a tick), pages DETECTION_LAG first when more than 15 minutes behind, and a refused
+  lag page does not hold back the windows. The claim locks with `SKIP LOCKED`.
+- **L1:** handlers name their own outcome (`req.securityOutcome`): the OAuth callback logs STEP_UP or STEP_UP_FAILED
+  for a step-up (any failure after the flow is known), and nothing for a first-time identity sent to finish.
+- **L2:** the floors are proven by behaviour: CHECKs dropped and both settings at 100 days in a rolled-back
+  transaction, nothing under 180 or 365 days is touched.
+- **L3:** the plain-HTTP flood test has a lower bound, and counts all 5.
+- **L4 and the pgvector order:** `LOCK.json` covers `optional/*.sql`; `optional/ORDER.json` is the one order, applied by
+  `db/test/pg.ts` `migrateOptional` and checked by `npm run check` against each file's "after" line.
+- **L5:** the `zap` gate fails on a Medium alert not listed with a reason in `.github/zap-rules.tsv` (empty). The
+  authenticated scan stays in Wave 6, as the review says.
+- **L6:** `npm run matrix -- --write` writes the one score sentence in `PROJECT_REPORT.md` and
+  `docs/BIGTECH_MASTER_PROMPT.md`; `npm run check` fails when either is stale. The report's date is current.
+- **L7:** `app.security_keys` takes a reason and at most 31 days and writes KEYS to the audit chain; the unaudited form
+  is dropped; the drill passes a reason.
+- **L10:** the WORKFLOW line was added by the advisor (`ae42705`); the machine guards wait with the industrial guards.
+  This entry names the local skips (below).
+- Planted bugs: 596 defined (38 more than slice 2; 6 retargeted from 0012 to 0013 because 0013 re-creates their functions).
+- Matrix evidence added to D08-01, D13-12, D13-10, D12-14, D04-09 and D11-20; no status moved; the matrix reads 36.
+
+**Checked (local, `TZ=UTC` as the prompt asks, though the clock bug is fixed):** `npm run check` exit 0 (Vitest 652 passed and 2 skipped, the pgvector tests; Jest 149 of 149; every step from matrix to audit). `npm run e2e` 54 of 54 (Chromium). Filtered
+mutation runs over every new and retargeted planted bug: 46 of 50 caught on the first run; the four survivors showed
+missing tests (the export's `repeats`, the pinned server zone, the worker calling `detectAll`, the optional order where
+pgvector is absent), each fixed with a test and re-run: all caught. `db/test` and `apps/api/test` also pass with
+`TZ=Asia/Kolkata ECHO_PG_TIMEZONE=Asia/Kolkata` at 02:16 IST, inside the old failure window.
+
+**Went wrong:**
+- The first filtered run left four planted bugs alive (above); the export, zone, worker and order tests were missing.
+- A worker test first stopped the worker before its first tick reached detection; it now waits for the tick.
+- pgvector cannot be installed for Postgres 17 here (Homebrew builds it for 18 and 19 only; installed and removed again),
+  so the two pgvector tests are skipped locally and unproven until CI runs them.
+
+**Open:** Option A and D11-21; the industrial guards and the gitleaks pre-commit scan; the authenticated ZAP scan
+(Wave 6); the 1,000,000-row security-log benchmark (ADR 0019).

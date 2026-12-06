@@ -1,0 +1,4 @@
+# ZAP baseline Medium findings accepted after review (D11-20; review of slice 2, L5). One line: <pluginid><TAB><reason>.
+# A Medium alert whose plugin is not listed here fails the zap job; a High alert always fails it and cannot be listed.
+# Google's practice for dynamic scans is a ratchet: known findings sit in a reviewed file, and anything new fails.
+# Empty: the local and CI baseline scans of slice 2 found no Medium alert.

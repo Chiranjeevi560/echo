@@ -15,6 +15,11 @@ export const SECURITY_EVENT_TYPES = [
   'SSRF_BLOCKED', 'WEBHOOK_SIGNATURE_FAILED', 'STAFF_ACTION', 'FLAG_CHANGED', 'SERVER_ERROR',
 ] as const;
 export type SecurityEventType = (typeof SECURITY_EVENT_TYPES)[number];
+/** What a handler may say its request was: an event, or NONE for a request that is no event. */
+export type SecurityOutcome = SecurityEventType | 'NONE';
+/** Refusals that a server aggregates per client and minute (review of slice 2, M1); the database CHECK in
+ *  app.security_record allows a count above 1 for these only. */
+export const AGGREGATED: ReadonlySet<SecurityEventType> = new Set(['RATE_LIMITED', 'UNAUTHENTICATED', 'FORBIDDEN', 'BAD_ORIGIN', 'PLAIN_HTTP_REFUSED']);
 
 /** Routes whose outcome is itself an event: [on success, on a 4xx]. A 4xx of a route with no failure event falls
  *  through to the general refusals below. */
@@ -41,10 +46,12 @@ const ROUTES: Record<string, [SecurityEventType, SecurityEventType | null]> = {
 const CODES: Record<string, SecurityEventType> = { BAD_ORIGIN: 'BAD_ORIGIN', IDEMPOTENCY_REUSED: 'IDEMPOTENCY_MISMATCH' };
 
 /** The event a finished request is, or null. `route` is the route template (never the raw URL); `code` the error code
- *  sent, if any; `plainHttp` when the request was refused for arriving over plain HTTP. */
-export function securityEvent(method: string, route: string | undefined, status: number, code?: string | null, plainHttp = false): SecurityEventType | null {
+ *  sent, if any; `plainHttp` when the request was refused for arriving over plain HTTP; `outcome` what the route's
+ *  handler said it was (a route whose status alone cannot tell, such as the OAuth callback's redirects). */
+export function securityEvent(method: string, route: string | undefined, status: number, code?: string | null, plainHttp = false, outcome: SecurityOutcome | null = null): SecurityEventType | null {
   if (status >= 500) return 'SERVER_ERROR';
   if (status === 429) return 'RATE_LIMITED';
+  if (outcome) return outcome === 'NONE' ? null : outcome;
   if (plainHttp && status === 403) return 'PLAIN_HTTP_REFUSED';
   if (code && CODES[code]) return CODES[code];
   const r = route ? ROUTES[`${method} ${route}`] : undefined;

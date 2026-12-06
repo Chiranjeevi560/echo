@@ -1,6 +1,6 @@
 import type pg from 'pg';
 import type { PagerPort, PushMessage, PushNotificationPort } from '../../../application/ports.ts';
-import { evaluate, onCall, type Rota } from '../../../domain/detection.ts';
+import { evaluate, LAG_PAGE_AFTER_MS, MAX_CLAIMS_PER_TICK, onCall, type Rota } from '../../../domain/detection.ts';
 
 interface Log { info(o: object, m: string): void; error(o: object, m: string): void }
 /** Claims one due job with SKIP LOCKED and runs it in the same transaction; a failure backs the job off (ADR 0005). */
@@ -106,6 +106,31 @@ export async function detectOnce(pool: pg.Pool, pager: PagerPort, rota: Rota, at
     c.release(broken);
   }
 }
+/** Judges every window that is due, oldest first, until detection is caught up (review of slice 2, M4): each claim is
+ *  at most an hour of events, so an outage of the workers or the pager delays judging but never skips it. When
+ *  detection is more than 15 minutes behind, DETECTION_LAG is paged first: a gap is itself an alert (Google SRE book,
+ *  monitoring). Stops when a claim gets nothing new: caught up, or another server holds the claim. Returns pages sent. */
+export async function detectAll(pool: pg.Pool, pager: PagerPort, rota: Rota, at: () => Date = () => new Date()): Promise<number> {
+  const lag = async () => Number((await pool.query('SELECT extract(epoch FROM app.security_detection_lag()) * 1000 AS ms')).rows[0].ms);
+  let sent = 0, behind = await lag(), lagFailed: unknown = null;
+  if (behind > LAG_PAGE_AFTER_MS) {
+    const to = at(), who = onCall(rota, to);
+    // A failed lag page does not hold back the windows that need no page; it is thrown at the end, for the log.
+    try {
+      await pager.page({ rule: 'DETECTION_LAG', severity: 'page', count: Math.round(behind / 60_000), from: new Date(to.getTime() - behind), to, onCall: who.primary, runbook: RUNBOOK,
+        summary: `detection is ${Math.round(behind / 60_000)} minutes behind (workers or the pager were down); catching up now` });
+      sent++;
+    } catch (e) { lagFailed = e; }
+  }
+  for (let i = 0; i < MAX_CLAIMS_PER_TICK; i++) {
+    sent += await detectOnce(pool, pager, rota, at);
+    const now = await lag();
+    if (now >= behind) break;
+    behind = now;
+  }
+  if (lagFailed) throw lagFailed;
+  return sent;
+}
 /** Runs every due job, then delivers the outbox, then runs detection, each tick. stop() waits for a tick in progress. */
 export function startWorker(pool: pg.Pool, log?: Log, everyMs = 60_000, push?: PushNotificationPort, detection?: { pager: PagerPort; rota: Rota }): { stop(): Promise<void> } {
   let current: Promise<void> = Promise.resolve(), stopped = false;
@@ -113,7 +138,7 @@ export function startWorker(pool: pg.Pool, log?: Log, everyMs = 60_000, push?: P
     current = (async () => {
       for (let i = 0; i < 50 && !stopped; i++) if (!(await runOneJob(pool, log))) break;
       if (push && !stopped) await deliverOutbox(pool, push, log);
-      if (detection && !stopped) await detectOnce(pool, detection.pager, detection.rota).catch((e: Error) => log?.error({ err: e }, 'detection failed; the window is judged again next tick'));
+      if (detection && !stopped) await detectAll(pool, detection.pager, detection.rota).catch((e: Error) => log?.error({ err: e }, 'detection failed; the window is judged again next tick'));
     })().catch((e: Error) => log?.error({ err: e }, 'worker tick failed'));
   };
   tick();

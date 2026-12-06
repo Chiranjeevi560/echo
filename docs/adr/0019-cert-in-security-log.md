@@ -4,6 +4,8 @@ Status: Accepted, 2026-12-05, product owner decision on retention (decision 4); 
 until before the India launch. Matrix controls: D13-12 (CERT-In readiness), D13-10
 (log retention and access), D09-19 (breach workflow). ADR 0003 (purposes and limits) and ADR 0005 (retention jobs)
 stay as they are; this ADR adds one record type to the "Essential" purpose and one job to the retention table.
+Amended by ADR 0030 (2026-12-07): repeated refusals are aggregated (first event plus a count per client and minute),
+detection drains a backlog an hour at a time and pages DETECTION_LAG, and reading keys is audited.
 
 ## Context
 

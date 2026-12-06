@@ -2,6 +2,8 @@
 
 Status: Accepted, 2026-12-06. Recorded in Wave 5A slice 2 for gap SW-01 (`docs/reviews/security-gaps-2026-12-06.md`,
 ADR 0026 consequences).
+Amended by ADR 0030 (2026-12-07): `echo_definer`'s own default privileges revoke EXECUTE from PUBLIC (migration 0013),
+so decision 5 no longer depends on each migration remembering a revoke; `rls.test.ts` checks every `app` function.
 
 ## Context
 

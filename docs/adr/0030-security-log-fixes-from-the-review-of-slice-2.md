@@ -1,0 +1,54 @@
+# ADR 0030: Security log fixes from the review of slice 2
+
+Status: Accepted, 2026-12-07. Recorded in Wave 5A for the findings M1 to M4, L1, L2, L4, L5, L7 and L8 of
+`docs/reviews/wave-5a-slice-2.md`, with the pgvector run order from `docs/BACKLOG.md`. Amends the Implementation
+section of ADR 0019 and decision 5 of ADR 0027. Built in migration `0013_security_log_fixes.sql` (0012 is not
+edited, ADR 0025).
+
+## Context
+
+The review of slice 2 found that the security log of ADR 0019 could be grown at will (every 429, 401 and 403 wrote a
+row), that a function created as `echo_definer` would be executable by PUBLIC, that a committed test failed for 5.5
+hours of every Indian day, and that detection skipped events after an outage of more than an hour. It also found
+smaller gaps in event classification, key reads, the detection lock, the migration lock, the ZAP gate and the score
+the documents state.
+
+## Decision
+
+1. **Repeated refusals are aggregated, never dropped (M1).** For `RATE_LIMITED`, `UNAUTHENTICATED`, `FORBIDDEN`,
+   `BAD_ORIGIN` and `PLAIN_HTTP_REFUSED`, each server writes the first event per client (or person) and type in a
+   minute at once, counts the rest in memory, and writes one more row carrying the count (`repeats`) when the minute
+   is over, at the next sweep (15 s) or at shutdown. The log stays append-only. Detection sums `repeats`, so every
+   refusal still counts towards `RATE_FLOOD` and `PROBING`; the export carries `repeats`. `app.security_record`
+   refuses a count above 1 for any other type. Google Cloud Audit Logs and Meta's integrity logging do the same:
+   first event plus a count per window. CERT-In FAQ Q37 asks for unsuccessful events, not one row per packet.
+2. **Least privilege by default for the definer (M2).** `echo_definer`'s own default privileges revoke EXECUTE from
+   PUBLIC, so a function a later migration creates as `echo_definer` is callable by no one until granted.
+   `rls.test.ts` lists every `app` function PUBLIC may execute (none) and creates one to prove it (CIS PostgreSQL).
+3. **The key day is the UTC day, whatever the zone (M3).** The test that used the session's `current_date` now uses
+   the UTC date, a new test runs under four session zones (+14, -12, India, UTC) so it catches the bug at any hour,
+   the test server's zone is pinned (`ECHO_PG_TIMEZONE`, default UTC), and a CI job runs the database and API tests
+   with the machine and Postgres in Asia/Kolkata (Google's hermetic testing).
+4. **Detection drains a backlog, and a gap is an alert (M4, L8).** A claim takes the next window after the last one,
+   at most an hour long; the worker claims again until caught up (at most 48 claims a tick). When detection is more
+   than 15 minutes behind, `DETECTION_LAG` is paged first. The claim's row lock is taken with `SKIP LOCKED`, so a
+   second server never waits on the first one's pages (Google SRE book, monitoring: alerting must not lose data
+   silently).
+5. **A route's own outcome names its event (L1).** A handler may set `req.securityOutcome`; the OAuth callback logs
+   `STEP_UP` and `STEP_UP_FAILED` for a step-up, and nothing for a first-time identity sent to finish signing up.
+6. **Every read of the log is audited, keys included (L7).** `app.security_keys` takes a reason, at most 31 days,
+   and writes `KEYS` to the audit chain; the unaudited form is dropped.
+7. **Optional migrations are locked and have one order (L4, backlog).** `db/migrations/LOCK.json` covers
+   `optional/*.sql`; `optional/ORDER.json` is the one run order, which `db/test/pg.ts` (`migrateOptional`) applies
+   and `npm run check` matches against the files and the "after" line each file starts with.
+8. **ZAP is a ratchet (L5).** A Medium alert fails the `zap` job unless its plugin is in `.github/zap-rules.tsv` with
+   a reason; a High alert always fails. The authenticated scan stays in Wave 6.
+9. **The score is written, not typed (L6).** `npm run matrix -- --write` writes the one score sentence in
+   `PROJECT_REPORT.md` and `docs/BIGTECH_MASTER_PROMPT.md`; `npm run check` fails when either is stale.
+
+## Consequences
+
+- Each decision has a test that failed before the fix and planted bugs in `db/test/mutate.ts`.
+- A count row is kept by the server that counted it: a crash loses at most one minute's count for that server (the
+  first event of the minute is always written). The request log at the host still has every request.
+- The per-person activity page lists an aggregated row once; the export says how many it stands for.

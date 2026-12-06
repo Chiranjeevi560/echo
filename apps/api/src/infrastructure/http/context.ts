@@ -26,6 +26,8 @@ export interface Options {
   /** Key management for the security log (ADR 0019); a random local key when absent (tests, development). */ kms?: KmsPort;
   /** Where detection rules page the on-call person (LR-03); the local pager when absent. */ pager?: PagerPort;
   /** A https: address of the vulnerability disclosure policy for security.txt (PG-01); the served /security-policy when absent. */ securityPolicy?: string;
+  /** The most one security-log row counts (1,000,000, the column's bound); tests lower it to see a count split. */
+  securityRepeatsPerRow?: number;
   /** Local demo mode (domain/demo.ts): only ever set by main.ts after demoDecision, on a developer's machine. */
   demo?: { clock: DemoClock; seed: DemoSeedPort };
 }
@@ -41,7 +43,9 @@ export class HttpError extends Error {
 declare module 'fastify' {
   interface FastifyRequest { session: Session | null;
     /** Who a sign-in signed in, for the security log (ADR 0019); the session's person otherwise. */ securityUser: number | null;
-    /** The error code sent, for the security log. */ errorCode: string | null; plainHttp: boolean }
+    /** The error code sent, for the security log. */ errorCode: string | null; plainHttp: boolean;
+    /** The event a route's own outcome names, over its table entry; NONE when the request is no event. */
+    securityOutcome: import('../../domain/securityEvents.ts').SecurityOutcome | null }
   interface FastifyInstance { routeTable: import('./openapi.ts').RouteInfo[]; securityLog: import('./securityLog.ts').SecurityLog }
   interface FastifyContextConfig { public?: boolean; rate?: RateClass; stepUp?: boolean; extension?: boolean; probe?: boolean; static?: boolean;
     /** false: never store this route's responses (they hold secrets). */ idempotent?: boolean; deprecated?: DeprecationNotice }

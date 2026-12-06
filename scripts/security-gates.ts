@@ -4,7 +4,8 @@
            waits for both analyses of this exact commit, then fails on any open alert of high or critical security
            severity, or of error severity. A dismissed alert counts only if a person dismissed it with a reason.
    zap     reads an OWASP ZAP baseline report (passive scan of the running web app and API) and fails on any High
-           alert; it also fails when the report did not scan the target, so a scan that never ran cannot pass. */
+           alert, and on any Medium alert not accepted with a reason in .github/zap-rules.tsv (a ratchet, review of
+           slice 2, L5); it also fails when the report did not scan the target, so a scan that never ran cannot pass. */
 import { readFileSync } from 'node:fs';
 
 export const CODEQL_CATEGORIES = ['/language:actions', '/language:javascript-typescript'];
@@ -22,12 +23,25 @@ export function codeqlErrors(alerts: Alert[]): string[] {
 }
 
 interface ZapReport { site?: { '@name': string; alerts: { pluginid: string; alert: string; riskcode: string; instances?: { uri: string }[] }[] }[] }
-/** What fails the ZAP gate: no scan of the target, or any High (riskcode 3) alert. */
-export function zapErrors(report: ZapReport, target: string): string[] {
+export const ZAP_RULES = '.github/zap-rules.tsv';
+/** The accepted Medium findings: plugin id to reason. A line without a reason of at least 10 characters is an error. */
+export function zapRules(tsv: string): Map<string, string> {
+  const rules = new Map<string, string>();
+  for (const [i, line] of tsv.split('\n').entries()) {
+    if (!line.trim() || line.startsWith('#')) continue;
+    const [id, reason = ''] = line.split('\t');
+    if (!/^\d+$/.test(id!) || reason.trim().length < 10) throw new Error(`${ZAP_RULES}:${i + 1}: a plugin id, a tab and a reason are required`);
+    rules.set(id!, reason.trim());
+  }
+  return rules;
+}
+/** What fails the ZAP gate: no scan of the target, any High (riskcode 3) alert, or a Medium (riskcode 2) alert whose
+ *  plugin is not accepted. */
+export function zapErrors(report: ZapReport, target: string, accepted: ReadonlyMap<string, string> = new Map()): string[] {
   const sites = (report.site ?? []).filter((s) => s['@name'].replace(/\/$/, '') === target.replace(/\/$/, ''));
   if (!sites.length) return [`ZAP: the report holds no scan of ${target}`];
-  return sites.flatMap((s) => s.alerts).filter((a) => Number(a.riskcode) >= 3)
-    .map((a) => `ZAP ${a.pluginid} ${a.alert} (High) at ${a.instances?.[0]?.uri ?? target}`);
+  return sites.flatMap((s) => s.alerts).filter((a) => Number(a.riskcode) >= 3 || (Number(a.riskcode) === 2 && !accepted.has(a.pluginid)))
+    .map((a) => `ZAP ${a.pluginid} ${a.alert} (${Number(a.riskcode) >= 3 ? 'High' : 'Medium, not in ' + ZAP_RULES}) at ${a.instances?.[0]?.uri ?? target}`);
 }
 
 async function codeqlGate(): Promise<string[]> {
@@ -53,9 +67,9 @@ async function codeqlGate(): Promise<string[]> {
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const [what, file, target] = process.argv.slice(2);
-  const errors = what === 'codeql' ? await codeqlGate() : what === 'zap' ? zapErrors(JSON.parse(readFileSync(file!, 'utf8')) as ZapReport, target!) : null;
+  const errors = what === 'codeql' ? await codeqlGate() : what === 'zap' ? zapErrors(JSON.parse(readFileSync(file!, 'utf8')) as ZapReport, target!, zapRules(readFileSync(ZAP_RULES, 'utf8'))) : null;
   if (!errors) { console.error('usage: node scripts/security-gates.ts codeql | zap <report.json> <target>'); process.exit(2); }
   for (const e of errors) console.error(e);
   if (errors.length) process.exit(1);
-  console.log(`${what}: no high finding`);
+  console.log(`${what}: no high finding${what === 'zap' ? ' and no new medium one' : ''}`);
 }

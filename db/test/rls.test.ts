@@ -50,6 +50,20 @@ describe('roles', () => {
     expect(member.rows).toEqual([]);
     await expect(api.query('SET ROLE echo_definer')).rejects.toThrow(/permission denied/);
   });
+  it('PUBLIC may execute no app function, and a function a later migration creates as echo_definer is no exception (review of slice 2, M2)', async () => {
+    const open = await owner.query(`SELECT p.oid::regprocedure::text f FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+      WHERE n.nspname = 'app' AND has_function_privilege('public', p.oid, 'EXECUTE')`);
+    expect(open.rows.map((x) => x.f)).toEqual([]);
+    // What the next migration would do: create a definer function as echo_definer and forget to revoke.
+    const c = await owner.connect();
+    try {
+      await c.query('BEGIN');
+      await c.query('SET LOCAL ROLE echo_definer');
+      await c.query("CREATE FUNCTION app.probe_new() RETURNS integer LANGUAGE sql SECURITY DEFINER SET search_path = '' AS 'SELECT 1'");
+      await c.query('RESET ROLE');
+      expect((await c.query("SELECT has_function_privilege('public', 'app.probe_new()', 'EXECUTE') pub, has_function_privilege('echo_api', 'app.probe_new()', 'EXECUTE') api")).rows[0]).toEqual({ pub: false, api: false });
+    } finally { await c.query('ROLLBACK'); c.release(); }
+  });
   it('the security log (app.security_events, ADR 0019): no request role reads it, a person\'s erasure keeps it, the export shows only their own', async () => {
     await api.query("SELECT app.security_record('SIGN_IN','rls-1','/v1/dev/session',200,$1,NULL,NULL,NULL)", [Buffer.alloc(32, a % 256)]);
     await expect(api.query('SELECT * FROM app.security_events')).rejects.toThrow(/permission denied/);
@@ -57,11 +71,15 @@ describe('roles', () => {
     // The export finds rows by the subject the API sets for this person; without it, none.
     expect((await asUser(api, a, (c) => c.query('SELECT app.export_me() e'))).rows[0].e.security_events).toEqual([]);
     const mine = await asUser(api, a, async (c) => { await c.query("SELECT set_config('app.security_subject', $1, true)", [Buffer.alloc(32, a % 256).toString('hex')]); return (await c.query('SELECT app.export_me() e')).rows[0].e.security_events; });
-    expect(mine).toMatchObject([{ type: 'SIGN_IN', route: '/v1/dev/session' }]);
+    expect(mine).toMatchObject([{ type: 'SIGN_IN', route: '/v1/dev/session', repeats: 1 }]);
+    // An aggregated row says how many refusals it stands for (review of slice 2, M1).
+    await api.query("SELECT app.security_record('RATE_LIMITED','rls-2','/v1/feed',429,$1,NULL,NULL,NULL,41)", [Buffer.alloc(32, a % 256)]);
+    const agg = await asUser(api, a, async (c) => { await c.query("SELECT set_config('app.security_subject', $1, true)", [Buffer.alloc(32, a % 256).toString('hex')]); return (await c.query('SELECT app.export_me() e')).rows[0].e.security_events; });
+    expect(agg.map((e: { type: string; repeats: number }) => [e.type, e.repeats])).toEqual([['SIGN_IN', 1], ['RATE_LIMITED', 41]]);
     // A subject with no person behind the transaction is ignored.
     expect((await api.query("SELECT set_config('app.security_subject', $1, true), app.security_subject() s", [Buffer.alloc(32, 1).toString('hex')])).rows[0].s).toBeNull();
     await asUser(api, a, (c) => c.query('SELECT app.delete_me()'));
-    expect((await owner.query("SELECT count(*)::int n FROM app.security_events WHERE request_id = 'rls-1'")).rows[0].n).toBe(1);
+    expect((await owner.query("SELECT count(*)::int n FROM app.security_events WHERE request_id IN ('rls-1', 'rls-2')")).rows[0].n).toBe(2);
   });
   it('every table has RLS forced', async () => {
     const r = await owner.query("SELECT relname FROM pg_class c JOIN pg_namespace s ON s.oid=c.relnamespace WHERE s.nspname='app' AND relkind IN ('r','p') AND NOT (relrowsecurity AND relforcerowsecurity)");

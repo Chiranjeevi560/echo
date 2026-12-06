@@ -1,7 +1,7 @@
 /* Detection rules over the security log (LR-03, D12-14), and who is on call.
 
-   Every 5 minutes or more, one server claims the window since the last claim (app.security_detect_claim, so each event
-   is judged once) and gets counts by event type and subject. A rule fires when its events in the window reach its
+   Every 5 minutes or more, one server claims the next window of at most an hour after the last claim
+   (app.security_detect_claim, so each event is judged once, and a backlog is drained, never skipped) and gets counts by event type and subject. A rule fires when its events in the window reach its
    threshold, over all subjects or for any one subject; a firing rule pages the person on call. The rules follow
    Google's SRE book (page on symptoms that need a person now; notify for the rest) and Meta's account-takeover
    signals: bursts of failed sign-ins or step-ups, probing of other people's data, floods, and server errors. */
@@ -19,6 +19,10 @@ export const RULES: readonly Rule[] = [
   { id: 'SSRF', types: ['SSRF_BLOCKED', 'WEBHOOK_SIGNATURE_FAILED'], threshold: 1, perSubject: false, severity: 'page', summary: 'a blocked server-side request or a forged webhook' },
   { id: 'PRIVILEGED_CHANGE', types: ['STAFF_ACTION', 'FLAG_CHANGED'], threshold: 1, perSubject: false, severity: 'notify', summary: 'a staff action or a feature flag change' },
 ];
+/** Detection more than this far behind the clock pages DETECTION_LAG (review of slice 2, M4). */
+export const LAG_PAGE_AFTER_MS = 15 * 60_000;
+/** Claims of at most an hour each per tick: two days of backlog drained in one tick, and the rest on the next. */
+export const MAX_CLAIMS_PER_TICK = 48;
 export interface Count { type: string; subject: string | null; n: number }
 export interface Firing { rule: Rule; count: number; subject: string | null }
 

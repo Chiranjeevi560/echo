@@ -49,7 +49,7 @@ export async function runDrill(): Promise<DrillResult> {
     // The window's end comes back to JavaScript in milliseconds; one more millisecond keeps its last microseconds in.
     const events = page ? (await reader.query('SELECT * FROM app.security_events_read($1, $2, $3)', [page.from, new Date(page.to.getTime() + 1), `CERT-In drill, incident ${incident}`])).rows : [];
     const days = [...new Set(events.filter((e) => e.key_day).map((e) => ymd(e.key_day as Date)))];
-    const keys = new Map(await Promise.all((await reader.query('SELECT key_day::text AS day, key_wrapped FROM app.security_keys($1::date[])', [days])).rows
+    const keys = new Map(await Promise.all((days.length ? (await reader.query('SELECT key_day::text AS day, key_wrapped FROM app.security_keys($1::date[], $2)', [days, `CERT-In drill, incident ${incident}: unsealing the evidence`])).rows : [])
       .map(async (k) => [k.day as string, await kms.unwrap(k.key_wrapped)] as const)));
     const addresses = [...new Set(events.filter((e) => e.sealed_ip && keys.has(ymd(e.key_day as Date)))
       .map((e) => unseal(keys.get(ymd(e.key_day as Date))!, 'ip', e.sealed_ip)))].sort();
