@@ -91,12 +91,26 @@ comes only after Wave 5B (ADR 0026 decision 8): ads, ML engines and their gaps a
    - A screen to list and remove passkeys.
    - Security alerts sent through the stored push tokens.
 5. **With slice 2's scope:**
-   - Triage the first alerts from GitHub's scanners (2026-12-06). Each one is fixed, or dismissed with a written
-     reason and a test that proves the reason:
-     - 11 CodeQL alerts: 8 `js/missing-rate-limiting`, 6 of them on `apps/api/src/modules/identity/auth.ts`; 2
-       `js/incomplete-sanitization` in the scorecard scripts; 1 `js/clear-text-storage-of-sensitive-data` at
-       `apps/api/src/infrastructure/http/context.ts:71`.
-     - 5 medium Dependabot alerts on `glob` and `minimatch`.
+   - Close the first alerts from GitHub's scanners. The advisor triaged them on 2026-12-06 and dismissed 3 with
+     their proof: #7 and #8 are in test code only, and #9 is the session cookie, proved by "cookies are host-only,
+     HttpOnly, Secure and Lax", with only the token's hash stored. Still open, for the builder:
+     - **CodeQL #1 to #6, `js/missing-rate-limiting`, `apps/api/src/modules/identity/auth.ts`.**
+       - Every route is limited by the `onRequest` hook (`server.ts`, `app.rate_hit`), but only `login/options` is
+         tested.
+       - Add a table test: every route with `rate: 'auth'` returns 429 after its limit.
+       - Add a mutation that drops `rate` from one route.
+       - Dismiss each alert as "false positive", naming the test.
+     - **CodeQL #10 and #11, `js/incomplete-sanitization`, `cell()` in `scripts/wave-score.ts` and
+       `scripts/score-rules.ts`.**
+       - This is a real bug: `|` is escaped but `\` is not, so a cell ending in a backslash breaks the table.
+       - Escape backslashes first, then pipes.
+       - Add a test and a mutation.
+     - **Dependabot #1 to #5 (`glob`, `minimatch`, medium).**
+       - They are reached only through Jest and Expo's build fingerprint, never the app bundle or the server.
+       - `jest`, `jest-expo` and `@types/jest` sit in `apps/mobile` `dependencies`; move them to
+         `devDependencies`.
+       - Update to the patched versions, or use `overrides` where a parent pins them.
+       - Dependabot's alerts close on their own when the fix lands.
      - Secret scanning found nothing.
    - Repository and supply-chain items, in CI: SC-02 to SC-06 and SC-09 onwards, alongside D11-14 and D11-19 to
      D11-21.

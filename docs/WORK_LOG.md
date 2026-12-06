@@ -2058,3 +2058,34 @@ and decision 8 resolves it.
   These are scheduled for slice 2 triage in `docs/BACKLOG.md`.
 - Secret scanning validity checks and non-provider patterns are still off. Check whether GitHub offers them free
   on public repositories before turning them on.
+
+## 2026-12-06 — Triage of the first GitHub scanner alerts
+
+**Asked:** the owner asked why Echo has no rate limiting (CodeQL said so), then asked me to handle the alerts.
+
+**Done:**
+- Confirmed Echo limits every route. The `onRequest` hook in `apps/api/src/infrastructure/http/server.ts` calls
+  `app.rate_hit` per person, or per address when signed out. The limits are in `context.ts` (`auth` 20 a minute,
+  `account` 10 an hour). The route config `rate: 'auth'` covers sign-in. CodeQL looks for known rate-limit
+  libraries, so it cannot see this hook.
+- Dismissed 3 CodeQL alerts with written reasons:
+  - #7 and #8, "used in tests": a test route and the Playwright proxy;
+  - #9, "false positive": the `__Host-` session cookie, proved by the cookie test; only the token hash is stored.
+- Scheduled the rest for slice 2 in `docs/BACKLOG.md`:
+  - #1 to #6 need a test for every `auth` route before they are dismissed;
+  - #10 and #11 are a real escaping bug in the scorecard's `cell()`;
+  - Dependabot #1 to #5 come through test and build tools that sit in `apps/mobile` runtime `dependencies`.
+
+**Checked:**
+- Read the code and tests at each alert.
+- `npm ls --omit=dev` traced `glob` and `minimatch` to `jest`, `jest-expo` and `@expo/fingerprint`.
+- The dismissals were read back from the API.
+- `npm run check` exit 0 (Vitest 574 passed, 1 skipped; Jest 149 of 149).
+- CI run 47599862881 on `6e84052` green in 13 of 13 jobs.
+
+**Went wrong:** nothing new. Echo's rate limiting is proved on one sign-in route only, which is why #1 to #6 stay
+open until the table test exists.
+
+**Open:**
+- Per-account lockout across addresses, the edge shield (IF-01) and bot detection (AB-01 to AB-07) remain
+  scheduled gaps. Echo's limits count requests per person or per address.
