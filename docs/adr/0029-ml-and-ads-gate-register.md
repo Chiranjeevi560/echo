@@ -44,7 +44,9 @@ but never added to the register itself.
    100,000 or more rows, CPU first, inside the ₹20,000 a month host plan (ADR 0026).
 7. **Public datasets stay out of the repository**, which is public. Each licence is checked first; data under a
    non-commercial licence (Criteo's 1TB logs, for example) is used only to test Echo's code against the paper, never
-   to train a model Echo ships. KuaiRand is CC BY 4.0 and may be used with credit.
+   to train a model Echo ships. KuaiRand and KuaiRec are CC BY-SA 4.0 in their licence files (Zenodo's
+   page says CC BY; the stricter file binds): share-alike applies, so counsel checks before anything trained on them
+   ships.
 8. **The honest limit.** Echo can match the methods, the efficiency and the published scores on public data. Live
    quality also depends on data volume, which Echo will not have at launch; the model ladder (ADR 0024) steps up as
    data grows.

@@ -240,8 +240,11 @@ boundary before any code.
   the files into `docs/standards/` as M1 to M11 and L, and adds them to `IMPORTS.json`, before any model code.
 - The reviewer checks every row's `Echo control` mapping; wrong ones are corrected, never deleted.
 - *Rules of ML* is added to `docs/standards/BIG_THREE_PARITY.md`.
-- Paper parity datasets (owner downloads, kept outside the repository; licence checked first): KuaiRand-Pure (CC BY
-  4.0, saved), Criteo Display Advertising, Avazu, MovieLens 25M, Taobao User Behavior, the Open Bandit Dataset.
+- Paper parity datasets (owner downloads, kept outside the repository; licence checked first): saved on
+  the owner's Mac on 2026-12-07: KuaiRand-Pure and KuaiRec 2.0 (CC BY-SA 4.0 in their licence files: share-alike
+  binds, so counsel checks before anything trained on them ships), MovieLens 25M (research only), Taobao User Behavior
+  (CC BY-NC-SA, tests only), Avazu x1 (no timestamps, so no drift tests). Still to get: Criteo Display Advertising
+  and the Open Bandit Dataset.
 
 ## Scheduled for Wave 4 (ads)
 
