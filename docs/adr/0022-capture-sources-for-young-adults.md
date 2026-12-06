@@ -6,6 +6,8 @@ accurate fun drafts"; "ok remove instagram"; "fb also remove ... email also no p
 ADR 0007 left open. ADR 0007 stays proposed for the parts that need accounts and the owner: the Apple and Google
 developer programs, EAS builds, and the Play declaration for notification access.
 
+Amended by ADR 0028 (2026-12-07): location leaves the never-read list, under the rules of ADR 0028 decision 10.
+
 ## Context
 
 Echo is for adults only (ADR 0006). Its core audience is people aged 18 to 24, not teenagers. Most of them do not

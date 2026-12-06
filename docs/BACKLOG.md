@@ -21,6 +21,30 @@ The items of the previous list were checked in `docs/reviews/wave-5a-slices-1-3.
 5. **The review findings M1 to M4 and L1 to L9** of `docs/reviews/wave-5a-slices-1-3.md` are fixed with proofs, and
    gates 4 and 6 are back at 95 or better.
 
+## Next slice, first step (owner decision 2026-12-07, before anything else in its prompt)
+
+- **CodeQL on every pull request (Option A, the tougher one).** Replace CodeQL default setup with an advanced-setup
+  workflow that runs on push and on every pull request, Dependabot's included (explicit `security-events: write`).
+  `codeql-gate` stays unchanged and fail-closed, with no exception for any author (ADR 0016). Prove it both ways on
+  one Dependabot pull request (red run and green run on record). Add GitHub dependency review as a required pull
+  request check (known vulnerabilities, disallowed licences). Rebase Dependabot PRs 1 to 5 onto the latest commit and
+  record their runs against D11-21. Record it in an ADR amending ADR 0016.
+
+- **The security-log test's clock bug** (found 2026-12-07 at 00:51 IST, work log): use the UTC day, as
+  `app.security_record` does, not `current_date`; add a test pinned to a time between 00:00 and 05:30 IST and a
+  planted bug that swaps UTC for the session date. Then search every test for `current_date` and `now()::date`
+  used where the code judges in UTC or IST.
+
+## After slice 2: industrial guards (owner, 2026-12-06: "add all guards and walls")
+
+Words-only rules were broken this week (a `git stash` over uncommitted work; an advisor push that cancelled CI run
+47602462395). Each rule becomes a machine guard, recorded in an ADR and in `docs/WORKFLOW.md`:
+- Claude Code `PreToolUse` hooks in `.claude/settings.json`: refuse `git stash`, `git checkout -- <file>` over
+  uncommitted work, `git add -A` or `git add .`, and a push while a CI run on the branch is in progress.
+- Git `pre-commit` and `pre-push` hooks: the same rules for people, plus `npm run check` before a push.
+- A GitHub ruleset with required checks, through pull requests and a merge queue, as Google's submit queue and Meta's
+  land-blocking checks do.
+
 ## Scheduled for Wave 5A
 
 - **First:** the open findings of `docs/reviews/wave-5a-slices-1-3.md` (M1 to M4, then L1 to L9). M4 (a hard kill
@@ -205,14 +229,39 @@ boundary before any code.
 - The CERT-In Point of Contact and the security contact mailbox.
 - An independent penetration test from three quotes (D08-19 raised from P4).
 - Making the repository private on a paid plan.
+- **The app's public name.** "Echo" is taken, so it stays the code name. Bucket list so far: Hodi (the owner's
+  favourite). Before choosing: the price of the .com, IP India and WIPO trademark searches in classes 9, 38, 42 and
+  45, a native-speaker meaning check, and saying it aloud to about ten young adults. The rename is one ADR and one
+  slice before the domain, store accounts and bundle IDs.
+
+## Scheduled for the Wave 3 boundary (ADR 0029)
+
+- The builder writes one importer per source of `docs/standards/proposed/ml-ads/` in `scripts/standards.ts`, moves
+  the files into `docs/standards/` as M1 to M11 and L, and adds them to `IMPORTS.json`, before any model code.
+- The reviewer checks every row's `Echo control` mapping; wrong ones are corrected, never deleted.
+- *Rules of ML* is added to `docs/standards/BIG_THREE_PARITY.md`.
+- Paper parity datasets (owner downloads, kept outside the repository; licence checked first): KuaiRand-Pure (CC BY
+  4.0, saved), Criteo Display Advertising, Avazu, MovieLens 25M, Taobao User Behavior, the Open Bandit Dataset.
 
 ## Scheduled for Wave 4 (ads)
 
-- Ads between drafts (D07-37) and the three ad formats (D07-38), under ADR 0023, with the rest of the ad stack; ad
-  model measures (D07-39) and the ad families F01 to F17 of `docs/ml/MODEL_CATALOGUE.md`.
+- Ads between drafts (D07-37) and the three ad formats (D07-38), under ADR 0023 as amended by ADR 0028, with the
+  rest of the ad stack; ad model measures (D07-39) and the ad families F01 to F17 of `docs/ml/MODEL_CATALOGUE.md`.
+- **ADR 0028, all of it.** In the commit that starts Wave 4, the 161 mapped rows and NEW-AD-01 to 18
+  (`docs/standards/proposed/ml-ads/M9`) become matrix controls; the planted bugs M-01 to M-122 and M-AD-01 to 64 are
+  deduplicated by target and bug, keeping every distinct one (M10); the 45 properties go in with their owner
+  amendments (M11).
+- The research's build order (`docs/research/ads-money/merged-report-1.md` section 4) and its top 25 (section 5) set
+  the order inside Wave 4. Its user-count "waves" become switches, not build dates: everything is built before
+  launch (ADR 0026 decision 8), and crypto ads and the outside exchange turn on at 1 million users, creator payouts
+  when creators are ready, and Tier 2 of the data panel after counsel.
+- Counsel questions before the code that needs them: `merged-report-1.md` section 7, plus Tier 2 of the data panel,
+  lead ads, location and the AI-label rule (ADR 0028 consequences).
+- Brand-safety reporting for advertisers is NEW-AD-12 (Echo Brand Suitability Policy), moved here from Unscheduled.
 
 ## Unscheduled
 
-- Brand-safety reporting for advertisers (where their ads ran, by aggregate content category, never by person).
-  No control covers it yet (review of Wave 2C, finding 8). Decide at the Wave 4 boundary: a new D07 control or
-  part of D07-34.
+- Two card features (owner, 2026-12-06): post a card privately to selected friends with a zero-friction picker; and
+  public accounts whose cards anyone can see (global cards). Each needs its own controls, flag and ADR line.
+- Snapchat: no tracking (not allowed); Snap Kit Creative Kit share-out, Share to Echo, and the data-export import
+  (counsel).

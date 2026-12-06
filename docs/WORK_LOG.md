@@ -2286,3 +2286,45 @@ the checks on Dependabot PRs 1 and 3 from `gh pr checks`.
 - D11-21: no Dependabot update can pass the full CI until CodeQL analyses those pull requests or the owner decides
   how the gate treats them. Not changed here: any change touches the gate (ADR 0016), so it is the owner's call.
 - Everything in the slice 2 entry's Open list stands.
+
+## 2026-12-07 — Slice 2 boundary: the ads and money decisions (ADR 0028) and the ML and ads gate register (ADR 0029)
+
+**Asked:** at the slice 2 boundary (builder STOPPED, run 47685659717 on `2c20fdc` 16 of 16 green, checked on GitHub
+by the advisor), record in one batch everything the owner decided while the builder ran: the ads and money research
+merge, the 29 answers, the 11 restrictions, the gate register, the CodeQL decision and the backlog items.
+
+**Done (advisor, documents only):**
+- ADR 0028: the owner's 29 answers and 11 restrictions; amends ADR 0017, 0020, 0022, 0023 (each gets a status line)
+  and `MONETIZATION_ENGINE.md` rules 1 and 2.
+- ADR 0029: the gate register, what counts as a gate, the paper parity gate and the 25-stage launch ladder.
+- `docs/standards/proposed/ml-ads/`: 1,109 rows from hashed sources (763 GATE, 64 REVIEW, 236 THREAT, 7 GUIDANCE, 39
+  EXCEPTION), with their kept sources and the generator. Not yet enforced: the builder writes the importers at the
+  Wave 3 boundary.
+- `docs/research/ads-money/`: the frozen prompt, GPT's merged report, Gemini's report and the merge sheet.
+- Matrix: D07-05, D07-09, D07-26, D07-31, D07-37 and D09-28 reworded per ADR 0028; no status changes.
+- `REGISTER_GAPS.md` round 4; `BACKLOG.md`: Option A as the next slice's first step, the industrial guards, the Wave 3
+  boundary import, ADR 0028 in Wave 4, the two card features, Snapchat, the app name.
+
+**Checked:** run 47685659717 jobs and conclusion from `gh run view`; the working tree clean at `2c20fdc` before
+editing; each source file's SHA-256 recorded in its register file; the generator re-run gave byte-identical files;
+`npm run matrix` reads 36, unchanged (no status moved). `npm run check` **failed** at 00:51 IST: 633 passed, 2
+skipped, 1 failed, in a file this batch does not touch (below).
+
+**Went wrong:**
+- CI run 47602462395 on `8378a82` (2026-12-06) was cancelled because the advisor pushed `a0a8523` while it ran
+  (`concurrency: cancel-in-progress`). That commit's own run replaced it, but the rule "no push while CI runs" was
+  broken. It is one reason for the industrial guards in the backlog.
+- **A clock bug in a committed test, found by this run.** `db/test/security-log.test.ts` ("refuses ... sealed fields
+  under any key but today's") passes `current_date - 1` as the wrong key day. `app.security_record` judges the key
+  day in UTC, but `current_date` is the session's date, IST on this machine. Between 00:00 and 05:30 IST the two dates
+  differ, `current_date - 1` is the correct UTC day, nothing is refused, and the test fails. It failed twice at
+  00:51 IST (the full check and that file alone, 1 of 11). CI runs in UTC, so it never sees it. The function is right;
+  the test is wrong for 5.5 hours of every Indian day. Not fixed here: test code is the builder's (backlog).
+- The advisor's first merge sheet lowered the ad-report floor to 50 people, below the committed k ≥ 100, and said
+  ₹20,084 a month fits a ₹20,000 budget. Both were caught in review and corrected before this batch.
+
+**Open:**
+- Counsel: Tier 2 of the data panel, lead ads, location, special ad categories, creator labels, AI labels, every
+  market but India; the unverified claims of the merge sheet section 4 (Meta's 75% daily figure among them).
+- The importers and the mapping review of ADR 0029 (Wave 3 boundary).
+- Option A (next slice, first step); D11-21 stays PARTIAL until then.

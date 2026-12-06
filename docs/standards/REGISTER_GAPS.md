@@ -130,3 +130,22 @@ world law map. All accepted; each is a gap in the register until it is imported 
 | Apple Declared Age Range and Google Play Age Signals | Accept | Store age signals; Play's is in beta and bars use for ads, profiling or analytics; D09-11 | 5A |
 | C2PA specification | Accept | Provenance for AI card art; D10-17 | 5A |
 | DPDP Rules 2025, Rule 8(3) | Accept | Processing logs at least one year; meets ADR 0019's row period | 5A |
+
+## Round 4: the ML and ads gate register (2026-12-07), Wave 5A slice 2 boundary
+
+The owner asked for the toughest gates for Waves 3, 4 and 5 (ADR 0029). These sources were imported line by line into
+`docs/standards/proposed/ml-ads/`; the builder turns each into an enforced register at the Wave 3 boundary.
+
+| Source | Verdict | Correction or reason | Wave |
+|---|---|---|---|
+| Google, *The ML Test Score* (Breck et al., 2017) | Imported (M1) | Already row G8; 28 tests, paraphrased (not openly licensed) | 3 |
+| Google, *Rules of Machine Learning* | Imported (M2) | Accepted in round 3 but never added to `BIG_THREE_PARITY.md`; 43 rules | 3 |
+| NIST AI RMF 1.0 playbook | Imported (M3) | Already row L18; 72 subcategories from NIST's JSON | 3 |
+| OWASP AISVS 1.01 | Imported (M4) | Already row E10; 213 requirements (10.2.6 removed in the source) | 3 |
+| OWASP Machine Learning Security Top 10 (2023) | Imported (M5) | Already row E10 | 3 |
+| MITRE ATLAS v2026.11 | Imported (M6, M7) | Already row E10; 44 mitigations, 235 techniques as the threat-model checklist | 3 |
+| Google SRE launch coordination checklist | Imported (M8) | Already row G1; paraphrased (CC BY-NC-ND) | 3 and 4 |
+| ISO/IEC 42001 Annex A | Gap | Paid standard; bought before the ISO 27001 work | Launch |
+| NIST AI 100-2 (adversarial ML taxonomy) | Gap | PDF only; ATLAS covers most of it meanwhile | 3 |
+| MRC viewability and IVT 2.0 guidelines | Gap | PDF only; their numbers are already properties P-19, P-38 and P-39 | 4 |
+| IAB Tech Lab (ads.txt, sellers.json, OpenRTB 2.6, content taxonomy) | Gap | Only when the exchange turns on at 1 million users (ADR 0028) | 4 |

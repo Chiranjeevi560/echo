@@ -20,12 +20,17 @@ commit that adds its proof and after CI is green. Nothing in this file is done u
 | 2026-12-04 | "Allow paid extras but first launch as free and implement all these": launch with no purchases; cosmetic paid extras later; nothing core ever behind a payment (ADR 0017) |
 | 2026-12-04 | Build every model now; each wakes up when there is enough data ("if users are not there they just stay there") |
 | 2026-12-04 | Efficiency "maxed out, no faking": Meta and Google grade, every claim backed by a test or benchmark |
+| 2026-12-06 and 07 | The 29 answers and 11 restrictions of ADR 0028 (ad spacing, deck, location, lead ads, data panel tiers, budgets, payments, payouts); the gate register of ADR 0029 |
 
 ## 2. Rules that never bend
 
 1. **Echo sells attention, moments and aggregate insight. It never sells, rents or hands over data about a person.**
    Advertisers never receive a person's id, handle, contact, history or exact location (DPDP Act s. 4 to 7, ADR 0003).
-2. **Private drafts never carry ads** and are never read by any ads code. Ads appear only in the Friends feed,
+   Two exceptions, both the person's own act (ADR 0028): a lead ad, where the person taps to send their own details
+   to one named brand, and Tier 2 of the data panel, only with that person's explicit opt-in for that brand, where
+   the law permits and after counsel approves.
+2. **Drafts are never read by any ads code.** Since ADR 0023, amended by ADR 0028, labelled ads sit between drafts
+   (one per 4 to 5, never chosen from the drafts on screen). Other ads appear in the Friends and public feeds,
    sponsored card themes, product carousels, Echo Wrapped and offer cards.
 3. **The firewall:** organic ranking, anomaly, Taste Twin and trust code cannot import ads or commerce code (D07-01),
    and random bids from 0 to 10^6 change organic scores by exactly zero (D07-02).

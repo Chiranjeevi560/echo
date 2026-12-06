@@ -1,0 +1,45 @@
+1	Firewall	Zero Organic Score DeltaFor all random organic slates & ad bids 0 to 10^6: rankOrganic(u, items, bids) === rankOrganic(u, items, []) bit-for-bit	D07-02
+2	Firewall	Organic Order ImmutabilityRelative ordering of all organic items before and after SlotBlender is strictly identical	D07-01
+3	Privacy	Zero Personal Features UnconsentedFor any user with ads_personalization=false: serialized ad request carries zero user ID, interest vector, or history fields	D07-22
+4	Privacy	GPC Hard OverrideFor any request with Sec-GPC: 1: partner_sharing_allowed === false regardless of stored DB flag	D07-03
+5	Privacy	Extension Ad IsolationFor all events with source='extension': ad_eligible === false and interest-vector update delta === 0	D03-12
+6	Privacy	Spotify Training/Ad IsolationFor all items with source='spotify': rejected by ML_TRAINING, ADS_PERSONALIZED, and CULTURE_RADAR policy zones	D09-26
+7	Privacy	Sensitive & Never-List BlockFor all captures matching D05-04/D10-10 (11 langs) or D09-28 Never List: ad_eligible === false & refused at ingest	D07-04
+8	Privacy	Ghost Mode Zero EmissionFor all events during active Ghost Mode window: zero telemetry stored, zero interest-vector update	D05-01
+9	Privacy	Under-18 Hard Ad BanFor any user with age_verified !== 'ADULT_18_PLUS': serveAds(u) returns [] (Draft Deck & Feed)	D09-11
+10	Privacy	Withdrawal Immediate WipeCalling withdrawConsent(u, 'ads') leaves user_interest_vectors, retargeting_sets, and user_freq_caps empty for user	D07-11
+11	Placements	Feed 1-in-6 Load CeilingFor all blended feeds of length N: ad count ≤ floor(N / 6) and minimum gap between consecutive ads ≥ 6 organic cards	D07-26
+12	Placements	Zero Forbidden Surfacesconsent, settings, threads, delete_account, and export routes ALWAYS return 0 ads	D07-26
+13	Placements	Draft Deck Batch-Size FloorFor all draft batches with drafts.length < 6: ad count === 0	D07-37
+14	Placements	Draft Deck Slots 1–2 CleanFor all draft batches: slot[0].kind !== 'ad' AND slot[1].kind !== 'ad'	D07-37
+15	Placements	Draft Deck No ReflectionFor all draft batches: intersect(ad.category_or_entity, batch.on_screen_draft_entities) === empty	D07-37
+16	Placements	Draft Deck Post No-OpInvoking publishDraft(u, adSlotId) or saveDraft(u, adSlotId) throws AD_NOT_POSTABLE and writes 0 draft/card rows	D07-37
+17	Placements	Sponsored Theme Never PreselectedDefault selected theme on composer open is NEVER is_sponsored === true	D07-21
+18	Placements	Mandatory Disclosure PresentFor all rendered ad payloads (3 formats + themes + affiliate): label === 'Sponsored' ('#ad' in GB) and advertiser_name.length > 0	D07-38
+19	Placements	MRC Viewability FloorDisplay billed only when visible_pct >= 50 && continuous_ms >= 1000; Video only when visible_pct >= 50 && continuous_ms >= 2000	NEW-AD-06
+20	Auction	Individual Rationality (No Overcharge)For all auction outcomes: clearing_price_paise <= winner.effective_bid_paise	D07-10
+21	Auction	Reserve Price RespectFor all winning ads: winner.total_value >= slot_reserve AND clearing_price >= reserve_price_paise	D07-10
+22	Auction	Single-Slot VCG TruthfulnessFor random bidder valuations v_1…v_n: truthful bidding yields utility ≥ any misreported bid	D07-10
+23	Auction	Multi-Slot VCG MonotonicityHigher Total Value strictly dominates lower Total Value in slot order; payments satisfy VCG externality identity	D07-10
+24	Auction	Quality Floor ExclusionFor all ads with pHide > max_hide or pReport > max_report: never selected even at bid = 10^9	D07-30
+25	Calibration	Probability BoundsFor all calibrated outputs: strictly 0 < p_hat < 1, finite, non-NaN	D07-07
+26	Calibration	PAVA MonotonicityFor all raw scores s1 <= s2: pavaCalibrate(s1) <= pavaCalibrate(s2)	D07-07
+27	Calibration	Dual ECE & Slice Calibration GateHeld-out calibration passes ECE <= 0.015 AND 0.98 <= sum(p_hat)/sum(y) <= 1.02	D07-07
+28	Calibration	Negative Downsampling InverseExact round-trip base-rate recovery after downsampling at rate w in (0.01, 1]	D07-06
+29	Pacing	Hard Daily Budget ConservationFor all random click/impression streams + concurrent workers: billed_today_paise <= daily_cap_paise	D07-09
+30	Pacing	Hard Lifetime Budget ConservationFor all multi-day IST sequences: total_billed_paise <= lifetime_cap_paise	D07-09
+31	Pacing	IST Midnight Single ClockDay rollover occurs at 00:00:00+05:30 via app.clock() (never UTC midnight, never DB now())	D01-14
+32	Pacing	Pacing Multiplier BoundsPID multiplier always clamped strictly inside [0.05, 1.0] and non-NaN under spend spikes	D07-09
+33	Ledger	Zero-Sum Double-EntryFor all sequences of top-ups, charges, GST, TDS, overdelivery credits, and IVT refunds: sum(debits) - sum(credits) === 0	D07-18
+34	Ledger	Integer Paise PrecisionZero floating-point values in ledger tables; every entry is exact BIGINT paise	D07-18
+35	Ledger	Idempotent Billing EventReplaying any billable_event_id or Razorpay webhook_id k times mutates wallet balance exactly once	D01-09
+36	Ledger	Overdelivery Credit AbsorptionIf a race yields served_paise > hard_cap_paise, billed_paise === hard_cap_paise and contra-revenue credit equals served - cap	D07-09
+37	Caps/Fraud	Hard Frequency Cap (3/d, 7/w)For all serving sequences for (user, campaign): served viewable count ≤ 3 per IST day and ≤ 7 per rolling 7 days	D07-11
+38	Caps/Fraud	Signed Token Replay & Tamper RejectionExpired, modified, wrong-user, or replayed imp_token bills ₹0 and writes to 1-year IVT audit log	D07-36
+39	Caps/Fraud	Self-Click RejectionAdvertiser account clicking its own campaign ad is filtered as SIVT (₹0 billed)	D07-36
+40	Audiences	Look-Alike & List Floor (k ≥ 100)Any lookalike seed or customer-list audience with < 100 consenting users is rejected in SQL	D07-12
+41	Audiences	Special Ad Category LockHousing, Employment, and Finance campaigns reject lookalikes, pin-codes, age/gender narrowing, and radii < 25 km	NEW-AD-07
+42	Measurement	AS OF Point-in-Time No-LeakageFor all training rows (x, y) at label_ts: max(feature.valid_from_ts) < label_ts	D05-11
+43	Measurement	Ghost-Ad Holdout Zero BillingFor all users in 10% ghost holdout: logs counterfactual winner, serves runner-up/none, bills test campaign ₹0	D07-13
+44	DP/Reporting	Culture Radar k-Floor & Non-AveragingQueries with cohort < 25 (or ad report < 50) suppressed; repeating identical query 1,000× yields identical HMAC-seeded discrete noise	D09-17
+45	Market/Safety	Unready Market & Banned Category GateEnabling market with ready_gate_signed=false, or submitting online_money_gaming ad in IN, fails closed	D09-25

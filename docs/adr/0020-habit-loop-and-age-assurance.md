@@ -5,6 +5,8 @@ UI"; "here onwards everything should be Apple and Google and Meta standard"). Re
 (after slice 3). Builds on ADR 0018 (the daily loop). ADR 0003 (consent, telemetry and ads limits), ADR 0015 (flags
 default on) and ADR 0017 (monetization) are unchanged.
 
+Amended by ADR 0028 (2026-12-07): the line "no endless feed and no autoplay" is replaced for adults (EU and similar markets keep autoplay off and the feed capped); the other lines stand.
+
 ## Context
 
 The owner wants Echo to be as habit-forming as the best consumer apps, through many small mechanics, none of which

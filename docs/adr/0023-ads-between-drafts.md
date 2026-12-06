@@ -4,6 +4,8 @@ Status: Accepted, 2026-12-06, product owner decision ("the ads should be in betw
 between reels"). It replaces one clause of ADR 0017 decision 5 ("no ads in private drafts ... never in drafts"). Every
 other rule of ADR 0017 and every limit of ADR 0003 stands.
 
+Amended by ADR 0028 (2026-12-07): one sponsored card per 4 to 5 drafts, none in batches under 5 or in slots 1 to 4, and no daily cap per person; the same-ad cap (D07-11) stays.
+
 ## Context
 
 The draft deck is where people spend their time in Echo, so the owner wants ads there, the way Instagram places ads

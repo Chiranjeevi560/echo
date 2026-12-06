@@ -4,6 +4,8 @@ Status: Accepted, 2026-12-04, product owner decision (his words: "allow paid ext
 implement all these"). Recorded 2026-12-05 at the Wave 2C boundary. Narrows the blueprint's Layer 10. Makes one
 exception to ADR 0015 section 2. ADR 0003's purposes, consent defaults and limits are unchanged.
 
+Amended by ADR 0028 (2026-12-07): ad spacing (one per 4 to 5 cards), products per card (1, 4 or 6) and premium (cosmetic and functional; export, delete and privacy free forever).
+
 ## Context
 
 The blueprint (Layer 10) promised that consumers pay nothing, ever, and that all revenue comes from businesses
