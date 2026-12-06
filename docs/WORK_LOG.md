@@ -2115,3 +2115,146 @@ own ADR at the Wave 3 boundary.
 **Open:**
 - Whether Google Play Instant is still offered needs checking before App Clips' Android half is designed.
 - The user research participants need the owner.
+
+## 2026-12-06 — Wave 5A, slice 2: scanner alerts, SW-01, standards import, seven doors, CI security scans, the CERT-In chain, disclosure policy
+
+**Asked:** the slice 2 prompt of Wave 5A: close the GitHub scanner alerts (CodeQL #1 to #6, #10, #11; Dependabot #1
+to #5); SW-01 (a dedicated owner for every SECURITY DEFINER function); the standards import (D11-23, D11-24); the
+seven-doors test; static analysis, dependency updates and the flaky-test policy (D11-20 to D11-22); the full-history
+secret scan (D11-14); the OWASP ZAP baseline in CI; the CERT-In chain (ADR 0019, D13-12, LR-01 to LR-04); and the
+disclosure policy (PG-01, PG-02).
+
+**Done:**
+- Scanner alerts:
+  - CodeQL #1 to #6 (`js/missing-rate-limiting`): a table test sends three requests to each of the 13 sign-in routes
+    with an auth limit of 2 and expects 429 on the third; it also checks the route table names exactly those routes.
+    Two mutations drop the limit. The alerts are dismissed on GitHub as false positives naming the test.
+    **Order, for the reviewer:** I dismissed #1 to #6 on GitHub before the commit holding that test was pushed, so for
+    a time the dismissal named a test that was only on this machine. It should have been pushed first.
+  - CodeQL #10 and #11 (`js/incomplete-sanitization`): one `mdCell` escapes backslashes, then pipes, then folds line
+    breaks; `wave-score.ts` uses it. A table-cell test with a GitHub-flavoured Markdown cell splitter and a fast-check
+    property, plus a mutation.
+  - Dependabot #1 to #5: jest, jest-expo and @types/jest moved to devDependencies of `apps/mobile`; overrides pin
+    glob 14.0.7, minimatch 11.0.10 and test-exclude 8.0.0. `npm audit`: 0 vulnerabilities.
+- SW-01: migration 0011 and ADR 0027. `echo_definer` (no login, not a superuser, does not bypass RLS) owns every
+  table and function, with one `definer` policy per table; `db/test/rls.test.ts` fails if any definer function is
+  owned by anyone else. The pgvector table and function follow in `db/migrations/optional/`.
+- Standards: `scripts/standards.ts` imports ASVS 5.0.0, MASVS 2.1.0, CWE Top 25 2025, OpenSSF Scorecard 5.7.0 and
+  WCAG 2.2 from their official machine-readable files, keeps each raw file with its SHA-256, writes one Markdown row
+  per requirement, and `--check` fails on a changed source or an unmapped row (501 rows).
+- The seven doors (D11-20): dotfiles are 404 (unknown routes no longer go through sign-in); no secrets in the web or
+  phone bundles; every non-public route refuses without a session; id swaps on every `:id` route give 404; ops routes
+  refuse non-moderators; production refuses plain HTTP (`domain/transport.ts`: start-up refuses an `http://` origin
+  off localhost, and behind the proxy a plain-HTTP read is redirected and a write refused).
+- Checks in `npm run check`: `scripts/skips.ts` (no `.only`, `.todo`, `.fixme`, `skipIf`, unexplained skips or
+  retries; D11-22) and `scripts/supply-chain.ts` (licence allowlist, reviewed install scripts, Dependabot covering
+  npm and Actions, no auto-merge, every action pinned to a full SHA; D11-14, D11-21). `.github/dependabot.yml` added.
+- CI: three new jobs. `codeql-gate` waits for both CodeQL analyses of the commit and fails on an open high or critical
+  alert; `secret-scan` runs gitleaks 8.30.1 (SHA-256 pinned) over every commit; `zap` runs the ZAP 2.16.1 baseline
+  (digest pinned) against the built server and fails on a High alert or a report with no scan of the target
+  (`scripts/security-gates.ts`). The scorecard needs all three.
+- The CERT-In chain (migration 0012; ADR 0019's new "Implementation" section lists where the build differs):
+  - `app.security_events`, partitioned by month: closed list of 25 event types, request id, route template, status,
+    subject as an HMAC of the user id, and the address and user agent sealed with AES-256-GCM under a per-day data key
+    wrapped by `KmsPort`. The server writes one row per security-relevant response, after it is sent.
+  - Retention: `SHRED_SECURITY_KEYS` destroys a day's key once the whole day is 180 days old, then empties its sealed
+    columns; `PURGE_SECURITY_EVENTS` deletes rows older than 365 days and drops empty months. Both floors are CHECKs
+    and the jobs take the greater of setting and floor.
+  - Reader `echo_security_reader` through `app.security_events_read` (31 days at most, a written reason, an
+    audit-chain entry per read). The person sees their own events (`GET /v1/me/security-activity`, and the export).
+    Erasure keeps the rows (legal duty), linked only by the keyed hash.
+  - Detection rules (`domain/detection.ts`) page through `PagerPort` (webhook or log); each window of at least 5
+    minutes is judged by one server; a failed page rolls the claim back. On-call rota `docs/runbooks/on-call.json`.
+  - `app.incidents` with the CERT-In (6 h) and DPDP (72 h) deadlines computed by the database; runbook
+    `docs/runbooks/cert-in-incident.md`; a timed drill (`scripts/incident-drill.ts`, run in CI by
+    `db/test/drill.test.ts`; record in `docs/runbooks/drills/2026-12-06-automated.md`).
+  - Production refuses to start without a kept KMS key or with a `SECURITY_LOG_REGION` outside India.
+- Disclosure (PG-01, PG-02): `SECURITY.md` (reply in 3 business days, fixes in 30 or 90 days, 90-day coordinated
+  disclosure, safe harbour), served at `/security-policy`; `/.well-known/security.txt` is now served by every server
+  with Contact (GitHub private vulnerability reporting by default), Expires, Policy and Canonical.
+
+**Checked:**
+- `npm run check`: exit 0. Vitest 634 passed, 2 skipped (pgvector, not installed here); Jest 149; standards 501 rows,
+  all mapped; skips clean; supply chain 1,299 packages.
+- `npm run e2e`: 54 of 54 passed (Chromium).
+- `npm run mutate`, full: 555 of 557 caught (both survivors below, fixed). Then `MUTATE_FILTER` over the two
+  survivors, the new plain-HTTP mutation and the skips mutations: 7 of 7 caught on a passing baseline.
+- Local OWASP ZAP baseline against the built server: 0 High, 0 Medium; 2 Low (Spectre isolation headers, ZAP's own
+  version notice), 4 informational. The gate passed on that report and failed on a report for another target.
+- gitleaks 8.30.1 over the full history (88 commits): no leaks.
+- The drill, `node scripts/incident-drill.ts` (also run in CI by `db/test/drill.test.ts`): 60 events, 4 addresses unsealed, report on time.
+- Plan test at 120,000 security events: one partition read for a day range and for the detection window; indexes for
+  the person's activity and the shred; no sequential scan over 1,000 rows.
+- **The CodeQL gate, proven both ways (advisor note 1, as corrected).** The gate waits until both CodeQL analyses
+  (`/language:actions`, `/language:javascript-typescript`) exist for the pushed SHA, then fails on any open high or
+  critical alert. It ignores nothing and is never skipped or retried (ADR 0016).
+  - Run 1, CI run 47637608814 on `ee3da55`: the commit deliberately left the two inline cell escapers that CodeQL #10
+    and #11 flag (only `mdCell` itself was added, for `standards.ts`). `codeql-gate` failed:
+    `CodeQL #11 js/incomplete-sanitization (high) at scripts/wave-score.ts:323` and
+    `CodeQL #10 ... at scripts/score-rules.ts:134`. Line 134 is where the line sits in `ee3da55` (it was 130 at
+    `a0a8523`): the API shows both analyses and both alerts' latest instance on `ee3da55`, so the gate judged that
+    commit's analysis. `zap`, `secret-scan`, `browser`, `native config` and `quarantine` passed.
+  - The same run also failed where I did not expect it: `check`, all eight mutation shards (each at its baseline) and
+    so `scorecard`, all on one test (see below).
+  - Run 2: recorded in the next entry, with the fix commit.
+
+**Went wrong (my mistakes included):**
+- npm overrides keyed by range (`glob@>=9 <14.0.6`) did not apply, because npm keeps locked entries. I then removed
+  lock entries by hand, which left jest-config with no glob. I restored the lockfile from my copy and used plain
+  overrides with `npm update`. glob 7 was vulnerable too (alert #5 covers up to 14.0.5).
+- While checking mutants by hand I split pairs on `|`, which broke the two `||` cases and reported "no tests". I
+  reran them properly; all were killed.
+- Door 1 first gave 401 for `/.env`: unknown routes went through sign-in. Fixed in the server: unknown routes are 404.
+- Door 5 first gave 400 because my test sent invalid bodies; the test was wrong, not the server.
+- The secret pattern first missed an escaped quote, then flagged `process.env`. Pattern fixed, both cases tested.
+- The skips check flagged its own fixture, and one of its mutants survived. The fixture string is now built at run
+  time. The surviving mutant deleted the clause `/^\s*['"`]/.test(after) ||` (a skip whose second argument is a
+  string literal counts as explained). I removed the clause and its mutation, because it adds nothing the reason rule
+  does not already decide: a skip passes only with a quoted reason of at least 10 characters closed by `)` after its
+  first top-level comma, and a skipped *declaration* has a function there, never a quoted string. Proof the reviewer
+  can run: with the clause gone, `scripts/test/skips.test.ts` "refuses a skipped declaration" still finds exactly one
+  error each for `it.skip('does a thing', () => {})` and `describe.skip('group', () => {})`, and for two cases added
+  now, `test.skip('signs in on a phone', async ({ page }) => {...})` and
+  `test.describe.skip('a group with a long enough title', function () {})`. One edge changes:
+  `test.skip('title', 'a reason of 10+ chars')` passes, which is right, since it carries a written reason.
+- The full mutation run (557) caught 555. Two survivors, both weak tests rather than wrong code:
+  - `localKms.ts`: dropping `kmsDecision`'s length check left the short-key test passing, because `localKms` throws
+    "32 bytes" too and the test matched only `/32 bytes/`. The test now requires the exact message naming
+    `ECHO_KMS_LOCAL_KEY`.
+  - `detection.ts`: dropping the India-time shift in the Monday check passed, because every test used a 10:00 IST
+    handover, the same day in UTC. Added a 02:00 IST handover (Sunday in UTC) that must be accepted, and a Tuesday
+    02:00 IST start (Monday in UTC) that must be refused.
+- My self-audit found a Medium: a plain-HTTP refusal is answered before the rate limiter, so each one wrote a security
+  log row, letting a client flood the database. Each client's refusals are now written at most once a minute per
+  server (`securityLog.ts`), with a test (a 5-request flood writes at most 2 rows) and a mutation.
+- **pgvector in CI (mine):** `db/test/vector.test.ts` failed with `permission denied for function cosine_distance`.
+  Migration 0001 removes EXECUTE from PUBLIC on every function created later, pgvector's included. Before SW-01 the
+  migrator owned `app.similar_entities`; `echo_definer` owns it now and could not call the cosine operator. pgvector is
+  not installed on this machine, so the test skipped here and I pushed without seeing it. Fixed in a new file,
+  `db/migrations/optional/pgvector_definer_grants.sql`, granting only `public.cosine_distance(vector, vector)`;
+  `pgvector_definer_owner.sql` is committed and was not edited. ADR 0027 notes it. Lesson: a test that skips locally
+  is not proven locally; I should have named it as unproven before pushing.
+- Staging commit 1, my first `git add` passed the file list as one zsh word and was refused; nothing was staged. I
+  used `--pathspec-from-file`.
+- The session-start snapshot listed `apps/mobile/src/ui.tsx` as modified; it was taken while the mutation runner had
+  a mutant in that file. The runner restored it; `git status` before and after the run shows it unchanged.
+- Migration 0012 failed on its first run (a generated column used `timestamptz + interval`, which is not immutable),
+  and then its key function had an ambiguous column name (`day`). Both were found before commit; I had already
+  locked the file with `migration-lock --add`, so I removed its uncommitted lock line by hand and locked it again.
+  No committed migration was edited.
+- The first security-log mutation run stopped at the baseline: `mutation-targets.test.ts` still expected 0009 to hold
+  the newest `run_job`. Test updated to the real chain (0007 and 0009 shadowed by 0012).
+- The first `npm run check` failed at typecheck on a test type (`exactOptionalPropertyTypes`). Fixed.
+- I created an empty `docs/adr/0019-cert-in-readiness.md` by appending to a wrong file name; I removed it.
+- The drill first found 59 of 60 events and no addresses: the window end lost its microseconds in JavaScript, and
+  node-postgres reads a `date` as local midnight. Both fixed in the drill and noted in the runbook.
+
+**Open:**
+- Needs the owner: the CERT-In Point of Contact (ADR 0019 decision 11); a second person on the on-call rota; a timed
+  tabletop drill with a person; a real security contact before the repository goes private (GitHub private reporting
+  works only on public repositories).
+- Not built: the clock offset probe (ADR 0019 decision 9); unsealing under the two-person rule; approximate location
+  in the person's security activity; the cloud KMS adapter (D08-22, out of this slice); a 1,000,000-row benchmark.
+- pgvector is not installed on this machine, so its definer-owner test skips here; CI installs it and proves it. No
+  local mutation covers the optional pgvector file.
+- 73 of 78 Tier 1 standards sources still have no file (D11-23).

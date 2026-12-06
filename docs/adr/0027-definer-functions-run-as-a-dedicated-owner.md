@@ -32,7 +32,9 @@ the narrowest owner that can do the job, distinct from any role a person or serv
    any definer function or table in `app` is owned by another role, when a table lacks the `definer` policy, when the
    owner is a superuser or can log in, or when a request role can become it. `db/test/vector.test.ts` checks the
    optional pgvector objects the same way (`db/migrations/optional/pgvector_definer_owner.sql`; `pgvector.sql` itself
-   is not edited, ADR 0025). Four mutations in `db/test/mutate.ts` prove the test fails when the rule breaks.
+   is not edited, ADR 0025). Migration 0001 removes EXECUTE from PUBLIC on every later function, pgvector's too, so the
+   owner is granted the one it calls, `public.cosine_distance` (`pgvector_definer_grants.sql`); CI run 47637608814
+   failed without it. Four mutations in `db/test/mutate.ts` prove the test fails when the rule breaks.
 5. **Every later migration hands its objects over.** A migration that adds a table or a function in `app` ends with
    `ALTER ... OWNER TO echo_definer` and, for a table, the `definer` policy. The test above fails otherwise.
 

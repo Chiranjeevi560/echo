@@ -21,7 +21,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fingerprint, REPORTS } from './report.ts';
 import { CHECK_REPORTS, digest, STEPS, testFiles } from './check-steps.ts';
-import { crosswalkSection, refreshCrosswalk, ATTACK, ciJobs, ciMetric, completeMutationSet, countIn, headline, MARKER_WORDS, MARKERS, mergeOf, jestLike, pct, uncovered, type M, type T } from './score-rules.ts';
+import { crosswalkSection, mdCell, refreshCrosswalk, ATTACK, ciJobs, ciMetric, completeMutationSet, countIn, headline, MARKER_WORDS, MARKERS, mergeOf, jestLike, pct, uncovered, type M, type T } from './score-rules.ts';
 
 const arg = (k: string) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : undefined; };
 const WAVE = arg('--write'), GATE = process.argv.includes('--gate'), CI = arg('--ci');
@@ -320,7 +320,7 @@ const measured = metrics.filter((m) => m.score !== null).length, unmeasured = me
 const head = HEAD.slice(0, 7);
 const dirty = (() => { try { return execFileSync('git', ['status', '--porcelain'], { encoding: 'utf8' }).trim() !== ''; } catch { return false; } })();
 
-const cell = (s: string) => s.replace(/\|/g, '\\|').replace(/\n/g, ' ');
+const cell = mdCell;
 const md = [
   `# Quality scorecard${WAVE ? `: ${WAVE}` : ''}`, '',
   `Computed by \`scripts/wave-score.ts\` from results measured on this code; nothing here is typed in. Commit \`${head}\`${dirty ? ' plus uncommitted changes' : ''}, source fingerprint \`${FP}\`, ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC. CI run: ${CI ?? 'none given'}.`, '',

@@ -131,7 +131,7 @@ export function countIn(dirs: string[], re: RegExp, file: RegExp, root = '.'): n
 export const mdCell = (s: string): string => s.replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
 
 export function crosswalkSection(wave: string, crosswalk: string, matrix: string, note = ''): string[] {
-  const cell = (s: string) => s.replace(/\|/g, '\\|').replace(/\n/g, ' ');
+  const cell = mdCell;
   const rows = waveRows(wave.replace(/^wave-/i, '').toUpperCase(), crosswalk, matrix);
   return [`## What this card covers: the wave's crosswalk rows`, '',
     `The score above measures the code in CI. A brief item is **proven** only when every matrix control its crosswalk row names is VERIFIED_100. ${rows.filter((r) => r.proven).length} of ${rows.length} rows are proven.${note ? ` ${note}` : ''}`, '',

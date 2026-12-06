@@ -44,7 +44,7 @@ beforeAll(async () => {
   available = (await owner.query("SELECT 1 FROM pg_available_extensions WHERE name = 'vector'")).rowCount === 1;
   if (!available && process.env.CI) throw new Error('CI must install postgresql-17-pgvector');
   if (!available) return;
-  for (const f of ['pgvector.sql', 'pgvector_definer_owner.sql']) await owner.query(readFileSync(new URL(`../migrations/optional/${f}`, import.meta.url), 'utf8'));
+  for (const f of ['pgvector.sql', 'pgvector_definer_owner.sql', 'pgvector_definer_grants.sql']) await owner.query(readFileSync(new URL(`../migrations/optional/${f}`, import.meta.url), 'utf8'));
   await owner.query(`INSERT INTO app.cultural_entities (domain, slug, canonical_url) SELECT 'MUSIC', 'v/' || g, 'https://open.spotify.com/track/v' || g FROM generate_series(1, ${N}) g`);
   const ids = (await owner.query("SELECT entity_id FROM app.cultural_entities WHERE slug LIKE 'v/%' ORDER BY entity_id")).rows.map((r) => Number(r.entity_id));
   for (let i = 0; i < N; i += 1000) {
