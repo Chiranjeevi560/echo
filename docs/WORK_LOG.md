@@ -2522,3 +2522,20 @@ evidence (D08-09, D11-14, D13-12) and `PROJECT_REPORT.md` record the run; no sta
 **Open:** a commit stalled more than 30 seconds after its stamp would still be missed (the hold-back is a bound, not a
 commit-order claim); the write queue has no length bound (as the old pending set); Option A and D11-21; the industrial
 guards; N-L5 with the Wave 6 runner; the 1,000,000-row security-log benchmark; pgvector tests unproven until CI.
+
+## 2026-12-08 — Slice 5 of Wave 5A passes every gate; round 2 review committed
+
+**Done:** the builder's round 2 fixes (`c8d4cc8`, `24d9a95`, `3d217b3`; CI 47743453024 and 47749511930 green, 17 of
+17 jobs, 616 of 616 mutations; red run 47737439044 fixed by a stricter scorecard test). A fresh reviewer wrote
+`docs/reviews/wave-5a-slice-5-recheck-2.md`: gates 96, 95, 95, 97, 96, 95; 0 High, 0 Medium, 5 Low, 2 nits; the
+N-L5 deferral to Wave 6 judged acceptable. BACKLOG: slice 6 opens with N2-L1 to N2-L5 and the nits.
+
+**Checked:** both CI runs on GitHub; the report free of placeholders (searched for every pattern, not one); the
+working tree clean apart from the report before editing; `npm run check` run inside the 00:00 to 05:30 IST window
+without `TZ=UTC` at 00:56 IST: exit 0, 662 passed and 2 skipped, Jest 149 of 149. That is the first real proof of the clock fix (M3) on this machine.
+
+**Went wrong:** the owner's internet dropped while the reviewer finished, leaving nine placeholders for the mutation
+and e2e results. The advisor's first search caught only two of them (it matched one pattern); the reviewer found the
+rest. It re-ran both (58 of 58 planted bugs, 54 of 54 e2e) before the report was committed.
+
+**Open:** slice 6: the review's Lows, then Option A and the industrial guards.

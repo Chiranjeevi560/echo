@@ -22,6 +22,16 @@ The items of the previous lists were checked in `docs/reviews/wave-5a-slices-1-3
 5. **The review findings M1 to M4 and L1 to L9** of `docs/reviews/wave-5a-slices-1-3.md` are fixed with proofs, and
    gates 4 and 6 are back at 95 or better.
 
+## Slice 6 of Wave 5A opens with (review `docs/reviews/wave-5a-slice-5-recheck-2.md`, 2026-12-08)
+
+Slice 5 passed every gate (96, 95, 95, 97, 96, 95). Slices are numbered straight through: 1 runner cleanup, 2 demo
+mode, 3 prototype fidelity, 4 first review fixes, 5 security, 6 this one, 7 the real-sender rule, 8 KMS and OAuth,
+9 session safety. Slice 6 starts with the five Lows and two nits of that review, N2-L2 and N2-L3 first (the builder's
+own disclosed residuals): N2-L1 (IPv6 /48 multiplication, NAT64 collapse), N2-L2 (bound the security-log write queue
+and count what it sheds), N2-L3 (enforce the 30-second detection hold-back in the database), N2-L4 (check
+`gitleaks:allow` comments and `.gitleaks.toml` like `.gitleaksignore`), N2-L5 (guard the premise behind the N-L5
+deferral), then the items below. The items marked done in the next section stay as the record.
+
 ## Next slice, first step (owner decision 2026-12-07, before anything else in its prompt)
 
 - **The findings of `docs/reviews/wave-5a-slice-2.md` come first.** H1 (the red secret scan), M5 and L9 were closed
