@@ -2423,5 +2423,11 @@ pgvector is absent), each fixed with a test and re-run: all caught. `db/test` an
 - pgvector cannot be installed for Postgres 17 here (Homebrew builds it for 18 and 19 only; installed and removed again),
   so the two pgvector tests are skipped locally and unproven until CI runs them.
 
+**CI:** run 47716876809 on `d105c9e`: all 17 jobs green (check: Vitest 654 passed with pgvector, Jest 149; database
+in IST: 380 passed; browser 68 passed and 1 skipped; quarantine; native config; codeql-gate; secret-scan; zap "no high
+finding and no new medium one"; mutation shards 75+75+75+75+74+74+74+74 = 596 of 596; scorecard 100 / 100, 33
+measured). The pgvector tests, skipped locally, passed there, and the optional-order planted bug was caught there too.
+Matrix evidence records the run; the matrix reads 36.
+
 **Open:** Option A and D11-21; the industrial guards and the gitleaks pre-commit scan; the authenticated ZAP scan
 (Wave 6); the 1,000,000-row security-log benchmark (ADR 0019).
