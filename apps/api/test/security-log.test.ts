@@ -541,7 +541,7 @@ describe('the security log writer (re-review of slice 5, N-L3)', () => {
     const total = (type: string) => h.rows.filter((r) => r.type === type).reduce((a, r) => a + r.repeats, 0);
     expect([total('UNAUTHENTICATED') + total('RATE_LIMITED'), h.rows.length]).toEqual([n, QUEUE_MAX + WRITERS + 2]);
     expect(h.rows.filter((r) => r.repeats > 1).map((r) => r.repeats).sort((a, b) => a - b)).toEqual([shed / 2, shed / 2]);
-  });
+  }, 30_000); // 60,000 events at the real bound: 1.4 s here, 5.2 s on a loaded CI mutation shard (run 47918077573)
   it('shutdown waits at most its deadline, folds the waiting queue into one count per type, and writes that', async () => {
     const h = await harness({ closeDeadlineMs: 200 });
     for (let i = 0; i < 1_000; i++) await h.refuse(i);
