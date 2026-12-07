@@ -2431,3 +2431,25 @@ Matrix evidence records the run; the matrix reads 36.
 
 **Open:** Option A and D11-21; the industrial guards and the gitleaks pre-commit scan; the authenticated ZAP scan
 (Wave 6); the 1,000,000-row security-log benchmark (ADR 0019).
+
+## 2026-12-07 — Re-review of Wave 5A slice 5 committed; another fix round
+
+Slices of Wave 5A are now numbered straight through: 1 runner cleanup, 2 demo mode, 3 prototype fidelity, 4 the first
+review's fixes ("slice 1" in older commits), 5 the security slice ("slice 2"). Slice 6 is Option A and the industrial
+guards; 7 to 9 are the real-sender rule, KMS and OAuth, and session safety.
+
+**Done:** the builder fixed every finding of `docs/reviews/wave-5a-slice-2.md` (`2fa340d`, `d105c9e`, `6d197c7`; CI
+47716876809 and 47721613605, 17 of 17 jobs, 596 of 596 mutations; one red run, 47704208955, fixed by an
+order-independent comparison that the reviewer judged a real fix). A fresh reviewer wrote
+`docs/reviews/wave-5a-slice-5-recheck.md`: all old findings closed; new N-M1 (IPv6 refusals keyed per full address
+defeat the M1 bound) and N-L1 to N-L6. Gates: 1 = 96, 2 = 95, 3 = 93, 4 = 96, 5 = 96, 6 = 94.
+
+**Checked:** both runs on GitHub (17 of 17 each); the working tree clean except the report; `npm run check` exit 0
+at 07:26 IST without `TZ=UTC` (652 passed, 2 skipped; Jest 149), so the clock fix holds past 05:30 only; it was not
+re-run inside the 00:00 to 05:30 window.
+
+**Went wrong:** N-L1 is the advisor's: H1 was logged as closed, but the review had also asked for a JSON report from
+`secret-scan` and a check that every `.gitleaksignore` entry carries a reason. Neither was done or noted.
+
+**Open:** gates 3 and 6 below 95, so slice 6 does not start. The builder fixes N-M1 and N-L1 to N-L6, then a fresh
+re-review.
