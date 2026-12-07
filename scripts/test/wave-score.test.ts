@@ -135,6 +135,11 @@ describe('cut-down and rewritten test reports', () => {
   }, 30_000);
   it('an extra check step cannot lift a score past 100 (finding 10)', () => {
     const { card } = score(set('check', (j) => { (j.steps as object[]).push({ step: 'extra', ok: true, ms: 1 }); }));
-    expect(card).not.toMatch(/\| 1\d\d\.\d/); expect(card).toMatch(new RegExp(`${STEPS.length} of ${STEPS.length} ok`));
+    // Every score on the card, metric, category and overall, is at most 100 (not only 100 to 199.9: with 17 steps and
+    // one extra, a score of ok steps over a fixed 9 reads 200.0; re-review of slice 5, CI run 47737439044, shard 6).
+    const scores = [...card.matchAll(/^\|.*\| (\d+(?:\.\d+)?)(?: [✓✗])? \| [^|]+ \|$/gm), ...card.matchAll(/^\| [A-Z][a-z ]+ \| (\d+(?:\.\d+)?) \|$/gm), ...card.matchAll(/\*\*Overall (\d+(?:\.\d+)?) \/ 100\*\*/g)].map((m) => Number(m[1]));
+    expect(scores.length).toBeGreaterThan(30);
+    expect(Math.max(...scores)).toBeLessThanOrEqual(100);
+    expect(card).toMatch(new RegExp(`${STEPS.length} of ${STEPS.length} ok`));
   }, 30_000);
 });

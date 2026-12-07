@@ -2504,6 +2504,15 @@ run over every new and retargeted planted bug: 43 of 45 on the first run, then 2
 - My first count in the writer test was wrong (100 refused clients after a flush write 200 rows, not 100); the
   assertion was corrected to the right number, not loosened.
 
+- **CI run 47737439044 on `c8d4cc8` was red:** mutation shard 6 of 8 left one planted bug alive (76 of 77), and
+  `scorecard` failed because it needs every job. The bug, in `scripts/wave-score.ts`, scores the check steps as ok
+  steps over a fixed 9. With 16 steps and the test's one extra step that read 188.9, which the test's pattern
+  `| 1\d\d.\d` caught; the new `secrets-ignore` step makes it 18 over 9 = 200.0, which that pattern cannot see. The
+  test was weak, not the code: it now reads every score on the card (metric, category, overall) and requires each to
+  be at most 100. Re-run: 1 of 1 caught; `npm run check` (`TZ=UTC`) exit 0, Vitest 662 passed and 2 skipped, Jest 149.
+  My filtered run covered the files I changed, not tests that depend on the number of check steps; a new check step
+  should be followed by a run over `scripts/wave-score.ts`'s planted bugs.
+
 **Open:** a commit stalled more than 30 seconds after its stamp would still be missed (the hold-back is a bound, not a
 commit-order claim); the write queue has no length bound (as the old pending set); Option A and D11-21; the industrial
 guards; N-L5 with the Wave 6 runner; the 1,000,000-row security-log benchmark; pgvector tests unproven until CI.
