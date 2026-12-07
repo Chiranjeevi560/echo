@@ -2513,6 +2513,12 @@ run over every new and retargeted planted bug: 43 of 45 on the first run, then 2
   My filtered run covered the files I changed, not tests that depend on the number of check steps; a new check step
   should be followed by a run over `scripts/wave-score.ts`'s planted bugs.
 
+**CI:** run 47743453024 on `24d9a95`: all 17 jobs green (check: Vitest 664 passed with pgvector, Jest 149; database
+in IST: 386 passed, 15 files; browser 68 passed and 1 skipped; quarantine; native config; codeql-gate; zap;
+secret-scan "105 commits scanned … no leaks found" and the `secret-scan-report` artifact uploaded; mutation shards
+8 × 77 = 616 of 616; scorecard 100 / 100, 33 measured). The pgvector tests, skipped locally, passed there. Matrix
+evidence (D08-09, D11-14, D13-12) and `PROJECT_REPORT.md` record the run; no status moved.
+
 **Open:** a commit stalled more than 30 seconds after its stamp would still be missed (the hold-back is a bound, not a
 commit-order claim); the write queue has no length bound (as the old pending set); Option A and D11-21; the industrial
 guards; N-L5 with the Wave 6 runner; the 1,000,000-row security-log benchmark; pgvector tests unproven until CI.
