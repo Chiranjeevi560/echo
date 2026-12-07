@@ -2453,3 +2453,57 @@ re-run inside the 00:00 to 05:30 window.
 
 **Open:** gates 3 and 6 below 95, so slice 6 does not start. The builder fixes N-M1 and N-L1 to N-L6, then a fresh
 re-review.
+
+## 2026-12-07 — Wave 5A, slice 5 fixes, round 2: the re-review's N-M1 and N-L1 to N-L6
+
+**Asked:** the advisor, after `docs/reviews/wave-5a-slice-5-recheck.md` (`fc79824`) put gates 3 (93) and 6 (94) below
+95: fixes only. N-M1, refusals aggregated (and rate limited) per IPv6 /64 and per IPv4 address, with a test that fails
+without it, a planted bug keying on the full address, and ADR 0030 decision 1 corrected; N-L1, the redacted gitleaks
+JSON report and a check on `.gitleaksignore` reasons; N-L2 to N-L6 as the review describes. No Option A, no
+industrial guards; no push until CI on `fc79824` completed.
+
+**Done (ADR 0030 amendment; migration `0014_detection_hold_back.sql`, 0012 and 0013 not edited):**
+- **N-M1:** `apps/api/src/domain/clientKey.ts`: IPv4 as is, IPv6 as its /64, IPv4-mapped IPv6 as IPv4, anything else
+  whole. The rate limiter (`server.ts`) and the security log's aggregation both key on it; the sealed address stays
+  the full address. ADR 0030 decision 1 now states the bound per /64.
+- **N-L1:** `secret-scan` writes `--report-format json` (still `--redact`) and uploads it as `secret-scan-report`
+  (`if: always()`). New `scripts/secrets-ignore.ts --check` in `npm run check`: every entry is a full fingerprint
+  (40-hex commit, file, rule, line > 0) with a `#` reason of at least 10 characters on the line directly above.
+- **N-L2:** a claim ends 30 seconds before now (`0014`), so a row stamped before a claim and committed after it is
+  judged by the next claim. `app.security_record` is only called in its own autocommitted statement (checked by grep).
+- **N-L3:** security-log writes go through one queue with at most `WRITERS` (4) running; `idle()` and shutdown wait
+  for the queue. A 10,000-key flush ran at most 4 writes at once.
+- **N-L4:** `app.security_lag_claim(interval)` (SKIP LOCKED on the detection row, `lag_paged_at` column): one server
+  pages DETECTION_LAG, at most every 15 minutes while behind, and the time is committed only with a sent page
+  (`worker.ts` `pageLag`). The "pager that refuses the lag page" test now also asserts the rule page went out.
+- **N-L5:** scheduled in `docs/BACKLOG.md` under Wave 6 (the deploy runner's applied-migration record and an upgrade
+  test), as the review says.
+- **N-L6:** the full stop in D04-09; ADR 0030 Consequences says a count can wait about 75 seconds and its row carries
+  the time it was written.
+- Tests changed by the new hold-back (events of this instant are judged by the next claim): the 5-minute claim test,
+  the per-window page test and the CERT-In drill move their events one minute into the past instead of waiting. The
+  5-minute test now also claims a 2-minute window holding an event (it found a survivor, below).
+- Planted bugs: 616 defined (20 new; 6 retargeted from 0013 to 0014, which re-creates the claim; 3 re-anchored: the
+  log key, the lag page call and the detectOnce rollback).
+- Matrix evidence: D08-09, D11-14, D13-12. No status moved.
+
+**Checked (local, `TZ=UTC` as the prompt asks):** `npm run check` exit 0 (migration lock 17 match, secret scan ignore
+list 1 entry; Vitest 662 passed and 2 skipped, the pgvector pair; Jest 149 of 149). `TZ=Asia/Kolkata
+ECHO_PG_TIMEZONE=Asia/Kolkata npx vitest run db/test apps/api/test`: 384 passed, 2 skipped (pgvector). `npm run e2e`:
+54 of 54. The new and changed concurrency tests ran 20 times before the push: 20 of 20 (the re-review's deflake
+note). Red without each fix: the /64 test fails with the log keyed on the full address (1,000 rows, not 2) and with
+the rate limiter keyed on it (no 429 at all); the writer test fails with no bound (20,000 at once). Filtered mutation
+run over every new and retargeted planted bug: 43 of 45 on the first run, then 2 of 2 after the fixes below (45 of 45).
+
+**Went wrong:**
+- The first `npm run check` failed in `db/test/drill.test.ts`: the drill claimed right after its attack, which the
+  hold-back now leaves to the next claim. Fixed in the drill (events moved a minute back), not in the claim.
+- Two planted bugs survived the first filtered run: the 5-minute rule in 0014 (the old test's second event no longer
+  fell in the short window) and `halves.length > 2` in `clientKey` (no case had eight groups before a second `::`).
+  Both tests were strengthened and both bugs are now caught.
+- My first count in the writer test was wrong (100 refused clients after a flush write 200 rows, not 100); the
+  assertion was corrected to the right number, not loosened.
+
+**Open:** a commit stalled more than 30 seconds after its stamp would still be missed (the hold-back is a bound, not a
+commit-order claim); the write queue has no length bound (as the old pending set); Option A and D11-21; the industrial
+guards; N-L5 with the Wave 6 runner; the 1,000,000-row security-log benchmark; pgvector tests unproven until CI.

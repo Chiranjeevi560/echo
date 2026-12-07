@@ -39,6 +39,9 @@ export async function runDrill(): Promise<DrillResult> {
     for (let i = 0; i < 60; i++) await app.inject({ method: 'POST', url: '/v1/auth/recovery/use', payload: { handle: 'victim_1', code: 'AAAA-AAAA-AAAA-AAAA' },
       headers: { 'x-forwarded-for': `198.51.100.${i % 4}`, 'user-agent': 'stuffer/0.1' } });
     await app.securityLog.idle();
+    // A claim ends 30 seconds before now (re-review of slice 5, N-L2), so in production the next tick judges this
+    // attack. The drill does not wait: it moves the attack's events one minute into the past, as if that tick had come.
+    await owner.query("UPDATE app.security_events SET occurred_at = occurred_at - interval '1 minute' WHERE occurred_at > clock_timestamp() - interval '1 minute'");
     mark('attack: 60 failed sign-ins');
     await detectOnce(api, pager, rota);
     const page = pager.pages.find((p) => p.rule === 'SIGN_IN_FAILURES') ?? null;

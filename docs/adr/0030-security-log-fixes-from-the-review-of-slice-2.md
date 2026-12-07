@@ -17,7 +17,10 @@ the documents state.
 
 1. **Repeated refusals are aggregated, never dropped (M1).** For `RATE_LIMITED`, `UNAUTHENTICATED`, `FORBIDDEN`,
    `BAD_ORIGIN` and `PLAIN_HTTP_REFUSED`, each server writes the first event per client (or person) and type in a
-   minute at once, counts the rest in memory, and writes one more row carrying the count (`repeats`) when the minute
+   minute at once (corrected by the re-review of slice 5, N-M1: a client is an IPv4 address or an IPv6 /64, and an
+   IPv4-mapped IPv6 address is its IPv4 address; `domain/clientKey.ts`, used by the rate limiter too, so one actor on a
+   /64 is one rate bucket and one count, not 2^64 of each; Google Cloud Armor, reCAPTCHA and Cloudflare key IPv6 by /64,
+   RFC 6177), counts the rest in memory, and writes one more row carrying the count (`repeats`) when the minute
    is over, at the next sweep (15 s) or at shutdown. The log stays append-only. Detection sums `repeats`, so every
    refusal still counts towards `RATE_FLOOD` and `PROBING`; the export carries `repeats`. `app.security_record`
    refuses a count above 1 for any other type. Google Cloud Audit Logs and Meta's integrity logging do the same:
@@ -31,7 +34,7 @@ the documents state.
    with the machine and Postgres in Asia/Kolkata (Google's hermetic testing).
 4. **Detection drains a backlog, and a gap is an alert (M4, L8).** A claim takes the next window after the last one,
    at most an hour long; the worker claims again until caught up (at most 48 claims a tick). When detection is more
-   than 15 minutes behind, `DETECTION_LAG` is paged first. The claim's row lock is taken with `SKIP LOCKED`, so a
+   than 15 minutes behind, `DETECTION_LAG` is paged first (one page per outage, see the amendment below). The claim's row lock is taken with `SKIP LOCKED`, so a
    second server never waits on the first one's pages (Google SRE book, monitoring: alerting must not lose data
    silently).
 5. **A route's own outcome names its event (L1).** A handler may set `req.securityOutcome`; the OAuth callback logs
@@ -46,9 +49,28 @@ the documents state.
 9. **The score is written, not typed (L6).** `npm run matrix -- --write` writes the one score sentence in
    `PROJECT_REPORT.md` and `docs/BIGTECH_MASTER_PROMPT.md`; `npm run check` fails when either is stale.
 
+## Amendment: the re-review of slice 5 (`docs/reviews/wave-5a-slice-5-recheck.md`), migration `0014_detection_hold_back.sql`
+
+- **N-M1.** Decision 1's client is an IPv4 address or an IPv6 /64 (`domain/clientKey.ts`), for the rate limiter and
+  the aggregation alike; the sealed address stays the full address.
+- **N-L1.** `secret-scan` uploads its redacted gitleaks JSON report as the `secret-scan-report` artifact, and
+  `npm run check` runs `scripts/secrets-ignore.ts --check`: every `.gitleaksignore` entry is a full fingerprint
+  (40-hex commit, file, rule, line) with a `#` reason on the line directly above it.
+- **N-L2.** A claim ends 30 seconds before now, so an event stamped just before a claim and committed just after it
+  is judged by the next one. With it, decision 4's "every event once" holds for writes that race a claim, not only
+  for the serial case (a forced race test proves both claims together count it once).
+- **N-L3.** At most 4 security-log writes run at once (`WRITERS`), in one queue; a flush of 10,000 counts uses at
+  most 4 of the pool's connections. A separate pool is not needed for the bound.
+- **N-L4.** `DETECTION_LAG` is paged by the server that holds the detection row (`app.security_lag_claim`, SKIP
+  LOCKED), at most once every 15 minutes while detection stays behind; the time is committed only with a sent page.
+- **N-L5** is scheduled with the Wave 6 deploy runner (`docs/BACKLOG.md`): a record of applied migrations, optional
+  ones included, and an upgrade test against a fresh install.
+
 ## Consequences
 
 - Each decision has a test that failed before the fix and planted bugs in `db/test/mutate.ts`.
 - A count row is kept by the server that counted it: a crash loses at most one minute's count for that server (the
-  first event of the minute is always written). The request log at the host still has every request.
+  first event of the minute is always written). The 15-second sweep writes only minutes that are over, so a count
+  waits up to about 75 seconds, and its row's `occurred_at` is the time it was written, not the time of the refusals;
+  detection still sees it in the next window (re-review of slice 5, N-L6). The request log at the host still has every request.
 - The per-person activity page lists an aggregated row once; the export says how many it stands for.

@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import Fastify, { type FastifyReply } from 'fastify';
+import { clientKey } from '../../domain/clientKey.ts';
 import { ERRORS, type ErrorCode } from '../../../../../packages/shared/src/contracts/errors.ts';
 import { authRoutes } from '../../modules/identity/auth.ts';
 import { identityRoutes } from '../../modules/identity/http.ts';
@@ -84,7 +85,7 @@ export function buildServer(opts: Options) {
     const write = req.method !== 'GET' && req.method !== 'HEAD';
     const cls: RateClass = cfg.rate ?? (write ? 'write' : 'read');
     const [max, secs] = limits[cls] ?? LIMITS[cls];
-    const who = req.session ? `u${req.session.userId}` : `i${hash(req.ip).toString('hex').slice(0, 24)}`;
+    const who = req.session ? `u${req.session.userId}` : `i${hash(clientKey(req.ip)).toString('hex').slice(0, 24)}`;
     if (!(await db.query('SELECT app.rate_hit($1,$2,$3) ok', [`${cls}:${who}`, max, secs])).rows[0]!.ok) {
       rep.header('retry-after', String(secs));
       throw new HttpError(429, 'SLOW_DOWN');

@@ -106,22 +106,40 @@ export async function detectOnce(pool: pg.Pool, pager: PagerPort, rota: Rota, at
     c.release(broken);
   }
 }
+/** Pages DETECTION_LAG when detection is more than 15 minutes behind, from one server only and at most once every 15
+ *  minutes while it stays behind (re-review of slice 5, N-L4: one outage, one page). The page is sent while this server
+ *  holds the detection row (app.security_lag_claim), and the time of the page is committed only if it was sent, so a
+ *  failed page is tried again on the next tick. Returns whether a page was sent. */
+export async function pageLag(pool: pg.Pool, pager: PagerPort, rota: Rota, at: () => Date = () => new Date()): Promise<boolean> {
+  const c = await pool.connect();
+  let broken: Error | undefined;
+  try {
+    await c.query('BEGIN');
+    const ms = (await c.query('SELECT extract(epoch FROM app.security_lag_claim(make_interval(secs => $1))) * 1000 AS ms', [LAG_PAGE_AFTER_MS / 1000])).rows[0].ms as number | null;
+    if (ms !== null) {
+      const behind = Number(ms), to = at(), who = onCall(rota, to);
+      await pager.page({ rule: 'DETECTION_LAG', severity: 'page', count: Math.round(behind / 60_000), from: new Date(to.getTime() - behind), to, onCall: who.primary, runbook: RUNBOOK,
+        summary: `detection is ${Math.round(behind / 60_000)} minutes behind (workers or the pager were down); catching up now` });
+    }
+    await c.query('COMMIT');
+    return ms !== null;
+  } catch (e) {
+    await c.query('ROLLBACK').catch((r: Error) => { broken = r; });
+    throw e;
+  } finally {
+    c.release(broken);
+  }
+}
 /** Judges every window that is due, oldest first, until detection is caught up (review of slice 2, M4): each claim is
  *  at most an hour of events, so an outage of the workers or the pager delays judging but never skips it. When
- *  detection is more than 15 minutes behind, DETECTION_LAG is paged first: a gap is itself an alert (Google SRE book,
- *  monitoring). Stops when a claim gets nothing new: caught up, or another server holds the claim. Returns pages sent. */
+ *  detection is more than 15 minutes behind, DETECTION_LAG is paged first (pageLag): a gap is itself an alert (Google
+ *  SRE book, monitoring). Stops when a claim gets nothing new: caught up, or another server holds the claim. Returns
+ *  pages sent. */
 export async function detectAll(pool: pg.Pool, pager: PagerPort, rota: Rota, at: () => Date = () => new Date()): Promise<number> {
   const lag = async () => Number((await pool.query('SELECT extract(epoch FROM app.security_detection_lag()) * 1000 AS ms')).rows[0].ms);
   let sent = 0, behind = await lag(), lagFailed: unknown = null;
-  if (behind > LAG_PAGE_AFTER_MS) {
-    const to = at(), who = onCall(rota, to);
-    // A failed lag page does not hold back the windows that need no page; it is thrown at the end, for the log.
-    try {
-      await pager.page({ rule: 'DETECTION_LAG', severity: 'page', count: Math.round(behind / 60_000), from: new Date(to.getTime() - behind), to, onCall: who.primary, runbook: RUNBOOK,
-        summary: `detection is ${Math.round(behind / 60_000)} minutes behind (workers or the pager were down); catching up now` });
-      sent++;
-    } catch (e) { lagFailed = e; }
-  }
+  // A failed lag page does not hold back the windows that need no page; it is thrown at the end, for the log.
+  try { if (await pageLag(pool, pager, rota, at)) sent++; } catch (e) { lagFailed = e; }
   for (let i = 0; i < MAX_CLAIMS_PER_TICK; i++) {
     sent += await detectOnce(pool, pager, rota, at);
     const now = await lag();

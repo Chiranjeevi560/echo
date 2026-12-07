@@ -9,7 +9,8 @@ import { buildServer } from '../src/infrastructure/http/server.ts';
 import { kmsDecision, localKms } from '../src/infrastructure/adapters/kms/localKms.ts';
 import { localPager, webhookPager } from '../src/infrastructure/adapters/pager/pagers.ts';
 import { detectAll, detectOnce, RUNBOOK, startWorker } from '../src/infrastructure/adapters/postgres/worker.ts';
-import { countRows, MAX_REPEATS, subjectOf } from '../src/infrastructure/http/securityLog.ts';
+import { AGGREGATE_KEYS, countRows, MAX_REPEATS, securityLog, subjectOf, WRITERS } from '../src/infrastructure/http/securityLog.ts';
+import { clientKey } from '../src/domain/clientKey.ts';
 import { agentOf, seal, SECURITY_EVENT_TYPES, securityEvent, unseal, utcDay } from '../src/domain/securityEvents.ts';
 import { evaluate, onCall, RULES, type Rota } from '../src/domain/detection.ts';
 import { residencyDecision } from '../src/domain/residency.ts';
@@ -291,6 +292,40 @@ describe('the server writes the log', () => {
     await tight.close();
     expect((await rows('request_id = ANY($1)', [ids])).reduce((n, r) => n + r.repeats, 0)).toBe(1002);
   });
+  it('a flood from 1,000 addresses in one IPv6 /64 is one client: one rate bucket, and rows whose counts add up to 1,000 (re-review of slice 5, N-M1)', async () => {
+    const t = Date.parse('2026-12-07T10:30:05Z');
+    const tight = buildServer({ pool, origin: ORIGIN, kms, trustProxy: true, now: () => new Date(t), limits: { read: [1, 3600] } });
+    const ids: string[] = [], statuses: number[] = [];
+    const hit = async (ip: string) => { const r = await tight.inject({ method: 'GET', url: '/v1/feed', headers: { 'x-forwarded-for': ip } }); ids.push(r.headers['x-request-id'] as string); statuses.push(r.statusCode); return r.statusCode; };
+    // Each request from a new address in 2001:db8:5:1::/64, as one host on a routed /64 can send them.
+    for (let i = 1; i <= 1000; i++) await hit(`2001:db8:5:1:${(i >> 8).toString(16)}:${(i & 255).toString(16)}:${i.toString(16)}:1`);
+    expect(statuses[0]).toBe(401);
+    expect(statuses.filter((x) => x === 429)).toHaveLength(999);
+    await tight.securityLog.idle();
+    expect((await rows('request_id = ANY($1)', [ids])).length).toBe(2);
+    // Another /64 is another client; an IPv4-mapped address is its IPv4 address.
+    expect(await hit('2001:db8:5:2::1')).toBe(401);
+    expect(await hit('::ffff:198.51.100.79')).toBe(401);
+    expect(await hit('198.51.100.79')).toBe(429);
+    await tight.close();
+    const got = await rows('request_id = ANY($1)', [ids]);
+    expect(got.length).toBeLessThanOrEqual(6);
+    expect(got.filter((r) => r.event_type === 'RATE_LIMITED').reduce((n, r) => n + r.repeats, 0)).toBe(1000);
+    expect(got.filter((r) => r.event_type === 'UNAUTHENTICATED').reduce((n, r) => n + r.repeats, 0)).toBe(3);
+  });
+  it('the client key: an IPv4 address as is, an IPv6 address as its /64, an IPv4-mapped address as IPv4, anything else whole', () => {
+    expect(clientKey('198.51.100.7')).toBe('198.51.100.7');
+    expect(clientKey('2001:db8:1:2::1')).toBe('2001:db8:1:2::/64');
+    expect(clientKey('2001:DB8:1:2:ffff:1:2:3')).toBe('2001:db8:1:2::/64');
+    expect(clientKey('2001:db8:1:3::1')).toBe('2001:db8:1:3::/64');
+    expect(clientKey('2001:db8::')).toBe('2001:db8:0:0::/64');
+    expect(clientKey('fe80::1%eth0')).toBe('fe80:0:0:0::/64');
+    expect(clientKey('1:2:3:4:5:6:1.2.3.4')).toBe('1:2:3:4::/64');
+    expect(clientKey('::ffff:198.51.100.7')).toBe('198.51.100.7');
+    expect(clientKey('::FFFF:c633:6407')).toBe('198.51.100.7');
+    // Not an address: kept whole, so two of them never merge.
+    for (const odd of ['1::2::3', '1:2:3:4:5:6:7:8::1::2', '1:2:3:4:5:6:7:8:9', '::ffff:1.2.3.400', '1:2:3:4:5:6:7', 'g::1', 'unknown']) expect(clientKey(odd)).toBe(odd);
+  });
   it('a count above one row\'s bound is written as several rows, none refused', () => {
     expect(countRows(0)).toEqual([]);
     expect(countRows(999)).toEqual([999]);
@@ -308,7 +343,7 @@ describe('the server writes the log', () => {
     expect(() => buildServer({ pool, origin: ORIGIN, securityRepeatsPerRow: MAX_REPEATS + 1 })).toThrow(/securityRepeatsPerRow/);
   });
   it('after 3 hours down, detection pages DETECTION_LAG and then judges every window, an hour at a time (review of slice 2, M4)', async () => {
-    await owner.query("UPDATE app.security_detection SET detected_to = clock_timestamp() - interval '3 hours'");
+    await owner.query("UPDATE app.security_detection SET detected_to = clock_timestamp() - interval '3 hours', lag_paged_at = NULL");
     // 60 failed sign-ins 150 minutes ago: in the first hour of the outage, which the old claim skipped.
     await owner.query("INSERT INTO app.security_events (occurred_at, event_type, request_id) SELECT clock_timestamp() - interval '150 minutes', 'SIGN_IN_FAILED', 'old-' || g FROM generate_series(1, 60) g");
     const pager = localPager();
@@ -321,14 +356,63 @@ describe('the server writes the log', () => {
     expect(await detectAll(pool, pager, ROTA)).toBe(0);
   });
   it('a pager that refuses the lag page still lets the windows that need no page be judged, then reports the failure', async () => {
-    await owner.query("UPDATE app.security_detection SET detected_to = clock_timestamp() - interval '2 hours'");
+    await owner.query("UPDATE app.security_detection SET detected_to = clock_timestamp() - interval '2 hours', lag_paged_at = NULL");
     const pages: string[] = [];
     const picky = { async page(p: Page) { if (p.rule === 'DETECTION_LAG') throw new Error('lag page refused'); pages.push(p.rule); } };
+    // 60 failed sign-ins 100 minutes ago, in the first window: its page must still go out.
+    await owner.query("INSERT INTO app.security_events (occurred_at, event_type, request_id) SELECT clock_timestamp() - interval '100 minutes', 'SIGN_IN_FAILED', 'picky-' || g FROM generate_series(1, 60) g");
     await expect(detectAll(pool, picky, ROTA, () => new Date('2026-12-08T00:00:00Z'))).rejects.toThrow(/lag page refused/);
+    expect(pages).toContain('SIGN_IN_FAILURES');
     expect(Number((await pool.query('SELECT extract(epoch FROM app.security_detection_lag()) s')).rows[0].s)).toBeLessThan(300);
   });
+  it('two servers behind at once send one DETECTION_LAG page between them, not one each (re-review of slice 5, N-L4)', async () => {
+    await owner.query("UPDATE app.security_detection SET detected_to = clock_timestamp() - interval '2 hours', lag_paged_at = NULL");
+    let release!: () => void, paging!: () => void;
+    const held = new Promise<void>((r) => { release = r; }), started = new Promise<void>((r) => { paging = r; });
+    const a: string[] = [], b: string[] = [];
+    // The first server's lag page is held open, so it holds the detection row while the second server ticks.
+    const slow = { async page(p: Page) { a.push(p.rule); if (p.rule === 'DETECTION_LAG') { paging(); await held; } } };
+    const first = detectAll(pool, slow, ROTA);
+    await started;
+    const second = detectAll(pool, { async page(p: Page) { b.push(p.rule); } }, ROTA);
+    const outcome = await Promise.race([second.then(() => 'done'), new Promise((r) => setTimeout(() => r('waiting'), 3000))]);
+    release();
+    await first; await second;
+    expect(outcome).toBe('done'); // it never waits on the first server
+    expect(b).toEqual([]);
+    expect([...a, ...b].filter((r) => r === 'DETECTION_LAG')).toHaveLength(1);
+    // Under 15 minutes behind is not paged, even with no lag page on record.
+    await owner.query("UPDATE app.security_detection SET detected_to = clock_timestamp() - interval '10 minutes', lag_paged_at = NULL");
+    const quiet = localPager();
+    await detectAll(pool, quiet, ROTA);
+    expect(quiet.pages.map((p) => p.rule)).not.toContain('DETECTION_LAG');
+  });
+  it('while detection stays behind, the lag page repeats at most every 15 minutes, and a lag page that failed is sent on the next tick (N-L4)', async () => {
+    await owner.query("UPDATE app.security_detection SET detected_to = clock_timestamp() - interval '2 hours', lag_paged_at = NULL");
+    await owner.query("INSERT INTO app.security_events (occurred_at, event_type, request_id) SELECT clock_timestamp() - interval '110 minutes', 'SIGN_IN_FAILED', 'stuck-' || g FROM generate_series(1, 60) g");
+    // Every rule page fails, so each claim rolls back and detection stays two hours behind.
+    let refuseLag = true;
+    const lagPages: number[] = [];
+    const stuck = { async page(p: Page) { if (p.rule !== 'DETECTION_LAG') throw new Error('rule page refused'); if (refuseLag) throw new Error('lag page refused'); lagPages.push(p.count); } };
+    await expect(detectAll(pool, stuck, ROTA)).rejects.toThrow(/refused/);
+    expect(lagPages).toEqual([]);
+    refuseLag = false;
+    await expect(detectAll(pool, stuck, ROTA)).rejects.toThrow(/rule page refused/);
+    expect(lagPages).toHaveLength(1); // the refused one was not recorded as sent
+    await expect(detectAll(pool, stuck, ROTA)).rejects.toThrow(/rule page refused/);
+    await expect(detectAll(pool, stuck, ROTA)).rejects.toThrow(/rule page refused/);
+    expect(lagPages).toHaveLength(1); // still behind, but paged less than 15 minutes ago
+    expect(Number((await pool.query('SELECT extract(epoch FROM app.security_detection_lag()) s')).rows[0].s)).toBeGreaterThan(6000);
+    await owner.query("UPDATE app.security_detection SET lag_paged_at = clock_timestamp() - interval '16 minutes'");
+    await expect(detectAll(pool, stuck, ROTA)).rejects.toThrow(/rule page refused/);
+    expect(lagPages).toHaveLength(2);
+    // The pager recovers: detection catches up.
+    await detectAll(pool, localPager(), ROTA);
+    expect(Number((await pool.query('SELECT extract(epoch FROM app.security_detection_lag()) s')).rows[0].s)).toBeLessThan(300);
+    await expect(pool.query("SELECT app.security_lag_claim(interval '10 seconds')")).rejects.toThrow(/BAD_EVERY/);
+  });
   it('the worker runs detection with catch-up on every tick (main.ts starts it)', async () => {
-    await owner.query("UPDATE app.security_detection SET detected_to = clock_timestamp() - interval '90 minutes'");
+    await owner.query("UPDATE app.security_detection SET detected_to = clock_timestamp() - interval '90 minutes', lag_paged_at = NULL");
     const pager = localPager();
     const w = startWorker(pool, undefined, 3_600_000, undefined, { pager, rota: ROTA });
     // The first tick runs at once: due jobs, then detection. Wait for its pages (at most 20 s), then stop.
@@ -340,6 +424,9 @@ describe('the server writes the log', () => {
   it('detection pages the person on call once per window, and judges a window again if the page failed', async () => {
     await owner.query("UPDATE app.security_detection SET detected_to = clock_timestamp() - interval '10 minutes'");
     for (let i = 0; i < 50; i++) await call('POST', '/v1/auth/recovery/use', '', { handle: 'nobody_here', code: 'AAAA-AAAA-AAAA-AAAA' });
+    await app.securityLog.idle();
+    // A minute old by the time detection runs: a claim ends 30 seconds before now (re-review of slice 5, N-L2).
+    await owner.query("UPDATE app.security_events SET occurred_at = occurred_at - interval '1 minute' WHERE occurred_at > clock_timestamp() - interval '1 minute'");
     const failing = { async page() { throw new Error('pager down'); } };
     await expect(detectOnce(pool, failing, ROTA)).rejects.toThrow(/pager down/);
     const pager = localPager();
@@ -348,5 +435,36 @@ describe('the server writes the log', () => {
     expect(pager.pages.find((p) => p.rule === 'SIGN_IN_FAILURES')!.count).toBeGreaterThanOrEqual(50);
     // The window is claimed: an immediate second run sees under 5 minutes and pages nothing.
     expect(await detectOnce(pool, pager, ROTA)).toBe(0);
+  });
+});
+
+describe('the security log writer (re-review of slice 5, N-L3)', () => {
+  it('a flush of 10,000 held counts never runs more than WRITERS writes, so it never holds more of the pool', async () => {
+    const hooks: Record<string, (...a: unknown[]) => Promise<void>> = {};
+    const fakeApp = { addHook: (n: string, f: (...a: unknown[]) => Promise<void>) => { hooks[n] = f; }, log: { error() {} } };
+    const k = localKms(), wrapped = (await k.newDataKey()).wrapped;
+    let inFlight = 0, most = 0, written = 0, repeats = 0;
+    const db = { async query(sql: string, params: unknown[] = []) {
+      if (sql.includes('security_day_key')) return { rows: [{ day: utcDay(new Date()), wrapped }] };
+      inFlight++; most = Math.max(most, inFlight);
+      await new Promise((r) => setImmediate(r));
+      inFlight--; written++; repeats += params[8] as number;
+      return { rows: [] };
+    } };
+    const t = Date.parse('2026-12-07T12:00:05Z');
+    const log = securityLog(fakeApp as never, db as never, k, () => t);
+    const refuse = (i: number) => hooks.onResponse!({ id: `w-${i}`, method: 'GET', routeOptions: { url: '/v1/feed' }, errorCode: null, plainHttp: false, securityOutcome: null, securityUser: null, session: null,
+      ip: `10.${(i >> 16) & 255}.${(i >> 8) & 255}.${i & 255}`, headers: {}, log: fakeApp.log }, { statusCode: 401 });
+    // 10,000 clients refused twice in one minute: 10,000 first rows, then 10,000 counts held until the flush.
+    for (let i = 0; i < AGGREGATE_KEYS; i++) { await refuse(i); await refuse(i); }
+    log.flush(true);
+    await log.idle();
+    expect([written, repeats]).toEqual([2 * AGGREGATE_KEYS, 2 * AGGREGATE_KEYS]);
+    expect(most).toBeLessThanOrEqual(WRITERS);
+    expect(most).toBe(WRITERS); // and it does use them
+    // Shutdown waits for the queue: nothing is left behind.
+    for (let i = 0; i < 100; i++) { await refuse(i); await refuse(i); }
+    await hooks.onClose!();
+    expect(written).toBe(2 * AGGREGATE_KEYS + 200); // 100 first rows, 100 counts
   });
 });

@@ -14,5 +14,6 @@
   "optional/pgvector.sql": "9b7844bd46a30ff176f3c1549b972cd731862179af47383249265d18d63b30c8",
   "optional/pgvector_definer_grants.sql": "0d57161e46170d0c96ed4852281a4dbb7858bfc1891b0fdc8d85668631805614",
   "optional/pgvector_definer_owner.sql": "f7c6a245a41ea44de55ed9e3ff18e3b099331a684cb6bda1d0f058749f011300",
-  "0013_security_log_fixes.sql": "fc7d008bb3c3b5ffdd02c390d9a8905fd30223d4be7b2755e200167fb5d8002c"
+  "0013_security_log_fixes.sql": "fc7d008bb3c3b5ffdd02c390d9a8905fd30223d4be7b2755e200167fb5d8002c",
+  "0014_detection_hold_back.sql": "d4cf820894b8c100d7309443083e86dbd1e9adfa6b2df1fbdd7f8709bfffe9f0"
 }

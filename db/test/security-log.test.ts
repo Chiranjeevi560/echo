@@ -237,9 +237,13 @@ describe('two servers starting a day at once (forced race)', () => {
 describe('detection claims each window once (LR-03)', () => {
   it('a window shorter than 5 minutes is not claimed; a claimed one is not claimed again', async () => {
     await owner.query("UPDATE app.security_detection SET detected_to = clock_timestamp() - interval '10 minutes'");
-    await record('SIGN_IN_FAILED');
+    // Events a minute old: a claim ends 30 seconds before now (N-L2), so an event of this instant waits for the next.
+    const aged = async () => { await record('SIGN_IN_FAILED'); await owner.query("UPDATE app.security_events SET occurred_at = occurred_at - interval '1 minute' WHERE occurred_at > clock_timestamp() - interval '5 seconds'"); };
+    await aged();
     expect((await api.query('SELECT * FROM app.security_detect_claim()')).rows.length).toBeGreaterThan(0);
-    await record('SIGN_IN_FAILED'); // a new event, but the window since the claim is under 5 minutes
+    // A window under 5 minutes is not claimed, even with an event in it (judged when the window is long enough).
+    await owner.query("UPDATE app.security_detection SET detected_to = clock_timestamp() - interval '2 minutes'");
+    await aged();
     expect((await api.query('SELECT * FROM app.security_detect_claim()')).rows).toEqual([]);
     await owner.query("UPDATE app.security_detection SET detected_to = clock_timestamp() - interval '6 minutes'");
     expect((await api.query('SELECT sum(n)::int n FROM app.security_detect_claim()')).rows[0].n).toBeGreaterThanOrEqual(1);
@@ -264,6 +268,23 @@ describe('detection claims each window once (LR-03)', () => {
       if (i) expect(w.from).toBe(windows[i - 1]!.to);
     }
     expect(windows.map((w) => w.n)).toEqual([1, 2, 8]);
+  });
+  it('an event that commits just after a claim covering its time is still judged, once (re-review of slice 5, N-L2)', async () => {
+    await owner.query("UPDATE app.security_detection SET detected_to = clock_timestamp() - interval '10 minutes'");
+    const S = H(77), mine = "coalesce(sum(n) FILTER (WHERE subject = $1), 0)::int n";
+    const w = await api.connect();
+    try {
+      // Stamped inside its INSERT, not yet committed, when another server claims the window up to now.
+      await w.query('BEGIN');
+      await w.query("SELECT app.security_record('SSRF_BLOCKED','race-1',NULL,400,$1,NULL,NULL,NULL)", [S]);
+      const first = (await api.query(`SELECT ${mine} FROM app.security_detect_claim()`, [S])).rows[0].n as number;
+      await w.query('COMMIT');
+      // Move the clock on by ten minutes for both (the order of the event and the claim is kept), and claim again.
+      await owner.query("UPDATE app.security_detection SET detected_to = detected_to - interval '10 minutes'");
+      await owner.query("UPDATE app.security_events SET occurred_at = occurred_at - interval '10 minutes' WHERE request_id = 'race-1'");
+      const second = (await api.query(`SELECT ${mine} FROM app.security_detect_claim()`, [S])).rows[0].n as number;
+      expect([first, second]).toEqual([0, 1]);
+    } finally { w.release(); }
   });
   it('a second server never waits on the first one\'s claim: it skips the tick (review of slice 2, L8)', async () => {
     await owner.query("UPDATE app.security_detection SET detected_to = clock_timestamp() - interval '10 minutes'");

@@ -11,6 +11,7 @@ export const STEPS: [string, string][] = [
   ['migration-lock', 'node scripts/migration-lock.ts --check'],
   ['standards', 'node scripts/standards.ts --check'],
   ['skips', 'node scripts/skips.ts --check'],
+  ['secrets-ignore', 'node scripts/secrets-ignore.ts --check'],
   ['supply-chain', 'node scripts/supply-chain.ts'],
   ['openapi', 'node scripts/openapi.ts --check'],
   ['mutations-fresh', 'MUTATE_DRY=1 node db/test/mutate.ts > /dev/null || MUTATE_DRY=1 node db/test/mutate.ts'],

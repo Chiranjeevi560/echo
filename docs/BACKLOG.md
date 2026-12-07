@@ -190,6 +190,11 @@ Prove every planned factor on iPhone and Android, not only in the Expo web build
 - Panel themes 4 (reliability at 9 PM), 5 (privacy), 7 (safety), 8 (search, store and AI search) and 11 (release
   engineering).
 - Tests T6 to T8, T10 to T12, T16, T18 and T20, with fuzzing (D11-17) raised from P4.
+- **The deploy migration runner (re-review of slice 5, N-L5).** A `schema_migrations` record of every applied
+  migration, the optional files included, in one ordered history (as Flyway, Rails and Google's schema change process
+  keep), so a re-run never re-applies `optional/pgvector.sql`. With it, an upgrade test: apply 0001 to 0012, the
+  optional files, then 0013 onwards, and compare the schema with a fresh install (0001 to the last, then the optional
+  files). Harmless until the first deployment: no numbered migration after 0012 touches a pgvector object.
 
 ### Waves 3 and 4 (both before launch)
 

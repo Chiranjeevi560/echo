@@ -14,7 +14,7 @@ const A = 'packages/shared/src/math/anomalyCusumEwma.ts', C = 'packages/shared/s
   OB = 'apps/mobile/src/offline/outbox.ts', CI_ = 'apps/mobile/src/offline/cipher.ts', SI = 'apps/mobile/src/shareInbox.ts', SC = 'apps/mobile/src/screens.tsx',
   NO = 'apps/mobile/src/notifications.ts', AC = 'apps/mobile/app.config.ts', WS = 'apps/mobile/plugins/withShare.ts', UI = 'apps/mobile/src/ui.tsx', BIO = 'apps/mobile/src/biometric.ts', APPX = 'apps/mobile/App.tsx',
   PS = 'db/migrations/0008_push_session.sql', LDB = 'apps/mobile/src/offline/db.ts', SE = 'apps/mobile/src/session.ts',
-  SSRF = 'apps/api/src/infrastructure/adapters/http/safeFetch.ts', SR = 'scripts/score-rules.ts', WSC = 'scripts/wave-score.ts', RP = 'scripts/report.ts', GS = 'e2e/global-setup.ts', CS = 'scripts/check-steps.ts', V9 = 'db/migrations/0009_deleted_sessions.sql', CWC = 'scripts/crosswalk-check.ts', MT = 'scripts/mutation-targets.ts', QR = 'scripts/quarantine.ts', PWC = 'playwright.config.ts', V10 = 'db/migrations/0010_flags_default_on.sql', V11 = 'db/migrations/0011_definer_owner.sql', ML = 'scripts/migration-lock.ts', STD = 'scripts/standards.ts', TRN = 'apps/api/src/domain/transport.ts', SEC = 'e2e/secrets.ts', SKP = 'scripts/skips.ts', SUP = 'scripts/supply-chain.ts', SG = 'scripts/security-gates.ts', V12 = 'db/migrations/0012_security_log.sql', V13 = 'db/migrations/0013_security_log_fixes.sql', SEV = 'apps/api/src/domain/securityEvents.ts', DET = 'apps/api/src/domain/detection.ts', RES = 'apps/api/src/domain/residency.ts', KMS = 'apps/api/src/infrastructure/adapters/kms/localKms.ts', PGR = 'apps/api/src/infrastructure/adapters/pager/pagers.ts', SLOG = 'apps/api/src/infrastructure/http/securityLog.ts', WRK = 'apps/api/src/infrastructure/adapters/postgres/worker.ts', ING = 'apps/api/src/modules/ingestion/http.ts',
+  SSRF = 'apps/api/src/infrastructure/adapters/http/safeFetch.ts', SR = 'scripts/score-rules.ts', WSC = 'scripts/wave-score.ts', RP = 'scripts/report.ts', GS = 'e2e/global-setup.ts', CS = 'scripts/check-steps.ts', V9 = 'db/migrations/0009_deleted_sessions.sql', CWC = 'scripts/crosswalk-check.ts', MT = 'scripts/mutation-targets.ts', QR = 'scripts/quarantine.ts', PWC = 'playwright.config.ts', V10 = 'db/migrations/0010_flags_default_on.sql', V11 = 'db/migrations/0011_definer_owner.sql', ML = 'scripts/migration-lock.ts', STD = 'scripts/standards.ts', TRN = 'apps/api/src/domain/transport.ts', SEC = 'e2e/secrets.ts', SKP = 'scripts/skips.ts', SUP = 'scripts/supply-chain.ts', SG = 'scripts/security-gates.ts', V12 = 'db/migrations/0012_security_log.sql', V13 = 'db/migrations/0013_security_log_fixes.sql', V14 = 'db/migrations/0014_detection_hold_back.sql', SEV = 'apps/api/src/domain/securityEvents.ts', DET = 'apps/api/src/domain/detection.ts', RES = 'apps/api/src/domain/residency.ts', KMS = 'apps/api/src/infrastructure/adapters/kms/localKms.ts', PGR = 'apps/api/src/infrastructure/adapters/pager/pagers.ts', SLOG = 'apps/api/src/infrastructure/http/securityLog.ts', CK = 'apps/api/src/domain/clientKey.ts', SIG = 'scripts/secrets-ignore.ts', WRK = 'apps/api/src/infrastructure/adapters/postgres/worker.ts', ING = 'apps/api/src/modules/ingestion/http.ts',
   RAP = 'db/test/reaper.ts', MS = 'scripts/matrix-score.ts', PGT = 'db/test/pg.ts', DEMO = 'apps/api/src/domain/demo.ts', DEMOH = 'apps/api/src/modules/demo/http.ts', DSEED = 'db/demo.ts', IDH = 'apps/api/src/modules/identity/http.ts', DBAR = 'apps/mobile/src/DemoBar.tsx', FID = 'e2e/fidelity.ts',
   CT = 'packages/shared/src/contracts/api.ts', LK = 'apps/mobile/src/look.tsx', TH = 'apps/mobile/src/theme.ts', WEB = 'apps/web/src/app.ts', CSS = 'apps/web/src/app.css', SWF = 'apps/web/src/sw.ts', BLD = 'apps/web/build.ts';
 /* An entry is [file, text, replacement] and, for code only a browser test can reach (the web app), a fourth item:
@@ -417,7 +417,7 @@ const M: ([string, string, string] | [string, string, string, string])[] = [
   [V12, 'ON CONFLICT (day) DO NOTHING', ''],
   // 0013 re-creates app.security_record, app.security_detect_claim and app.export_me, so their planted bugs live there.
   [V13, 'IF (p_ip IS NOT NULL OR p_agent IS NOT NULL) AND p_key_day', 'IF false AND p_key_day'],
-  [V13, "IF now_ - f < interval '5 minutes' THEN RETURN; END IF;", ''], [V13, 'UPDATE app.security_detection SET detected_to = t;', ''],
+  [V14, "IF now_ - f < interval '5 minutes' THEN RETURN; END IF;", ''], [V14, 'UPDATE app.security_detection SET detected_to = t;', ''],
   [V12, 'WHERE e.subject = app.security_subject() ORDER BY', 'WHERE true ORDER BY'],
   [V13, "FROM app.security_events e WHERE e.subject = app.security_subject()))", 'FROM app.security_events e WHERE true))'],
   [V12, 'SELECT CASE WHEN app.uid() IS NOT NULL AND current_setting', 'SELECT CASE WHEN current_setting'],
@@ -437,21 +437,21 @@ const M: ([string, string, string] | [string, string, string, string])[] = [
   // L8 SKIP LOCKED.
   [SLOG, 'if (s && s.minute === minute) { s.more++; s.last = f; return; }', ''],
   [SLOG, "app.addHook('onClose', async () => { clearInterval(timer); flush(true);", "app.addHook('onClose', async () => { clearInterval(timer);"],
-  [SLOG, '`${type}|${user !== null ? `u${user}` : `i${req.ip}`}`', '`${type}`'],
+  [SLOG, '`${type}|${user !== null ? `u${user}` : `i${clientKey(req.ip)}`}`', '`${type}`'],
   [SEV, "'RATE_LIMITED', 'UNAUTHENTICATED', 'FORBIDDEN', 'BAD_ORIGIN', 'PLAIN_HTTP_REFUSED']);", "'RATE_LIMITED', 'UNAUTHENTICATED', 'FORBIDDEN', 'BAD_ORIGIN', 'PLAIN_HTTP_REFUSED', 'SIGN_IN_FAILED']);"],
   [V13, "IF p_repeats IS NULL OR (p_repeats <> 1 AND p_type NOT IN", "IF p_repeats IS NULL OR (false AND p_type NOT IN"],
-  [V13, 'sum(e.repeats)::integer', 'count(*)::integer'],
+  [V14, 'sum(e.repeats)::integer', 'count(*)::integer'],
   [V13, "'at', e.occurred_at, 'repeats', e.repeats)", "'at', e.occurred_at)"],
   [V13, 'ALTER DEFAULT PRIVILEGES REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;', ''],
   [V13, "p_key_day IS DISTINCT FROM (t AT TIME ZONE 'UTC')::date", 'p_key_day IS DISTINCT FROM t::date'],
   [PGT, ' -c timezone=${PG_TIMEZONE}', ''],
-  [V13, "t := least(f + interval '1 hour', now_);", "f := greatest(f, now_ - interval '1 hour'); t := now_;"],
-  [V13, "t := least(f + interval '1 hour', now_);", 't := now_;'],
-  [V13, 'FOR UPDATE SKIP LOCKED;', 'FOR UPDATE;'],
+  [V14, "t := least(f + interval '1 hour', now_ - interval '30 seconds');", "f := greatest(f, now_ - interval '1 hour'); t := now_;"],
+  [V14, "t := least(f + interval '1 hour', now_ - interval '30 seconds');", 't := now_;'],
+  [V14, 'FOR UPDATE SKIP LOCKED;', 'FOR UPDATE;'],
   [V13, "PERFORM app.audit_append('SECURITY_LOG', 'KEYS',", "PERFORM 1 WHERE false AND app.audit_append('SECURITY_LOG', 'KEYS',"],
   [V13, 'coalesce(cardinality(p_days), 0) NOT BETWEEN 1 AND 31', 'coalesce(cardinality(p_days), 0) NOT BETWEEN 1 AND 3100'],
   [V13, 'DROP FUNCTION app.security_keys(date[]);', ''],
-  [WRK, 'if (behind > LAG_PAGE_AFTER_MS) {', 'if (false) {'],
+  [WRK, 'try { if (await pageLag(pool, pager, rota, at)) sent++; }', 'try { }'],
   [WRK, 'for (let i = 0; i < MAX_CLAIMS_PER_TICK; i++) {', 'for (let i = 0; i < 1; i++) {'],
   [WRK, 'await detectAll(pool, detection.pager, detection.rota)', 'await detectOnce(pool, detection.pager, detection.rota)'],
   [WRK, 'if (lagFailed) throw lagFailed;', ''], [WRK, '} catch (e) { lagFailed = e; }', '} catch (e) { throw e; }'],
@@ -481,7 +481,23 @@ const M: ([string, string, string] | [string, string, string, string])[] = [
   [DET, 'new Date(start + IST_MS).getUTCDay() !== 1', 'new Date(start).getUTCDay() !== 1'],
   [PGR, "if (!r.ok) throw new Error(`pager answered ${r.status}`);", ''],
   [PGR, "if (!/^https:\\/\\//.test(url) && !/^http:\\/\\/(localhost|127\\.0\\.0\\.1)(:\\d+)?\\//.test(url)) throw", 'if (false) throw'],
+  [WRK, "await c.query('ROLLBACK').catch((r: Error) => { broken = r; });\n    throw e;\n  } finally {\n    c.release(broken);\n  }\n}\n/** Pages DETECTION_LAG when", "await c.query('COMMIT').catch((r: Error) => { broken = r; });\n    throw e;\n  } finally {\n    c.release(broken);\n  }\n}\n/** Pages DETECTION_LAG when"],
+  // Re-review of slice 5, N-M1: a client is an IPv4 address or an IPv6 /64, for the rate limiter and the log's counts.
+  [SLOG, '`i${clientKey(req.ip)}`', '`i${req.ip}`'], [S, 'hash(clientKey(req.ip))', 'hash(req.ip)'],
+  [CK, 'g.slice(0, 4).map(', 'g.map('], [CK, "g.slice(0, 5).every((x) => x === 0) && g[5] === 0xffff", 'false'],
+  [CK, ".replace(/%.*$/, '')", ''], [CK, 'if (p.some((x) => x > 255)) return null;', ''],
+  [CK, "if (all.length !== 8 || !all.every((g) => HEXTET.test(g))) return null;", ''], [CK, 'if (halves.length > 2) return null;', ''],
+  // N-L1: every .gitleaksignore entry is one finding in one commit, with its reason directly above it.
+  [SIG, "else if (!reason(lines[i - 1])) errors.push(", 'else if (false) errors.push('], [SIG, '/^[0-9a-f]{40}:', '/^(?:[0-9a-f]{7,40}:)?'],
+  [SIG, '.trim().length >= MIN_REASON', '.trim().length >= 0'], [CS, "  ['secrets-ignore', 'node scripts/secrets-ignore.ts --check'],\n", ''],
+  // N-L2: a claim ends 30 seconds before now, so a row that commits just after its stamp is still judged.
+  [V14, "now_ - interval '30 seconds');", 'now_);'],
+  // N-L4: one DETECTION_LAG page per outage, from the server holding the row, at most once every 15 minutes.
+  [V14, '(last IS NOT NULL AND now_ - last < p_every)', 'false'], [V14, 'UPDATE app.security_detection SET lag_paged_at = now_;', ''],
+  [V14, 'lag <= p_every OR', 'false OR'], [V14, "FROM app.security_detection d FOR UPDATE SKIP LOCKED;\n  IF NOT FOUND OR lag", "FROM app.security_detection d;\n  IF NOT FOUND OR lag"],
   [WRK, "await c.query('ROLLBACK').catch((r: Error) => { broken = r; });\n    throw e;\n  } finally {\n    c.release(broken);\n  }\n}\n/** Judges every window that is due", "await c.query('COMMIT').catch((r: Error) => { broken = r; });\n    throw e;\n  } finally {\n    c.release(broken);\n  }\n}\n/** Judges every window that is due"],
+  // N-L3: at most WRITERS security-log writes at once; idle and shutdown wait for the whole queue.
+  [SLOG, 'while (running < WRITERS && queue.length)', 'while (queue.length)'], [SLOG, 'const idle = () => (running || queue.length ?', 'const idle = () => (false ?'],
 ];
 // Vitest leaves apps/mobile out (vitest.config.ts) and no Vitest test imports it, so a mutation inside the phone app
 // can only be caught by the phone's Jest suite; skipping Vitest for those saves minutes without losing a catch.

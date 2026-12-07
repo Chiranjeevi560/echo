@@ -4,12 +4,14 @@
    Writing never delays or fails a response: it runs after the response is sent, and a failure is logged.
 
    Repeated refusals are aggregated (review of slice 2, M1; Google Cloud Audit Logs and Meta's integrity logging do the
-   same): per client (or person) and refusal type, a server writes the first event of each minute at once, counts the
+   same): per client (or person) and refusal type, where a client is an IPv4 address or an IPv6 /64 (domain/clientKey.ts,
+   re-review of slice 5, N-M1), a server writes the first event of each minute at once, counts the
    rest in memory, and writes one more row carrying that count when the minute is over (at the next such event, the
-   next sweep, or shutdown). A flood of 1,000 refusals is two rows whose repeats add up to 1,000, not 1,000 rows; the
-   rate limiter bounds database writes again, and detection still sees every refusal. */
+   next sweep, or shutdown). A flood of 1,000 refusals is two rows whose repeats add up to 1,000, not 1,000 rows, from one
+   address or from a thousand addresses in one /64; the rate limiter, keyed the same way, bounds database writes, and detection still sees every refusal. */
 import type { FastifyInstance } from 'fastify';
 import type { DatabasePort, KmsPort } from '../../application/ports.ts';
+import { clientKey } from '../../domain/clientKey.ts';
 import { AGGREGATED, agentOf, seal, securityEvent, utcDay, type SecurityEventType } from '../../domain/securityEvents.ts';
 
 export const SUBJECT = 'security-subject';
@@ -24,6 +26,8 @@ interface Fields { requestId: string; route: string | null; status: number; user
 export const AGGREGATE_KEYS = 10_000;
 /** The most one row may count (the CHECK on app.security_events.repeats). */
 export const MAX_REPEATS = 1_000_000;
+/** At most this many security-log writes run at once, each on one of the pool's connections (N-L3). */
+export const WRITERS = 4;
 /** The rows a count is written as: none for 0, and never one above MAX_REPEATS, so the database refuses none. */
 export function countRows(n: number, max = MAX_REPEATS): number[] {
   const out: number[] = [];
@@ -33,7 +37,6 @@ export function countRows(n: number, max = MAX_REPEATS): number[] {
 export function securityLog(app: FastifyInstance, db: DatabasePort, kms: KmsPort, now: () => number = Date.now, perRow = MAX_REPEATS): SecurityLog {
   if (!Number.isInteger(perRow) || perRow < 1 || perRow > MAX_REPEATS) throw new Error(`securityRepeatsPerRow must be 1 to ${MAX_REPEATS}`);
   let cached: { day: string; key: Buffer } | null = null;
-  const pending = new Set<Promise<void>>();
   // The kept key of today: a fresh key is offered, and whatever the database kept (ours or another server's) is used.
   const dayKey = async () => {
     if (cached && cached.day === utcDay(new Date())) return cached;
@@ -56,11 +59,22 @@ export function securityLog(app: FastifyInstance, db: DatabasePort, kms: KmsPort
       }
     }
   };
+  // Writes wait in one queue and at most WRITERS run at once (re-review of slice 5, N-L3): a sweep, cap or shutdown
+  // flush of thousands of counts takes at most WRITERS of the pool's connections, never the pool, so serving goes on
+  // (Google SRE book, handling overload: background work gets a bounded share and never starves serving).
+  const queue: (() => Promise<void>)[] = [];
+  let running = 0;
+  const drained: (() => void)[] = [];
+  const pump = () => {
+    while (running < WRITERS && queue.length) {
+      running++;
+      void queue.shift()!().finally(() => { running--; pump(); if (!running && !queue.length) for (const d of drained.splice(0)) d(); });
+    }
+  };
+  const idle = () => (running || queue.length ? new Promise<void>((r) => drained.push(r)) : Promise.resolve());
   const send = (type: string, f: Fields, repeats = 1, log: { error(o: object, m: string): void } = app.log) => {
-    const p = write(type, f, repeats)
-      .catch((e: Error) => log.error({ err: e, event: type }, 'security log write failed'))
-      .finally(() => pending.delete(p));
-    pending.add(p);
+    queue.push(() => write(type, f, repeats).catch((e: Error) => log.error({ err: e, event: type }, 'security log write failed')));
+    pump();
   };
   // One entry per (client or person, refusal type): the minute of its first row and how many came after it.
   const seen = new Map<string, Seen>();
@@ -69,14 +83,14 @@ export function securityLog(app: FastifyInstance, db: DatabasePort, kms: KmsPort
   const flush = (all = false) => { const m = Math.floor(now() / 60_000); for (const [k, s] of seen) if (all || s.minute < m) settle(k, s); };
   const timer = setInterval(() => flush(), 15_000);
   timer.unref();
-  app.addHook('onClose', async () => { clearInterval(timer); flush(true); while (pending.size) await Promise.all([...pending]); });
+  app.addHook('onClose', async () => { clearInterval(timer); flush(true); await idle(); });
   app.addHook('onResponse', async (req, rep) => {
     const type = securityEvent(req.method, req.routeOptions.url, rep.statusCode, req.errorCode, req.plainHttp, req.securityOutcome);
     if (!type) return;
     const user = req.securityUser ?? req.session?.userId ?? null;
     const f: Fields = { requestId: req.id, route: req.routeOptions.url ?? null, status: rep.statusCode, user, ip: req.ip, agent: agentOf(req.headers['user-agent']) };
     if (AGGREGATED.has(type)) {
-      const k = `${type}|${user !== null ? `u${user}` : `i${req.ip}`}`, minute = Math.floor(now() / 60_000), s = seen.get(k);
+      const k = `${type}|${user !== null ? `u${user}` : `i${clientKey(req.ip)}`}`, minute = Math.floor(now() / 60_000), s = seen.get(k);
       if (s && s.minute === minute) { s.more++; s.last = f; return; }
       if (s) settle(k, s);
       if (seen.size >= AGGREGATE_KEYS) flush(true);
@@ -84,5 +98,5 @@ export function securityLog(app: FastifyInstance, db: DatabasePort, kms: KmsPort
     }
     send(type, f, 1, req.log);
   });
-  return { dayKey, flush, async idle() { while (pending.size) await Promise.all([...pending]); } };
+  return { dayKey, flush, idle };
 }
