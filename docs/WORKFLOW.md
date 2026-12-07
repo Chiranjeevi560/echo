@@ -57,6 +57,14 @@ has reported "CI green, stopped" and `git status` is clean.
 7. **Review.** A fresh reviewer chat reviews everything since the last reviewed commit and writes
    `docs/reviews/<wave>.md`. Its findings open the next wave's prompt (step 1).
 
+### Machine guards (ADR 0031)
+
+The rules above that a machine can check are checked: no `git stash`, no sweeping `git add`, no checkout over
+uncommitted work, no `--no-verify`, no push while a CI run on the branch is unfinished, a gitleaks scan of every
+commit and `npm run check` before every push (`scripts/guards/guards.ts`, the Claude Code hook and `scripts/hooks/`).
+Once the ruleset of ADR 0031 is applied, every chat lands its work through a pull request whose required checks are
+green; nobody pushes to the default branch.
+
 ## 4. When something is stuck (a "hunt")
 
 A failure with an unknown cause (like the Firefox crash of 2026-12-04, which took seven rounds) follows a fixed path,

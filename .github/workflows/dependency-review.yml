@@ -1,0 +1,18 @@
+# Dependency review (ADR 0032; Option A, owner decision 2026-12-07): every pull request, Dependabot's included, fails
+# when it adds a dependency with a known vulnerability of any severity, or one whose licence is not on Echo's
+# allowlist. The allowlist is the one in docs/supply-chain/policy.json (D11-14); scripts/test/supply-chain.test.ts
+# fails when the two differ. It is a required check of the default branch's ruleset (.github/rulesets/).
+name: dependency-review
+on: pull_request
+permissions: { contents: read }
+jobs:
+  dependency-review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: low
+          fail-on-scopes: runtime, development, unknown
+          allow-licenses: MIT, MIT-0, ISC, 0BSD, BSD-2-Clause, BSD-3-Clause, Apache-2.0, BlueOak-1.0.0, Python-2.0, Unlicense, CC0-1.0, CC-BY-4.0, MPL-2.0
+          comment-summary-in-pr: never

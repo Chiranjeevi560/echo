@@ -25,7 +25,9 @@
     "dev:phone": "npm run build && node db/dev.ts --phone",
     "dev:demo": "npm run build && node db/dev.ts --phone --demo",
     "phone": "npm run -w @echo/mobile start",
-    "openapi": "node scripts/openapi.ts"
+    "openapi": "node scripts/openapi.ts",
+    "hooks": "node scripts/guards/guards.ts install",
+    "prepare": "node scripts/guards/guards.ts install"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",

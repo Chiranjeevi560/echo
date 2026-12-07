@@ -1,0 +1,6 @@
+#!/bin/sh
+# Echo's pre-push guard (ADR 0031): no push while a CI run on the branch is queued or running (cancel-in-progress
+# would cancel it; CI run 47602462395), and npm run check passes first. Fails closed when GitHub cannot be asked.
+set -eu
+cd "$(git rev-parse --show-toplevel)"
+exec node scripts/guards/guards.ts pre-push

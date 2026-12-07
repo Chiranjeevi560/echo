@@ -64,7 +64,7 @@ describe('decisions and configuration are documented', () => {
     for (const f of files) expect([f, index.includes(`(${f})`)]).toEqual([f, true]);
   });
   it('every environment variable the API reads is in .env.example', () => {
-    const main = readFileSync(join(root, 'apps/api/src/main.ts'), 'utf8') + readFileSync(join(root, 'apps/api/src/domain/devAuth.ts'), 'utf8');
+    const main = readFileSync(join(root, 'apps/api/src/main.ts'), 'utf8') + readFileSync(join(root, 'apps/api/src/domain/devAuth.ts'), 'utf8') + readFileSync(join(root, 'apps/api/src/domain/pool.ts'), 'utf8');
     const used = new Set([...main.matchAll(/(?:process\.env\.|env\.|env\(')([A-Z_]{3,})/g)].map((m) => m[1]!).filter((v) => v !== 'NODE_ENV'));
     const documented = readFileSync(join(root, '.env.example'), 'utf8');
     expect(used.size).toBeGreaterThan(8);

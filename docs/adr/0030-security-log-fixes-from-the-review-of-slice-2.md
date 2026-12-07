@@ -66,6 +66,25 @@ the documents state.
 - **N-L5** is scheduled with the Wave 6 deploy runner (`docs/BACKLOG.md`): a record of applied migrations, optional
   ones included, and an upgrade test against a fresh install.
 
+## Amendment: round 2 of the re-review (`docs/reviews/wave-5a-slice-5-recheck-2.md`), migration `0015_record_commit_bound.sql`
+
+- **N2-L1.** A signed-out IPv6 client is also limited per /48, at 16 times (`WIDE_FACTOR`) its /64 limit, so one end
+  site's 65,536 /64s are not 65,536 buckets. Each server writes at most `FIRST_ROWS` (1,000) first rows of a refusal
+  type a minute; past it, a refusal joins one overflow count for the type, so the log's write rate is bounded whatever
+  the number of addresses, and every refusal is still counted. An IPv4 address inside IPv6 (NAT64 `64:ff9b::/96`,
+  SIIT `::ffff:0:0/96`, the old compatible `::/96`) is that IPv4 address.
+- **N2-L2.** At most `QUEUE_MAX` (50,000) writes wait; past it, events are shed into one count per type, written once
+  the queue drains, and counted in `stats().shed`. Shutdown waits at most `CLOSE_DEADLINE_MS` (10 s), folds what is
+  still waiting into one count per type, waits once more, and logs how many events it could not write. The pool size
+  is set on purpose (`DATABASE_POOL_MAX`, default 20, at least twice `WRITERS`).
+- **N2-L3.** The 30-second hold-back is enforced: `app.security_record` sets PostgreSQL 17's `transaction_timeout` to
+  `commit_within_ms` (20 s, at most 25 s) from its stamp for the rest of its transaction, so a row commits within that
+  time or is rolled back with its transaction. The review's first idea (refuse unless `statement_timestamp()` equals
+  `transaction_timestamp()`) fails every real write: with the extended query protocol the two differ even in an
+  autocommitted statement (measured on Postgres 17).
+- **N2-L5.** Until the Wave 6 deploy runner, `npm run check` fails when a numbered migration after 0012 names an
+  object of the optional migrations (`scripts/migration-lock.ts`), so N-L5's deferral cannot be broken unnoticed.
+
 ## Consequences
 
 - Each decision has a test that failed before the fix and planted bugs in `db/test/mutate.ts`.

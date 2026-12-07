@@ -9,11 +9,12 @@ import { buildServer } from '../src/infrastructure/http/server.ts';
 import { kmsDecision, localKms } from '../src/infrastructure/adapters/kms/localKms.ts';
 import { localPager, webhookPager } from '../src/infrastructure/adapters/pager/pagers.ts';
 import { detectAll, detectOnce, RUNBOOK, startWorker } from '../src/infrastructure/adapters/postgres/worker.ts';
-import { AGGREGATE_KEYS, countRows, MAX_REPEATS, securityLog, subjectOf, WRITERS } from '../src/infrastructure/http/securityLog.ts';
-import { clientKey } from '../src/domain/clientKey.ts';
+import { AGGREGATE_KEYS, CLOSE_DEADLINE_MS, countRows, FIRST_ROWS, MAX_REPEATS, QUEUE_MAX, securityLog, subjectOf, WRITERS } from '../src/infrastructure/http/securityLog.ts';
+import { clientKey, WIDE_FACTOR, wideKey } from '../src/domain/clientKey.ts';
 import { agentOf, seal, SECURITY_EVENT_TYPES, securityEvent, unseal, utcDay } from '../src/domain/securityEvents.ts';
 import { evaluate, onCall, RULES, type Rota } from '../src/domain/detection.ts';
 import { residencyDecision } from '../src/domain/residency.ts';
+import { POOL_DEFAULT, POOL_LIMIT, poolDecision } from '../src/domain/pool.ts';
 import type { Page } from '../src/application/ports.ts';
 
 const ORIGIN = 'https://echo.test', BIG: [number, number] = [100_000, 60];
@@ -313,6 +314,29 @@ describe('the server writes the log', () => {
     expect(got.filter((r) => r.event_type === 'RATE_LIMITED').reduce((n, r) => n + r.repeats, 0)).toBe(1000);
     expect(got.filter((r) => r.event_type === 'UNAUTHENTICATED').reduce((n, r) => n + r.repeats, 0)).toBe(3);
   });
+  it('1,500 /64s of one /48 share a bucket at WIDE_FACTOR times the limit, and past FIRST_ROWS a type writes one overflow count (re-review round 2, N2-L1)', async () => {
+    const t = Date.parse('2026-12-07T10:40:05Z');
+    const tight = buildServer({ pool, origin: ORIGIN, kms, trustProxy: true, now: () => new Date(t), limits: { read: [1, 3600] } });
+    const ids: string[] = [], statuses: number[] = [];
+    const hit = async (ip: string) => { const r = await tight.inject({ method: 'GET', url: '/v1/feed', headers: { 'x-forwarded-for': ip } }); ids.push(r.headers['x-request-id'] as string); statuses.push(r.statusCode); return r.statusCode; };
+    // Each request from a fresh /64 of 2001:db8:6::/48, as a tunnel broker's /48 allows.
+    const N = 1_500;
+    for (let i = 1; i <= N; i++) await hit(`2001:db8:6:${i.toString(16)}::1`);
+    expect(statuses.filter((x) => x === 401)).toHaveLength(WIDE_FACTOR); // each /64 is new; the /48 lets 16 through
+    expect(statuses.filter((x) => x === 429)).toHaveLength(N - WIDE_FACTOR);
+    // Another /48 is another bucket; an IPv4 behind NAT64 is its IPv4 address, not the translator's prefix.
+    expect(await hit('2001:db8:7:1::1')).toBe(401);
+    expect(await hit('64:ff9b::198.51.100.90')).toBe(401);
+    expect(await hit('64:ff9b::198.51.100.91')).toBe(401);
+    await tight.close();
+    const got = await rows('request_id = ANY($1)', [ids]);
+    const limited = got.filter((r) => r.event_type === 'RATE_LIMITED');
+    // 1,484 refused clients: FIRST_ROWS first rows, and one row counting the other 484. Nothing is lost.
+    expect(limited.reduce((n, r) => n + r.repeats, 0)).toBe(N - WIDE_FACTOR);
+    expect(limited).toHaveLength(FIRST_ROWS + 1);
+    expect(limited.filter((r) => r.repeats > 1).map((r) => r.repeats)).toEqual([N - WIDE_FACTOR - FIRST_ROWS]);
+    expect(got.filter((r) => r.event_type === 'UNAUTHENTICATED').reduce((n, r) => n + r.repeats, 0)).toBe(WIDE_FACTOR + 3);
+  }, 60_000);
   it('the client key: an IPv4 address as is, an IPv6 address as its /64, an IPv4-mapped address as IPv4, anything else whole', () => {
     expect(clientKey('198.51.100.7')).toBe('198.51.100.7');
     expect(clientKey('2001:db8:1:2::1')).toBe('2001:db8:1:2::/64');
@@ -323,6 +347,17 @@ describe('the server writes the log', () => {
     expect(clientKey('1:2:3:4:5:6:1.2.3.4')).toBe('1:2:3:4::/64');
     expect(clientKey('::ffff:198.51.100.7')).toBe('198.51.100.7');
     expect(clientKey('::FFFF:c633:6407')).toBe('198.51.100.7');
+    // An IPv4 address inside IPv6 is that IPv4 address (N2-L1): NAT64, SIIT and the old compatible form.
+    for (const v of ['64:ff9b::198.51.100.7', '64:FF9B::c633:6407', '::ffff:0:198.51.100.7', '::198.51.100.7', '::c633:6407']) expect([v, clientKey(v)]).toEqual([v, '198.51.100.7']);
+    expect(clientKey('::1')).toBe('0:0:0:0::/64');
+    expect(clientKey('::')).toBe('0:0:0:0::/64');
+    expect(clientKey('64:ff9b:1::c633:6407')).toBe('64:ff9b:1:0::/64'); // local-use NAT64 (RFC 8215) is a network's own prefix
+    expect(clientKey('64:ff9b:0:0:1::1')).toBe('64:ff9b:0:0::/64');
+    // The wider bucket: a /48 for native IPv6, none for IPv4 or an IPv4 inside IPv6.
+    expect(wideKey('2001:db8:5:1:2:3:4:5')).toBe('2001:db8:5::/48');
+    expect(wideKey('2001:DB8:5:ffff::1%eth0')).toBe('2001:db8:5::/48');
+    for (const none of ['198.51.100.7', '::ffff:198.51.100.7', '64:ff9b::198.51.100.7', 'unknown', '1::2::3']) expect([none, wideKey(none)]).toEqual([none, null]);
+    expect(WIDE_FACTOR).toBe(16);
     // Not an address: kept whole, so two of them never merge.
     for (const odd of ['1::2::3', '1:2:3:4:5:6:7:8::1::2', '1:2:3:4:5:6:7:8:9', '::ffff:1.2.3.400', '1:2:3:4:5:6:7', 'g::1', 'unknown']) expect(clientKey(odd)).toBe(odd);
   });
@@ -452,7 +487,8 @@ describe('the security log writer (re-review of slice 5, N-L3)', () => {
       return { rows: [] };
     } };
     const t = Date.parse('2026-12-07T12:00:05Z');
-    const log = securityLog(fakeApp as never, db as never, k, () => t);
+    // 10,000 different clients in one minute: the first-row budget (N2-L1, tested on its own) is opened so this tests the queue.
+    const log = securityLog(fakeApp as never, db as never, k, () => t, MAX_REPEATS, { firstRows: Infinity });
     const refuse = (i: number) => hooks.onResponse!({ id: `w-${i}`, method: 'GET', routeOptions: { url: '/v1/feed' }, errorCode: null, plainHttp: false, securityOutcome: null, securityUser: null, session: null,
       ip: `10.${(i >> 16) & 255}.${(i >> 8) & 255}.${i & 255}`, headers: {}, log: fakeApp.log }, { statusCode: 401 });
     // 10,000 clients refused twice in one minute: 10,000 first rows, then 10,000 counts held until the flush.
@@ -466,5 +502,72 @@ describe('the security log writer (re-review of slice 5, N-L3)', () => {
     for (let i = 0; i < 100; i++) { await refuse(i); await refuse(i); }
     await hooks.onClose!();
     expect(written).toBe(2 * AGGREGATE_KEYS + 200); // 100 first rows, 100 counts
+  });
+
+  // Re-review round 2, N2-L2: a fake database port whose writes wait on a gate, and a fake server that records logs.
+  const harness = async (limits: { queueMax?: number; closeDeadlineMs?: number } = {}) => {
+    const hooks: Record<string, (...a: unknown[]) => Promise<void>> = {};
+    const logs: { level: string; o: Record<string, unknown>; m: string }[] = [];
+    const logger = { error: (o: object, m: string) => logs.push({ level: 'error', o: o as never, m }), warn: (o: object, m: string) => { logs.push({ level: 'warn', o: o as never, m }); onWarn(m); } };
+    let onWarn: (m: string) => void = () => {};
+    const fakeApp = { addHook: (n: string, f: (...a: unknown[]) => Promise<void>) => { hooks[n] = f; }, log: logger };
+    const k = localKms(), wrapped = (await k.newDataKey()).wrapped;
+    let open!: () => void, gate = new Promise<void>((r) => { open = r; });
+    const rows: { type: string; repeats: number }[] = [];
+    const db = { async query(sql: string, params: unknown[] = []) {
+      if (sql.includes('security_day_key')) return { rows: [{ day: utcDay(new Date()), wrapped }] };
+      await gate;
+      rows.push({ type: params[0] as string, repeats: params[8] as number });
+      return { rows: [] };
+    } };
+    const t = Date.parse('2026-12-07T12:00:05Z');
+    // The first-row budget (N2-L1, tested on its own) is opened so these tests drive the queue with tens of thousands of clients.
+    const log = securityLog(fakeApp as never, db as never, k, () => t, MAX_REPEATS, { firstRows: Infinity, ...limits });
+    // Each call is a different client, so each refusal is a first event and goes to the queue.
+    const refuse = (i: number, status = 401) => hooks.onResponse!({ id: `q-${i}`, method: 'GET', routeOptions: { url: '/v1/feed' }, errorCode: null, plainHttp: false, securityOutcome: null,
+      securityUser: null, session: null, ip: `10.${(i >> 16) & 255}.${(i >> 8) & 255}.${i & 255}`, headers: {}, log: logger }, { statusCode: status });
+    return { hooks, logs, log, rows, refuse, release: () => open(), stall: () => { gate = new Promise<void>((r) => { open = r; }); }, warned: (f: (m: string) => void) => { onWarn = f; } };
+  };
+  it('a stalled database fills the queue only to QUEUE_MAX; the rest is shed into one count per type, written once it drains', async () => {
+    const h = await harness();
+    const n = QUEUE_MAX + 10_000; // 10,000 clients more than the queue holds, with the database stalled
+    for (let i = 0; i < n; i++) await h.refuse(i, i % 2 ? 401 : 429);
+    const shed = n - QUEUE_MAX - WRITERS;
+    expect(h.log.stats()).toEqual({ shed, lost: 0 });
+    expect(h.logs.filter((l) => /queue full/.test(l.m))).toHaveLength(1); // one warning, not one per event
+    h.release();
+    await h.log.idle();
+    // Every event is accounted for: the written rows' repeats add up to all n, in at most one shed row per type.
+    const total = (type: string) => h.rows.filter((r) => r.type === type).reduce((a, r) => a + r.repeats, 0);
+    expect([total('UNAUTHENTICATED') + total('RATE_LIMITED'), h.rows.length]).toEqual([n, QUEUE_MAX + WRITERS + 2]);
+    expect(h.rows.filter((r) => r.repeats > 1).map((r) => r.repeats).sort((a, b) => a - b)).toEqual([shed / 2, shed / 2]);
+  });
+  it('shutdown waits at most its deadline, folds the waiting queue into one count per type, and writes that', async () => {
+    const h = await harness({ closeDeadlineMs: 200 });
+    for (let i = 0; i < 1_000; i++) await h.refuse(i);
+    // The database comes back only after the first deadline has passed (the warning), never by a timer race.
+    h.warned((m) => { if (/folding the queue/.test(m)) h.release(); });
+    await h.hooks.onClose!();
+    // WRITERS rows were in flight; the other 996 waiting events became one row counting 996.
+    expect(h.rows.map((r) => r.repeats).sort((a, b) => b - a)).toEqual([996, 1, 1, 1, 1]);
+    expect(h.log.stats()).toEqual({ shed: 0, lost: 0 });
+  });
+  it('a database that never comes back cannot hang shutdown: it ends after two deadlines and logs how many events were lost', async () => {
+    const h = await harness({ closeDeadlineMs: 100 });
+    for (let i = 0; i < 300; i++) await h.refuse(i);
+    const started = Date.now();
+    await h.hooks.onClose!();
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(h.log.stats()).toEqual({ shed: 0, lost: 300 });
+    expect(h.logs.find((l) => l.level === 'error' && /deadline passed/.test(l.m))?.o).toEqual({ lost: 300 });
+    expect(CLOSE_DEADLINE_MS).toBeLessThanOrEqual(10_000); // inside a rolling deploy's usual 30 s grace period
+  });
+  it('the database pool is sized on purpose, and the log writers never take more than half of it', () => {
+    expect(poolDecision({}, WRITERS)).toBe(POOL_DEFAULT);
+    expect(poolDecision({ DATABASE_POOL_MAX: '' }, WRITERS)).toBe(POOL_DEFAULT);
+    expect(poolDecision({ DATABASE_POOL_MAX: String(2 * WRITERS) }, WRITERS)).toBe(2 * WRITERS);
+    expect(poolDecision({ DATABASE_POOL_MAX: String(POOL_LIMIT) }, WRITERS)).toBe(POOL_LIMIT);
+    for (const bad of [String(2 * WRITERS - 1), '0', '-5', '10.5', '1e2', ' 20', String(POOL_LIMIT + 1), 'twenty']) expect(() => poolDecision({ DATABASE_POOL_MAX: bad }, WRITERS)).toThrow(/DATABASE_POOL_MAX/);
+    expect(POOL_DEFAULT).toBeGreaterThanOrEqual(2 * WRITERS);
   });
 });

@@ -14,7 +14,7 @@ const A = 'packages/shared/src/math/anomalyCusumEwma.ts', C = 'packages/shared/s
   OB = 'apps/mobile/src/offline/outbox.ts', CI_ = 'apps/mobile/src/offline/cipher.ts', SI = 'apps/mobile/src/shareInbox.ts', SC = 'apps/mobile/src/screens.tsx',
   NO = 'apps/mobile/src/notifications.ts', AC = 'apps/mobile/app.config.ts', WS = 'apps/mobile/plugins/withShare.ts', UI = 'apps/mobile/src/ui.tsx', BIO = 'apps/mobile/src/biometric.ts', APPX = 'apps/mobile/App.tsx',
   PS = 'db/migrations/0008_push_session.sql', LDB = 'apps/mobile/src/offline/db.ts', SE = 'apps/mobile/src/session.ts',
-  SSRF = 'apps/api/src/infrastructure/adapters/http/safeFetch.ts', SR = 'scripts/score-rules.ts', WSC = 'scripts/wave-score.ts', RP = 'scripts/report.ts', GS = 'e2e/global-setup.ts', CS = 'scripts/check-steps.ts', V9 = 'db/migrations/0009_deleted_sessions.sql', CWC = 'scripts/crosswalk-check.ts', MT = 'scripts/mutation-targets.ts', QR = 'scripts/quarantine.ts', PWC = 'playwright.config.ts', V10 = 'db/migrations/0010_flags_default_on.sql', V11 = 'db/migrations/0011_definer_owner.sql', ML = 'scripts/migration-lock.ts', STD = 'scripts/standards.ts', TRN = 'apps/api/src/domain/transport.ts', SEC = 'e2e/secrets.ts', SKP = 'scripts/skips.ts', SUP = 'scripts/supply-chain.ts', SG = 'scripts/security-gates.ts', V12 = 'db/migrations/0012_security_log.sql', V13 = 'db/migrations/0013_security_log_fixes.sql', V14 = 'db/migrations/0014_detection_hold_back.sql', SEV = 'apps/api/src/domain/securityEvents.ts', DET = 'apps/api/src/domain/detection.ts', RES = 'apps/api/src/domain/residency.ts', KMS = 'apps/api/src/infrastructure/adapters/kms/localKms.ts', PGR = 'apps/api/src/infrastructure/adapters/pager/pagers.ts', SLOG = 'apps/api/src/infrastructure/http/securityLog.ts', CK = 'apps/api/src/domain/clientKey.ts', SIG = 'scripts/secrets-ignore.ts', WRK = 'apps/api/src/infrastructure/adapters/postgres/worker.ts', ING = 'apps/api/src/modules/ingestion/http.ts',
+  SSRF = 'apps/api/src/infrastructure/adapters/http/safeFetch.ts', SR = 'scripts/score-rules.ts', WSC = 'scripts/wave-score.ts', RP = 'scripts/report.ts', GS = 'e2e/global-setup.ts', CS = 'scripts/check-steps.ts', V9 = 'db/migrations/0009_deleted_sessions.sql', CWC = 'scripts/crosswalk-check.ts', MT = 'scripts/mutation-targets.ts', QR = 'scripts/quarantine.ts', PWC = 'playwright.config.ts', V10 = 'db/migrations/0010_flags_default_on.sql', V11 = 'db/migrations/0011_definer_owner.sql', ML = 'scripts/migration-lock.ts', STD = 'scripts/standards.ts', TRN = 'apps/api/src/domain/transport.ts', SEC = 'e2e/secrets.ts', SKP = 'scripts/skips.ts', SUP = 'scripts/supply-chain.ts', SG = 'scripts/security-gates.ts', V12 = 'db/migrations/0012_security_log.sql', V13 = 'db/migrations/0013_security_log_fixes.sql', V14 = 'db/migrations/0014_detection_hold_back.sql', V15 = 'db/migrations/0015_record_commit_bound.sql', CIY = '.github/workflows/ci.yml', PCH = 'scripts/hooks/pre-commit', PPH = 'scripts/hooks/pre-push', GRD = 'scripts/guards/guards.ts', RS = 'scripts/guards/ruleset.ts', RSJ = '.github/rulesets/default-branch.json', CQL = '.github/workflows/codeql.yml', DRV = '.github/workflows/dependency-review.yml', SEV = 'apps/api/src/domain/securityEvents.ts', DET = 'apps/api/src/domain/detection.ts', RES = 'apps/api/src/domain/residency.ts', KMS = 'apps/api/src/infrastructure/adapters/kms/localKms.ts', PGR = 'apps/api/src/infrastructure/adapters/pager/pagers.ts', SLOG = 'apps/api/src/infrastructure/http/securityLog.ts', POOLD = 'apps/api/src/domain/pool.ts', CK = 'apps/api/src/domain/clientKey.ts', SIG = 'scripts/secrets-ignore.ts', WRK = 'apps/api/src/infrastructure/adapters/postgres/worker.ts', ING = 'apps/api/src/modules/ingestion/http.ts',
   RAP = 'db/test/reaper.ts', MS = 'scripts/matrix-score.ts', PGT = 'db/test/pg.ts', DEMO = 'apps/api/src/domain/demo.ts', DEMOH = 'apps/api/src/modules/demo/http.ts', DSEED = 'db/demo.ts', IDH = 'apps/api/src/modules/identity/http.ts', DBAR = 'apps/mobile/src/DemoBar.tsx', FID = 'e2e/fidelity.ts',
   CT = 'packages/shared/src/contracts/api.ts', LK = 'apps/mobile/src/look.tsx', TH = 'apps/mobile/src/theme.ts', WEB = 'apps/web/src/app.ts', CSS = 'apps/web/src/app.css', SWF = 'apps/web/src/sw.ts', BLD = 'apps/web/build.ts';
 /* An entry is [file, text, replacement] and, for code only a browser test can reach (the web app), a fourth item:
@@ -416,7 +416,7 @@ const M: ([string, string, string] | [string, string, string, string])[] = [
   [V12, 'app.hours_after(noticed_at, 6)', 'app.hours_after(noticed_at, 24)'],
   [V12, 'ON CONFLICT (day) DO NOTHING', ''],
   // 0013 re-creates app.security_record, app.security_detect_claim and app.export_me, so their planted bugs live there.
-  [V13, 'IF (p_ip IS NOT NULL OR p_agent IS NOT NULL) AND p_key_day', 'IF false AND p_key_day'],
+  [V15, 'IF (p_ip IS NOT NULL OR p_agent IS NOT NULL) AND p_key_day', 'IF false AND p_key_day'],
   [V14, "IF now_ - f < interval '5 minutes' THEN RETURN; END IF;", ''], [V14, 'UPDATE app.security_detection SET detected_to = t;', ''],
   [V12, 'WHERE e.subject = app.security_subject() ORDER BY', 'WHERE true ORDER BY'],
   [V13, "FROM app.security_events e WHERE e.subject = app.security_subject()))", 'FROM app.security_events e WHERE true))'],
@@ -439,11 +439,11 @@ const M: ([string, string, string] | [string, string, string, string])[] = [
   [SLOG, "app.addHook('onClose', async () => { clearInterval(timer); flush(true);", "app.addHook('onClose', async () => { clearInterval(timer);"],
   [SLOG, '`${type}|${user !== null ? `u${user}` : `i${clientKey(req.ip)}`}`', '`${type}`'],
   [SEV, "'RATE_LIMITED', 'UNAUTHENTICATED', 'FORBIDDEN', 'BAD_ORIGIN', 'PLAIN_HTTP_REFUSED']);", "'RATE_LIMITED', 'UNAUTHENTICATED', 'FORBIDDEN', 'BAD_ORIGIN', 'PLAIN_HTTP_REFUSED', 'SIGN_IN_FAILED']);"],
-  [V13, "IF p_repeats IS NULL OR (p_repeats <> 1 AND p_type NOT IN", "IF p_repeats IS NULL OR (false AND p_type NOT IN"],
+  [V15, "IF p_repeats IS NULL OR (p_repeats <> 1 AND p_type NOT IN", "IF p_repeats IS NULL OR (false AND p_type NOT IN"],
   [V14, 'sum(e.repeats)::integer', 'count(*)::integer'],
   [V13, "'at', e.occurred_at, 'repeats', e.repeats)", "'at', e.occurred_at)"],
   [V13, 'ALTER DEFAULT PRIVILEGES REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;', ''],
-  [V13, "p_key_day IS DISTINCT FROM (t AT TIME ZONE 'UTC')::date", 'p_key_day IS DISTINCT FROM t::date'],
+  [V15, "p_key_day IS DISTINCT FROM (t AT TIME ZONE 'UTC')::date", 'p_key_day IS DISTINCT FROM t::date'],
   [PGT, ' -c timezone=${PG_TIMEZONE}', ''],
   [V14, "t := least(f + interval '1 hour', now_ - interval '30 seconds');", "f := greatest(f, now_ - interval '1 hour'); t := now_;"],
   [V14, "t := least(f + interval '1 hour', now_ - interval '30 seconds');", 't := now_;'],
@@ -484,7 +484,7 @@ const M: ([string, string, string] | [string, string, string, string])[] = [
   [WRK, "await c.query('ROLLBACK').catch((r: Error) => { broken = r; });\n    throw e;\n  } finally {\n    c.release(broken);\n  }\n}\n/** Pages DETECTION_LAG when", "await c.query('COMMIT').catch((r: Error) => { broken = r; });\n    throw e;\n  } finally {\n    c.release(broken);\n  }\n}\n/** Pages DETECTION_LAG when"],
   // Re-review of slice 5, N-M1: a client is an IPv4 address or an IPv6 /64, for the rate limiter and the log's counts.
   [SLOG, '`i${clientKey(req.ip)}`', '`i${req.ip}`'], [S, 'hash(clientKey(req.ip))', 'hash(req.ip)'],
-  [CK, 'g.slice(0, 4).map(', 'g.map('], [CK, "g.slice(0, 5).every((x) => x === 0) && g[5] === 0xffff", 'false'],
+  [CK, 'return embedded(g) ?? prefix(g, 64);', 'return embedded(g) ?? prefix(g, 128);'], [CK, 'if (zero(0, 5) && g[5] === 0xffff) return v4();', ''],
   [CK, ".replace(/%.*$/, '')", ''], [CK, 'if (p.some((x) => x > 255)) return null;', ''],
   [CK, "if (all.length !== 8 || !all.every((g) => HEXTET.test(g))) return null;", ''], [CK, 'if (halves.length > 2) return null;', ''],
   // N-L1: every .gitleaksignore entry is one finding in one commit, with its reason directly above it.
@@ -498,6 +498,58 @@ const M: ([string, string, string] | [string, string, string, string])[] = [
   [WRK, "await c.query('ROLLBACK').catch((r: Error) => { broken = r; });\n    throw e;\n  } finally {\n    c.release(broken);\n  }\n}\n/** Judges every window that is due", "await c.query('COMMIT').catch((r: Error) => { broken = r; });\n    throw e;\n  } finally {\n    c.release(broken);\n  }\n}\n/** Judges every window that is due"],
   // N-L3: at most WRITERS security-log writes at once; idle and shutdown wait for the whole queue.
   [SLOG, 'while (running < WRITERS && queue.length)', 'while (queue.length)'], [SLOG, 'const idle = () => (running || queue.length ?', 'const idle = () => (false ?'],
+  // N2-L2: the queue is bounded and sheds into counted rows; shutdown has a deadline; the pool is sized on purpose.
+  [SLOG, 'if (queue.length >= queueMax) {', 'if (false) {'], [SLOG, 'fold(type, f, repeats); shedTotal += repeats;', 'shedTotal += repeats;'],
+  [SLOG, 'if (!queue.length && shed.size) release();', ''], [SLOG, 'if (!shed.size) app.log.warn', 'app.log.warn'],
+  [SLOG, 'for (const j of queue.splice(0)) fold(j.type, j.f, j.repeats);', ''], [SLOG, "if (await within(idle())) return;\n    app.log.warn", "await idle(); return;\n    app.log.warn"],
+  [SLOG, 'setTimeout(() => r(false), closeDeadlineMs)', 'setTimeout(() => r(false), 0)'], [SLOG, 'lost = queue.reduce', 'lost = 0 * queue.reduce'],
+  [POOLD, 'n < 2 * writers ||', ''], [MAIN, 'max: poolDecision(process.env, WRITERS)', 'max: 10'],
+  // N2-L1: a /48 tier for signed-out IPv6, a first-row budget per type, and IPv4 inside IPv6 unwrapped.
+  [CK, 'if (g[0] === 0x64 && g[1] === 0xff9b && zero(2, 6)) return v4();', ''], [CK, 'if (zero(0, 4) && g[4] === 0xffff && g[5] === 0) return v4();', ''],
+  [CK, 'if (zero(0, 6) && g[6] !== 0) return v4();', ''], [CK, 'if (zero(0, 6) && g[6] !== 0) return v4();', 'if (zero(0, 6)) return v4();'],
+  [CK, 'return g && !embedded(g) ? prefix(g, 48) : null;', 'return g && !embedded(g) ? prefix(g, 64) : null;'], [CK, 'return g && !embedded(g) ? prefix(g, 48) : null;', 'return g ? prefix(g, 48) : null;'],
+  [S, "      || (wide !== null && !(await db.query", "      && (wide !== null && !(await db.query"], [S, 'max * WIDE_FACTOR, secs]', 'max * 1000, secs]'],
+  [S, 'const wide = req.session ? null : wideKey(req.ip);', 'const wide = null as string | null;'],
+  [SLOG, 'if (used >= firstRows) {', 'if (false) {'], [SLOG, 'budget.set(type, { minute, used: used + 1 });', ''],
+  [SLOG, "if (o && o.minute === minute) { o.more++; o.last = f; return; }", "if (o && o.minute === minute) { o.last = f; return; }"],
+  // N2-L4: no gitleaks allow channel but the pinned, reasoned ignore list.
+  [SIG, 'for (const f of tracked) if (CONFIG.test(f)) errors.push(', 'for (const f of tracked) if (false) errors.push('],
+  [SIG, 'if (!/\\s--ignore-gitleaks-allow\\b/.test(l)) errors.push(', 'if (false) errors.push('], [SIG, 'if (/\\s(--config|-c)(=|\\s)/.test(l)) errors.push(', 'if (false) errors.push('],
+  [SIG, 'if (/GITLEAKS_CONFIG(_TOML)?=/.test(text)) errors.push(', 'if (false) errors.push('], [SIG, "...allowChannelErrors(tracked,", "...[] || allowChannelErrors(tracked,"],
+  [CIY, '--log-opts=--all --ignore-gitleaks-allow --redact', '--log-opts=--all --redact'], [PCH, '--staged --ignore-gitleaks-allow --redact', '--staged --redact'],
+  // Industrial guards (ADR 0031): each rule, the Claude Code hook's verdict and both git hooks.
+  [GRD, "if (sub === 'stash' && !['list', 'show'].includes(args[0] ?? ''))", 'if (false)'], [GRD, "if (sub === 'add' && args.some(", "if (false && args.some("],
+  [GRD, "if (sub === 'commit' && opts.some((a) => a === '--all'", "if (false && opts.some((a) => a === '--all'"], [GRD, "opts.some((a) => a === '--no-verify' ||", 'opts.some((a) => false ||'],
+  [GRD, '(v[0] !== undefined && v[0] !== HOOKS_PATH)', 'false'], [GRD, 'if (hooks >= 0 && global[hooks]', 'if (false && global[hooks]'],
+  [GRD, 'if (lost.length) return', 'if (false) return'], [GRD, 'const whole = paths.some(', 'const whole = false && paths.some('],
+  [GRD, " && !opts.includes('--worktree') && !opts.includes('-W');", ';'], [GRD, "if (sub === 'reset' && args.includes('--hard') && ctx.dirty([]).length)", 'if (false)'],
+  [GRD, 'const gone = ctx.untracked();\n      if (gone.length)', 'const gone = ctx.untracked();\n      if (false)'], [GRD, "if (opts.some((o) => o === '--force' || o === '-f'", "if (opts.some((o) => o === '-f'"],
+  [GRD, 'if (running) return', 'if (false) return'], [GRD, 'catch (e) { return `cannot tell whether a CI run is in progress', 'catch (e) { running = null; void `cannot tell whether a CI run is in progress'],
+  [GRD, 'if (shell > 0 && w[shell + 1]) return [w, ...commands(w[shell + 1]!)];', ''], [GRD, 'PREFIXES.has(words[i]!)', 'false'],
+  [GRD, '\\.env(\\.(?!example$)[^/]+)?', '\\.env(\\.[^/]+)?'], [GRD, 'if (bad.length) { console.error(`pre-commit: refused', 'if (false) { console.error(`pre-commit: refused'],
+  [GRD, 'if (running) { console.error(`pre-push: refused, a CI run', 'if (false) { console.error(`pre-push: refused, a CI run'],
+  [GRD, "if (r.status !== 0) { console.error('pre-push: refused, npm run check failed", "if (false) { console.error('pre-push: refused, npm run check failed"],
+  [GRD, "if (!on && process.argv[3] === '--strict' && process.env.CI !== 'true') process.exit(1);", ''], [GRD, "new Set(['queued', 'in_progress',", "new Set(['in_progress',"],
+  [GRD, "if (why) { process.stderr.write(`Refused by Echo's guard: ${why}\\n`); process.exit(2); }", ''],
+  [PCH, '--exit-code 1 . || { echo "pre-commit: refused, gitleaks found', '--exit-code 1 . || true || { echo "pre-commit: refused, gitleaks found'],
+  [PCH, 'if [ -e "$f" ]; then', 'if false; then'], [PCH, 'unset GITLEAKS_CONFIG GITLEAKS_CONFIG_TOML', ':'],
+  [PCH, 'if ! command -v "$GITLEAKS" >/dev/null 2>&1; then', 'if false; then'], [PPH, 'exec node scripts/guards/guards.ts pre-push', 'exit 0'],
+  // The ruleset as code (ADR 0031) and Option A (ADR 0032): CodeQL on every pull request, dependency review.
+  [RS, "if (live.enforcement !== 'active')", 'if (false)'], [RS, 'if (live.bypass_actors.length) errors.push(', 'if (false) errors.push('],
+  [RS, 'if (!g) errors.push(', 'if (false) errors.push('], [RS, 'else if (c.integration_id !== undefined && g.integration_id !== c.integration_id)', 'else if (false)'],
+  [RS, 'if (w.parameters!.strict_required_status_checks_policy && !l.parameters?.strict_required_status_checks_policy)', 'if (false)'],
+  [RS, 'for (const ref of live.conditions.ref_name.exclude) errors.push(', 'for (const ref of [] as string[]) errors.push('], [RS, "if (!l) { errors.push(`rule ${w.type} is missing`); continue; }", 'if (!l) continue;'],
+  [RSJ, '"bypass_actors": []', '"bypass_actors": [{ "actor_type": "RepositoryRole", "actor_id": 5, "bypass_mode": "always" }]'], [RSJ, '{ "context": "dependency-review", "integration_id": 15368 }', '{ "context": "dependency-review" }'],
+  [CQL, 'permissions: { contents: read, actions: read, security-events: write }', 'permissions: { contents: read, actions: read, security-events: read }'], [CQL, '  push:\n  pull_request:\n', '  push:\n'], [CQL, 'language: [actions, javascript-typescript]', 'language: [javascript-typescript]'],
+  [DRV, 'fail-on-severity: low', 'fail-on-severity: critical'], [DRV, ', CC-BY-4.0, MPL-2.0', ', CC-BY-4.0, MPL-2.0, GPL-3.0'],
+  [CIY, '    steps:\n      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6\n        with: { persist-credentials: false }\n      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6\n        with: { node-version: 24 }\n      - name: CodeQL alerts', "    if: github.actor != 'dependabot[bot]'\n    steps:\n      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6\n        with: { persist-credentials: false }\n      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6\n        with: { node-version: 24 }\n      - name: CodeQL alerts"],
+  // N2-L5: no numbered migration after 0012 names an object of the optional migrations.
+  [ML, 'if (Number(f.slice(0, 4)) <= OPTIONAL_SINCE) continue;', 'if (Number(f.slice(0, 4)) <= 99) continue;'], [ML, '...optionalTouchErrors(numbered, optionalObjects(optional))]', ']'],
+  [ML, 'const body = strip(sql);\n    for (const o of objects)', 'const body = sql;\n    for (const o of objects)'], [ML, 'names.add(m[1]!.toLowerCase());', ';'],
+  // N2-L3: a transaction holding a security event commits within commit_within_ms of its stamp, or is rolled back.
+  [V15, 'IF cur = 0 OR cur > bound THEN', 'IF false THEN'], [V15, 'IF cur = 0 OR cur > bound THEN', 'IF cur = 0 THEN'],
+  [V15, 'IF cur = 0 OR cur > bound THEN', 'IF cur > bound THEN'], [V15, "PERFORM pg_catalog.set_config('transaction_timeout', '0', true);", ''],
+  [V15, 'CHECK (commit_within_ms BETWEEN 100 AND 25000)', 'CHECK (commit_within_ms BETWEEN 100 AND 60000)'],
 ];
 // Vitest leaves apps/mobile out (vitest.config.ts) and no Vitest test imports it, so a mutation inside the phone app
 // can only be caught by the phone's Jest suite; skipping Vitest for those saves minutes without losing a catch.

@@ -155,7 +155,12 @@ jobs:
           curl -fsSL -o gitleaks.tgz https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
           echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  gitleaks.tgz" | sha256sum -c -
           tar -xzf gitleaks.tgz gitleaks
-          ./gitleaks git --log-opts=--all --redact --no-banner --exit-code 1 --report-format json --report-path gitleaks-report.json .
+          ./gitleaks git --log-opts=--all --ignore-gitleaks-allow --redact --no-banner --exit-code 1 --report-format json --report-path gitleaks-report.json .
+      # The pre-commit hook, proven with this same pinned gitleaks: red on a staged token, green without it (ADR 0031).
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with: { node-version: 24 }
+      - name: pre-commit hook, red then green with the real gitleaks
+        run: ECHO_GITLEAKS="$PWD/gitleaks" sh scripts/guards/prove-precommit.sh
       # A red scan says which commit, file, rule and line broke it; the report is redacted, so it holds no secret
       # (re-review of slice 5, N-L1). The ignore list itself is checked by npm run check (scripts/secrets-ignore.ts).
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

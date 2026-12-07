@@ -46,12 +46,41 @@ export function orderErrors(order: string[], files: Record<string, string>): str
   return errors;
 }
 
+/* The premise of the N-L5 deferral, guarded (re-review round 2, N2-L5). Until the Wave 6 deploy runner records every
+   applied migration, the optional files and the numbered ones after OPTIONAL_SINCE run in different orders on a fresh
+   and an upgraded database. That is harmless only while no numbered migration after OPTIONAL_SINCE names an object the
+   optional files create or use; a migration that does fails npm run check here instead of passing unnoticed. */
+export const OPTIONAL_SINCE = 12;
+const strip = (sql: string) => sql.replace(/--[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
+/** The names the optional files create (extensions, tables, indexes, functions, types, views, sequences) or use from the
+ *  extension's schema (public.<name>). Policies are left out: their names are local to a table. */
+export function optionalObjects(optional: Record<string, string>): Set<string> {
+  const names = new Set<string>();
+  for (const sql of Object.values(optional)) {
+    const body = strip(sql);
+    for (const m of body.matchAll(/\bCREATE\s+(?:OR\s+REPLACE\s+)?(?:UNIQUE\s+)?(?:MATERIALIZED\s+)?(EXTENSION|TABLE|INDEX|FUNCTION|TYPE|VIEW|SEQUENCE)\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:CONCURRENTLY\s+)?(?:"?[a-z_][a-z0-9_]*"?\.)?"?([a-z_][a-z0-9_]*)"?/gi)) names.add(m[2]!.toLowerCase());
+    for (const m of body.matchAll(/\bpublic\.([a-z_][a-z0-9_]*)/gi)) names.add(m[1]!.toLowerCase());
+  }
+  return names;
+}
+/** Each numbered migration after OPTIONAL_SINCE that names one of those objects, outside comments. */
+export function optionalTouchErrors(numbered: Record<string, string>, objects: Set<string>): string[] {
+  const errors: string[] = [];
+  for (const [f, sql] of Object.entries(numbered)) {
+    if (Number(f.slice(0, 4)) <= OPTIONAL_SINCE) continue;
+    const body = strip(sql);
+    for (const o of objects) if (new RegExp(`\\b${o}\\b`, 'i').test(body)) errors.push(`${f}: names ${o}, an object of the optional migrations; until the Wave 6 runner records applied migrations, a numbered migration after ${String(OPTIONAL_SINCE).padStart(4, '0')} must not touch one (N2-L5)`);
+  }
+  return errors;
+}
+
 if (import.meta.url === `file://${process.argv[1]}`) {
   const lock = JSON.parse(readFileSync(LOCK, 'utf8')) as Record<string, string>, files = current();
   if (process.argv[2] === '--check') {
     const optional = Object.fromEntries(Object.keys(files).filter((f) => f.startsWith(`${OPTIONAL}/`))
       .map((f) => [f.slice(OPTIONAL.length + 1), readFileSync(`${DIR}/${f}`, 'utf8')]));
-    const errors = [...lockErrors(lock, files), ...orderErrors(optionalOrder(), optional)];
+    const numbered = Object.fromEntries(Object.keys(files).filter((f) => !f.startsWith(`${OPTIONAL}/`)).map((f) => [f, readFileSync(`${DIR}/${f}`, 'utf8')]));
+    const errors = [...lockErrors(lock, files), ...orderErrors(optionalOrder(), optional), ...optionalTouchErrors(numbered, optionalObjects(optional))];
     for (const e of errors) console.error(`migration lock: ${e}`);
     if (errors.length) process.exit(1);
     console.log(`migration lock: ${Object.keys(files).length} migrations match`);

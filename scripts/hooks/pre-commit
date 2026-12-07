@@ -1,0 +1,19 @@
+#!/bin/sh
+# Echo's pre-commit guard (ADR 0031). On by `npm run hooks` (core.hooksPath = scripts/hooks); `npm run check` fails
+# on a checkout where it is off. Two checks, both fail closed:
+# 1. gitleaks 8 scans the staged change. gitleaks:allow comments are ignored, and no config of its own is loaded
+#    (re-review round 2, N2-L4): .gitleaksignore, pinned and with a reason, is the one way to accept a finding.
+# 2. scripts/guards/guards.ts refuses a staged file that holds secrets by its kind (.env, keys, keystores).
+set -eu
+cd "$(git rev-parse --show-toplevel)"
+unset GITLEAKS_CONFIG GITLEAKS_CONFIG_TOML
+GITLEAKS="${ECHO_GITLEAKS:-gitleaks}"
+if ! command -v "$GITLEAKS" >/dev/null 2>&1; then
+  echo "pre-commit: refused, gitleaks 8 is not installed (brew install gitleaks, or ECHO_GITLEAKS=<path>); the staged change cannot be scanned (ADR 0031)" >&2
+  exit 1
+fi
+for f in .gitleaks.toml gitleaks.toml .gitleaks.config.toml; do
+  if [ -e "$f" ]; then echo "pre-commit: refused, $f would give gitleaks an allow list with no reason (N2-L4)" >&2; exit 1; fi
+done
+"$GITLEAKS" git --pre-commit --staged --ignore-gitleaks-allow --redact --no-banner --exit-code 1 . || { echo "pre-commit: refused, gitleaks found a secret in the staged change (ADR 0031)" >&2; exit 1; }
+exec node scripts/guards/guards.ts pre-commit

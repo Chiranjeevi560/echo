@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { licenceAllowed, supplyErrors, updateErrors, WORKFLOWS, type Policy } from '../supply-chain.ts';
 import { STEPS } from '../check-steps.ts';
+import { CODEQL_CATEGORIES } from '../security-gates.ts';
 
 const policy = JSON.parse(readFileSync('docs/supply-chain/policy.json', 'utf8')) as Policy;
 const lock = JSON.parse(readFileSync('package-lock.json', 'utf8'));
@@ -39,5 +40,31 @@ describe('the supply-chain policy', () => {
     expect(updateErrors(bot.replace('- package-ecosystem: npm', '- package-ecosystem: pip'), {})).toEqual(['.github/dependabot.yml: no npm updates']);
     expect(updateErrors(bot, { 'w.yml': `steps:\n  - uses: ${pin} # v6\n  - run: gh pr merge --auto --squash "$PR"` })).toEqual(['w.yml: merges pull requests on its own; a person merges every update']);
     expect(updateErrors(bot, { 'w.yml': 'steps:\n  - uses: actions/checkout@v6\n  - uses: ./local' })).toEqual(['w.yml: actions/checkout@v6 is not pinned to a full commit SHA']);
+  });
+});
+
+describe('CodeQL on every pull request and dependency review (Option A, ADR 0032)', () => {
+  const codeql = readFileSync('.github/workflows/codeql.yml', 'utf8'), review = readFileSync('.github/workflows/dependency-review.yml', 'utf8'), ci = readFileSync('.github/workflows/ci.yml', 'utf8');
+  const job = (yml: string, name: string) => yml.split(/\n(?=  [a-z][a-z0-9-]*:\n)/).find((b) => b.startsWith(`  ${name}:`) || b.includes(`\n  ${name}:\n`)) ?? '';
+  it('CodeQL analyses every push and every pull request, Dependabot\'s included, in exactly the categories codeql-gate waits for', () => {
+    expect(codeql).toMatch(/^on:\n  push:\n  pull_request:\n/m);
+    expect(codeql).not.toMatch(/pull_request_target|branches-ignore|paths-ignore|github\.actor|dependabot\[bot\]/);
+    expect(job(codeql, 'analyze')).toContain('permissions: { contents: read, actions: read, security-events: write }');
+    const langs = /language: \[([^\]]+)\]/.exec(codeql)![1]!.split(',').map((l) => `/language:${l.trim()}`).sort();
+    expect(langs).toEqual([...CODEQL_CATEGORIES].sort());
+    expect(codeql).toContain('category: "/language:${{ matrix.language }}"');
+  });
+  it('codeql-gate stays fail-closed for every author: no condition, no actor exception, no continue-on-error', () => {
+    const gate = job(ci, 'codeql-gate');
+    expect(gate).toContain('run: node scripts/security-gates.ts codeql');
+    expect(gate).not.toMatch(/\bif:|continue-on-error|github\.actor|dependabot/i);
+    expect(job(ci, 'scorecard')).toMatch(/needs: \[[^\]]*codeql-gate/);
+  });
+  it('dependency review fails a pull request on any known vulnerability and on any licence outside Echo\'s allowlist', () => {
+    expect(review).toMatch(/^on: pull_request$/m);
+    expect(review).toContain('fail-on-severity: low');
+    expect(review).not.toMatch(/warn-only: true|allow-ghsas|continue-on-error|github\.actor/);
+    const allowed = /allow-licenses: (.+)/.exec(review)![1]!.split(',').map((l) => l.trim()).sort();
+    expect(allowed).toEqual(Object.keys(policy.licences).sort());
   });
 });

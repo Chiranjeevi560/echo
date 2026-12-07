@@ -971,6 +971,10 @@ describe('the seven doors (D11-20)', () => {
     for (const bad of ['http://echo.app', 'http://192.168.1.4:3000', 'http://localhost.evil.test', 'ftp://echo.app']) expect(() => originDecision(bad)).toThrow(/https:\/\//);
     const r = spawnSync(process.execPath, ['apps/api/src/main.ts'], { encoding: 'utf8', timeout: 20_000, env: { PATH: process.env.PATH!, NODE_ENV: 'production', ECHO_ORIGIN: 'http://echo.app', DATABASE_URL: 'postgresql://nobody@127.0.0.1:1/none', PORT: '0' } });
     expect([r.status === 0, /ECHO_ORIGIN must be an https:\/\/ address/.test(r.stderr)]).toEqual([false, true]);
+    // The pool size is read by main.ts and refused when the security log's writers would take more than half (N2-L2).
+    const small = spawnSync(process.execPath, ['apps/api/src/main.ts'], { encoding: 'utf8', timeout: 20_000, env: { PATH: process.env.PATH!, NODE_ENV: 'production', ECHO_ORIGIN: ORIGIN,
+      DATABASE_URL: 'postgresql://nobody@127.0.0.1:1/none', PORT: '0', ECHO_KMS_LOCAL_KEY: randomBytes(32).toString('base64url'), SECURITY_LOG_REGION: 'blr1', DATABASE_POOL_MAX: '5' } });
+    expect([small.status === 0, /DATABASE_POOL_MAX must be a whole number from 8/.test(small.stderr)]).toEqual([false, true]);
     const proxied = buildServer({ pool, origin: ORIGIN, trustProxy: true, limits: { read: BIG, write: BIG, auth: BIG } });
     const get = await proxied.inject({ url: '/v1/me?x=1', headers: { 'x-forwarded-proto': 'http' } });
     expect([get.statusCode, get.headers.location]).toEqual([308, `${ORIGIN}/v1/me?x=1`]);

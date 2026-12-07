@@ -286,6 +286,45 @@ describe('detection claims each window once (LR-03)', () => {
       expect([first, second]).toEqual([0, 1]);
     } finally { w.release(); }
   });
+  it('a transaction that writes a security event commits within the bound of its stamp, or is rolled back with the event (re-review round 2, N2-L3)', async () => {
+    // The claim's 30-second hold-back is right only if every row commits within 30 seconds of its stamp; the database
+    // now enforces a 20-second bound. Lowered to 1 second here so the test watches it act.
+    await expect(owner.query('UPDATE app.security_log_settings SET commit_within_ms = 30000')).rejects.toThrow(/check constraint/);
+    await owner.query('UPDATE app.security_log_settings SET commit_within_ms = 1000');
+    const held = async (prep: string | null, id: string, waitMs: number) => {
+      const c = await api.connect();
+      let killed: string | null = null;
+      c.on('error', (e: Error & { code?: string }) => { killed ??= e.code ?? e.message; });
+      try {
+        await c.query('BEGIN');
+        if (prep) await c.query(prep);
+        await c.query("SELECT app.security_record('SSRF_BLOCKED',$1,NULL,400,NULL,NULL,NULL,NULL)", [id]);
+        const bound = (await c.query('SHOW transaction_timeout')).rows[0].transaction_timeout as string;
+        await new Promise((r) => setTimeout(r, waitMs));
+        await c.query('COMMIT').catch(() => {});
+        return { bound, killed };
+      } finally { c.release(true); }
+    };
+    try {
+      const out = await Promise.all([
+        held(null, 'late-1', 1_600), // a plain transaction held past the bound
+        held("SET LOCAL transaction_timeout = '1h'", 'late-2', 1_600), // a longer timeout already running is restarted at the bound
+        held('SELECT 1', 'late-3', 1_600), // not the first statement of its transaction
+        held("SET LOCAL transaction_timeout = '500ms'", 'late-4', 900), // a stricter one is kept
+        held(null, 'in-time', 200), // within the bound: committed
+      ]);
+      expect(out).toEqual([{ bound: '1s', killed: '25P04' }, { bound: '1s', killed: '25P04' }, { bound: '1s', killed: '25P04' },
+        { bound: '500ms', killed: '25P04' }, { bound: '1s', killed: null }]);
+      const ids = (await owner.query("SELECT request_id FROM app.security_events WHERE request_id IN ('late-1','late-2','late-3','late-4','in-time')")).rows.map((r) => r.request_id);
+      expect(ids).toEqual(['in-time']); // the late events were never committed, so none can be committed after a claim passed them
+      // In an autocommitted call (the server's) the bound ends with the statement: the pooled connection is unchanged.
+      const c = await api.connect();
+      try {
+        await c.query("SELECT app.security_record('SSRF_BLOCKED','alone',NULL,400,NULL,NULL,NULL,NULL)");
+        expect((await c.query('SHOW transaction_timeout')).rows[0].transaction_timeout).toBe('0');
+      } finally { c.release(); }
+    } finally { await owner.query('UPDATE app.security_log_settings SET commit_within_ms = DEFAULT'); }
+  }, 20_000);
   it('a second server never waits on the first one\'s claim: it skips the tick (review of slice 2, L8)', async () => {
     await owner.query("UPDATE app.security_detection SET detected_to = clock_timestamp() - interval '10 minutes'");
     await record('SIGN_IN_FAILED');

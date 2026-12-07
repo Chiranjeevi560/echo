@@ -6,6 +6,8 @@ import { devAuthDecision } from './domain/devAuth.ts';
 import { demoClock, demoDecision } from './domain/demo.ts';
 import { originDecision } from './domain/transport.ts';
 import { residencyDecision } from './domain/residency.ts';
+import { poolDecision } from './domain/pool.ts';
+import { WRITERS } from './infrastructure/http/securityLog.ts';
 import { buildServer } from './infrastructure/http/server.ts';
 import { startWorker } from './infrastructure/adapters/postgres/worker.ts';
 import { expoPush } from './infrastructure/adapters/push/expoPush.ts';
@@ -35,7 +37,8 @@ const hasWeb = existsSync(webRoot);
 // The security log's keys (ADR 0019): production refuses to start without a kept key.
 const kms = kmsDecision(process.env);
 residencyDecision(process.env);
-const pool = new pg.Pool({ connectionString: env('DATABASE_URL') });
+// The pool's size is set on purpose (N2-L2): the security log's writers take at most half of it.
+const pool = new pg.Pool({ connectionString: env('DATABASE_URL'), max: poolDecision(process.env, WRITERS) });
 // Optional read replica for read-only per-person work (D04-13).
 const replica = process.env.READ_DATABASE_URL ? new pg.Pool({ connectionString: process.env.READ_DATABASE_URL }) : null;
 const app = buildServer({ pool, replica, origin, devAuth, ...(demo ? { demo, now: demo.clock.now } : {}), trustProxy: process.env.ECHO_TRUST_PROXY === '1', log: process.stdout,

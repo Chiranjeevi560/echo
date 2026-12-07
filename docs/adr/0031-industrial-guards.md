@@ -1,0 +1,67 @@
+# ADR 0031: Industrial guards: rules that machines enforce
+
+Status: Accepted, 2026-12-08. Records the product owner's decision of 2026-12-06 ("add all guards and walls",
+`docs/BACKLOG.md`, "After slice 2: industrial guards") and the owner's answers of 2026-12-08 in the slice 6 builder
+session: install gitleaks and turn the git hooks on; the owner adds `.claude/settings.json`; the ruleset is applied
+after slice 6 lands. Built in Wave 5A, slice 6.
+
+## Context
+
+Rules written only in words were broken: a `git stash` swept uncommitted work away (2026-12-07), an advisor push
+cancelled CI run 47602462395 (`cancel-in-progress`), a scraped page carrying Google's keys was committed without a
+scan, and a builder was given new scope before the gates passed. Google's presubmit and submit queue and Meta's
+land-blocking checks make a rule impossible to break rather than asking people to remember it.
+
+## Decision
+
+1. **One guard, three doors.** `scripts/guards/guards.ts` holds the rules as pure functions (Node only, no imports),
+   used by the Claude Code `PreToolUse` hook (`claude`), the git `pre-commit` and `pre-push` hooks
+   (`scripts/hooks/`), and `npm run check` (`status --strict`).
+2. **The rules** (each refuses, never warns):
+   - `git stash` in any form but `list` and `show`, wrapped or not (`sh -c`, `eval`, `-C`, env prefixes).
+   - `git checkout`, `git restore` (not `--staged` alone) or `git reset --hard` over a file with uncommitted changes,
+     and `git clean -f` over untracked files.
+   - `git add -A`, `--all`, `-u`, `.`, `:/` or `*`, and `git commit -a`: files are committed by name.
+   - `--no-verify` on commit, push, merge or rebase; `core.hooksPath` moved anywhere but `scripts/hooks`, unset, or
+     overridden with `-c`.
+   - A forced, mirror or delete push, and any push while a CI run on the branch is queued, waiting or in progress.
+     When GitHub cannot be asked, the push waits (fail closed).
+   - The pre-commit hook scans the staged change with gitleaks 8 (`--ignore-gitleaks-allow`, no config, a person's
+     `GITLEAKS_CONFIG` cleared, a `.gitleaks.toml` in the folder refused) and refuses staged files that hold secrets
+     by their kind (`.env*` but `.env.example`, keys, keystores, `credentials.json`, `settings.local.json`, `.npmrc`).
+   - The pre-push hook refuses a push while CI runs on the target branch, then runs `npm run check`.
+3. **Turned on by default.** `npm install` runs `prepare`, which points git at `scripts/hooks`; `npm run hooks` does it
+   by hand. `npm run check`'s `guards` step fails on a checkout whose hooks are off (CI's fresh checkout excepted: there
+   the jobs are the guard).
+4. **The Claude Code hook.** The owner adds this file as `.claude/settings.json` (the auto-mode classifier refused the
+   builder's write of agent settings, and the owner chose to add it). It only adds a check:
+
+   ```json
+   {
+     "hooks": {
+       "PreToolUse": [
+         { "matcher": "Bash", "hooks": [ { "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR/scripts/guards/guards.ts\" claude", "timeout": 60 } ] }
+       ]
+     }
+   }
+   ```
+5. **The ruleset as code.** `.github/rulesets/default-branch.json`: no bypass actors; deletion and force pushes
+   refused; a pull request for every change, stale approvals dismissed, threads resolved; required checks
+   `scorecard`, `Analyze (actions)`, `Analyze (javascript-typescript)` and `dependency-review`, each only from GitHub
+   Actions (integration 15368), on a branch up to date with the base (strict). `scripts/guards/ruleset.ts --apply`
+   writes it; `--check` fails when the live ruleset is weaker. GitHub offers a merge queue only to organisation-owned
+   repositories, so strict up-to-date checks stand in for it while the repository belongs to a user.
+6. **Proof.** `scripts/test/guards.test.ts` runs every rule both ways, the Claude hook's exit 2, and both git hooks
+   for real in a scratch repository (stand-in gitleaks, gh and npm). The CI `secret-scan` job runs
+   `scripts/guards/prove-precommit.sh` with the pinned gitleaks: a token made at run time is refused, then the same
+   file without it is committed. Planted bugs in `db/test/mutate.ts` break each rule, the hooks and the ruleset check.
+
+## Consequences
+
+- After the ruleset is applied, the builder, the advisor and Dependabot all land through pull requests; a direct push
+  to the default branch is refused. `docs/WORKFLOW.md` says so.
+- A push now takes as long as `npm run check` (minutes). That is the presubmit's cost, as at Google.
+- A guard is a parser of shell text, not a sandbox: it errs towards finding git, so a command that merely mentions
+  `git stash` in a quoted argument passes, and one that starts a heredoc line with it is refused.
+- Git has no hook for `stash`, `checkout` or `add`, so for people outside Claude Code those three rules rest on the
+  ruleset and review, not on a local hook.
