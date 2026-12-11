@@ -2583,8 +2583,9 @@ the colours on Rings only). `db/test/plans.test.ts` takes the date-proof seed of
 the same hunk) so the check job can pass on this branch today.
 
 **Checked:** the changed TypeScript files parse after type stripping (`node --check`); `sourceOf` and the
-prototype-versus-shared table comparison run under Node and agree. CI is the first full run (typecheck, unit, e2e
-fidelity): see the commit's run.
+prototype-versus-shared table comparison run under Node and agree. CI run 48844576286 on 846012a: all 19 jobs
+green, including check (typecheck and unit tests), browser (68 e2e passed, 1 skipped, with the web and phone
+fidelity comparisons) and the ten mutation shards.
 
 **Not checked:** `npm run check`, the e2e suite and a browser render here: the test tools are not installed on this
 machine (installing them waits on the owner's yes).
@@ -2593,3 +2594,5 @@ machine (installing them waits on the owner's yes).
 line is a spacer that keeps the mark where the prototype puts it. Contrast caveats as in the previous entry.
 
 **Open:** time range and artist fields; per-source labels; logo permissions; WCAG for the failing colours before release.
+Mutation shard 2 took 49 min 43 s of its 50-minute limit in that run; fix/session-controls-id01-id02 already moves to
+12 shards, which this branch picks up when the two meet.
