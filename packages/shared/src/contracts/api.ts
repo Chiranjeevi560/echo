@@ -35,9 +35,9 @@ export const countryProblem = (v: string, done = false): string | null =>
   /[^A-Za-z]/.test(v) ? 'Use letters only, like IN.' : done && v.length !== 2 ? 'Use the two-letter code, like IN.' : null;
 export interface ModReport { id: number; kind: 'CARD' | 'MESSAGE' | 'USER'; reason: string; note: string | null; snapshot: string | null; target: string | null; at: string }
 export interface Explanation { count: number; usual: number; unit: string; z?: number }
-export interface Draft { id: number; type: string; proof: 'LOGGED' | 'VERIFIED'; explanation: Explanation; title: string; domain: string }
+export interface Draft { id: number; type: string; proof: 'LOGGED' | 'VERIFIED'; explanation: Explanation; title: string; domain: string; source: string | null }
 export interface DraftsResponse { open: boolean; posted: boolean; drafts: Draft[] }
-export interface FeedCard { cardId: number; userId: number; who: string; mine: boolean; title: string; domain: string; take: string | null; theme: CardTheme; proof: 'LOGGED' | 'VERIFIED'; explanation: Explanation }
+export interface FeedCard { cardId: number; userId: number; who: string; mine: boolean; title: string; domain: string; take: string | null; theme: CardTheme; proof: 'LOGGED' | 'VERIFIED'; explanation: Explanation; source: string | null }
 export interface FeedItem { kind: 'SINGLE_CARD' | 'COLLISION_STACK'; entityId: number; cards: FeedCard[] }
 export interface FeedResponse { items: FeedItem[]; nextCursor: string | null }
 export interface Message { id: number; userId: number; who: string; body: string }

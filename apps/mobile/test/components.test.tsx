@@ -1,4 +1,4 @@
-import { CARD, hex } from '@echo/shared/tokens';
+import { CARD, hex, SOURCES } from '@echo/shared/tokens';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { StyleSheet } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -29,6 +29,16 @@ describe('Card', () => {
   it('says when a card was logged by hand', async () => {
     await render(<Card c={{ ...c, proof: 'LOGGED', take: null }} />);
     expect(screen.getByLabelText('Husn. 7 plays today. Logged by hand.')).toBeTruthy();
+  });
+  it("takes its source app's colours and names the app, on the ring theme only", async () => {
+    await render(<Card c={{ ...c, source: 'spotify' }} />);
+    const card = screen.getByLabelText('Spotify. Husn. 7 plays today. Captured automatically. Take: on loop');
+    expect(StyleSheet.flatten(card.props.style).backgroundColor).toBe(SOURCES.spotify!.solid);
+    expect(screen.getByTestId('card-source')).toBeTruthy();
+    await render(<Card c={{ ...c, source: 'spotify' }} theme="stub" />);
+    expect(screen.queryByTestId('card-source')).toBeNull();
+    await render(<Card c={{ ...c, source: 'steam' }} />);
+    expect(StyleSheet.flatten(screen.getByLabelText(/^Husn\./).props.style).backgroundColor).toBe(hex(CARD.MUSIC!));
   });
 });
 describe('Btn', () => {

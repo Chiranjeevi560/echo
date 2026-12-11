@@ -1,4 +1,5 @@
 import { COUNTRY_HINT, countryProblem, DEMO_LABEL, DEMO_TIMES, ERROR_TEXT, errorText, HANDLE_HINT, handleProblem, PURPOSES, REPORT_LABELS, REPORT_REASONS, TERMS_VERSION, type Draft, type ModReport, type FeedItem, type Me, type Message, type Privacy, type SafetyLists } from '../../../packages/shared/src/contracts/api.ts';
+import { SOURCES, type SourceLook } from '../../../packages/shared/src/design/tokens.ts';
 import { api, ApiError, explain, passkeyAssert, passkeyRegister, passkeysWork, setTelemetry, track } from './api.ts';
 
 type Item = FeedItem;
@@ -56,19 +57,29 @@ async function withStepUp<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
-function art(n: number): SVGElement {
+function art(n: number, look?: SourceLook): SVGElement {
   const k = Math.max(1, Math.min(n, 12)), step = k > 8 ? 21 : 28;
   // As the prototype: the rings keep their size and the art covers the card, anchored right, whatever its height.
-  const s = svg('art', '0 0 350 380', Array.from({ length: k }, (_, i) => ['circle', { cx: 300, cy: 150, r: (i + 1) * step + (k > 8 ? 0.5 : 0), fill: 'none', stroke: '#14171c', 'stroke-opacity': (0.5 - 0.3 * (i + 1) / k).toFixed(2), 'stroke-width': k > 8 ? 7 : 10 }]));
+  // A source card's rings take the app's ring colour, and their centre holds its mark: a disc with the app's initial.
+  const s = svg('art', '0 0 350 380', [...Array.from({ length: k }, (_, i): [string, Record<string, string | number>] => ['circle', { cx: 300, cy: 150, r: (i + 1) * step + (k > 8 ? 0.5 : 0), fill: 'none', stroke: look?.ring ?? '#14171c', 'stroke-opacity': (0.5 - 0.3 * (i + 1) / k).toFixed(2), 'stroke-width': k > 8 ? 7 : 10 }]),
+    ...(look ? [['circle', { cx: 300, cy: 150, r: k > 8 ? 15 : 20, fill: look.mark }], ['text', { class: 'mk-t', x: 300, y: 150, 'text-anchor': 'middle', 'dominant-baseline': 'central', fill: look.markInk }]] as [string, Record<string, string | number>][] : [])]);
+  if (look) s.lastElementChild!.textContent = look.name[0]!;
   s.setAttribute('preserveAspectRatio', 'xMaxYMid slice');
   return s;
 }
-function cardEl(c: { title: string; domain: string; proof: string; explanation: Explain; take?: string | null }, theme = 'rings', cls = ''): HTMLElement {
-  const n = c.explanation.count ?? 1;
-  return h('div', { class: `card ${theme} d-${c.domain.toLowerCase()} ${cls}` }, art(n),
+/* A ring card from a known source app (Spotify, Netflix and 13 more, the owner's designs of 2026-12-11) takes that app's
+   colours and names the app above the title, as the prototype's card does; the empty line under the title is where
+   the artist goes once drafts carry one (docs/design/source-cards.md). The mark is the app's initial, not its logo.
+   Colours are set through the CSSOM: the content security policy allows no style attributes. */
+function cardEl(c: { title: string; domain: string; proof: string; explanation: Explain; take?: string | null; source?: string | null }, theme = 'rings', cls = ''): HTMLElement {
+  const n = c.explanation.count ?? 1, look = theme === 'rings' && c.source ? SOURCES[c.source] : undefined;
+  const el = h('div', { class: `card ${theme} d-${c.domain.toLowerCase()}${look ? ' app' : ''} ${cls}` }, art(n, look),
     h('div', { class: 'meta' }, h('span', { class: 'proof' }, icon(c.proof === 'VERIFIED' ? 'check' : 'hand'), c.proof === 'VERIFIED' ? 'Captured automatically' : 'Logged by hand')),
     h('div', { class: 'stat' }, String(n), h('small', {}, `${c.explanation.unit ?? 'shares'} today`)),
-    h('div', { class: 'foot' }, h('div', { class: 'title' }, c.title), c.take && h('div', { class: 'take' }, `“${c.take}”`)));
+    h('div', { class: 'foot' }, look && h('div', { class: 'src' }, h('span', { class: 'mk', 'aria-hidden': 'true' }, look.name[0]), look.name),
+      h('div', { class: 'title' }, c.title), look && h('div', { class: 'by', 'aria-hidden': 'true' }), c.take && h('div', { class: 'take' }, `“${c.take}”`)));
+  if (look) for (const [k, v] of [['bg', look.bg], ['ink', look.ink], ['mark', look.mark], ['mark-ink', look.markInk]] as const) el.style.setProperty(`--app-${k}`, v);
+  return el;
 }
 
 /* Dialogs use the native element, which traps focus. Every sheet has a visible Close button (D03-16), and Close and

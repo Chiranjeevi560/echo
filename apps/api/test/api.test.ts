@@ -64,6 +64,9 @@ describe('daily loop', () => {
     const a = await user(), b = await user();
     expect((await publish(a)).status).toBe(200); expect((await publish(b)).status).toBe(200);
     expect((await call('GET', '/v1/feed', a.ck)).body.items[0].kind).toBe('SINGLE_CARD');
+    // The card names its source app (from the Spotify link), never the link itself (source cards, 2026-12-11).
+    const mine = (await call('GET', '/v1/feed', a.ck)).body.items[0].cards[0];
+    expect(mine.source).toBe('spotify'); expect(JSON.stringify(mine)).not.toContain('open.spotify.com');
     await call('POST', '/v1/circle', a.ck, { handle: b.handle }); await call('POST', '/v1/circle', b.ck, { handle: a.handle });
     const f = (await call('GET', '/v1/feed', a.ck)).body.items;
     expect(f).toHaveLength(1);
@@ -85,6 +88,7 @@ describe('daily loop', () => {
   it('drafts stay closed before 9 PM local', async () => {
     const a = await user(); await obsess(a);
     const d = (await drafts(a)).drafts[0];
+    expect(d.source).toBe('spotify'); expect(d).not.toHaveProperty('url');
     clock = EARLY;
     expect(await drafts(a)).toMatchObject({ open: false, drafts: [] });
     expect((await call('POST', `/v1/drafts/${d.id}/publish`, a.ck, { theme: 'rings' })).body.error).toBe('OPENS_AT_9PM');

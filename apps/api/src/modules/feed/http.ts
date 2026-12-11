@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type { FeedResponse, Message } from '../../../../../packages/shared/src/contracts/api.ts';
 import { buildStackedFeed, feedCursor, type FriendCard } from '../../../../../packages/shared/src/math/collisionStacker.ts';
 import { cleanText } from '../../../../../packages/shared/src/privacy/sensitiveCategoryGuard.ts';
+import { sourceOf } from '../../../../../packages/shared/src/design/tokens.ts';
 import { isDraftHour as isOpen } from '../../domain/draftHour.ts';
 import type { Sql } from '../../application/ports.ts';
 import { body, HttpError, session, type Deps } from '../../infrastructure/http/context.ts';
@@ -10,7 +11,7 @@ import { FEED_PAGE, idParam, runner, self } from '../../infrastructure/http/kit.
 /** Drafts, publishing, the friends feed and collision threads. */
 /** The feed's cards, read by author (the viewer and the circles they are in) through UNIQUE (user_id, publish_day);
     db/test/plans.test.ts measures this exact text at scale. */
-export const FEED_SQL = `SELECT p.*, p.publish_day::text AS day, (SELECT e.domain FROM app.cultural_entities e WHERE e.entity_id = p.entity_id) AS domain FROM (SELECT app.uid() AS author UNION SELECT i.owner_id FROM app.inner_circle i WHERE i.member_id = app.uid()) a
+export const FEED_SQL = `SELECT p.*, p.publish_day::text AS day, (SELECT e.domain FROM app.cultural_entities e WHERE e.entity_id = p.entity_id) AS domain, (SELECT e.canonical_url FROM app.cultural_entities e WHERE e.entity_id = p.entity_id) AS url FROM (SELECT app.uid() AS author UNION SELECT i.owner_id FROM app.inner_circle i WHERE i.member_id = app.uid()) a
       JOIN app.published_cards p ON p.user_id = a.author AND p.created_at > app.clock() - interval '72 hours'
       WHERE NOT EXISTS (SELECT 1 FROM app.mutes m WHERE m.muter_id = app.uid() AND m.muted_id = p.user_id) ORDER BY p.created_at DESC, p.card_id DESC LIMIT 2000`;
 
@@ -23,9 +24,10 @@ export function feedRoutes(app: FastifyInstance, { now = () => new Date(), ...de
     const day = (await c.query('SELECT (app.clock() AT TIME ZONE $1)::date::text d', [u.zone])).rows[0].d;
     const posted = (await c.query('SELECT 1 FROM app.published_cards WHERE user_id=app.uid() AND publish_day=$1', [day])).rowCount! > 0;
     if (u.ghost_mode || !isOpen(u.zone, at)) return { open: false, posted, drafts: [] };
-    const r = await c.query(`SELECT d.draft_id::int AS id, d.anomaly_type AS type, d.proof, d.explanation, d.title, e.domain
+    const r = await c.query(`SELECT d.draft_id::int AS id, d.anomaly_type AS type, d.proof, d.explanation, d.title, e.domain, e.canonical_url AS url
       FROM app.draft_inbox d JOIN app.cultural_entities e USING (entity_id) WHERE d.draft_day=$1 ORDER BY slot`, [day]);
-    return { open: true, posted, drafts: r.rows };
+    // The source app (a Spotify or Netflix card) comes from the entity's URL; the URL itself is not sent.
+    return { open: true, posted, drafts: r.rows.map(({ url, ...d }) => ({ ...d, source: sourceOf(url) })) };
   }));
   app.delete<{ Params: { id: number } }>('/v1/drafts/:id', { schema: { params: idParam } }, async (req) => run(req, async (c) => {
     if (!(await c.query('DELETE FROM app.draft_inbox WHERE draft_id=$1 AND user_id = app.uid()', [req.params.id])).rowCount) throw new HttpError(404, 'DRAFT_NOT_FOUND');
@@ -49,7 +51,7 @@ export function feedRoutes(app: FastifyInstance, { now = () => new Date(), ...de
     if (!page) throw new HttpError(400, 'BAD_REQUEST');
     return { nextCursor: page.nextCursor, items: page.items.map((i) => ({ kind: i.kind, entityId: i.entityId, cards: i.cardIds.map((k) => {
       const x = cards.get(k)!, u = Number(x.user_id);
-      return { cardId: k, userId: u, who: u === uid ? 'You' : (names.get(u) ?? 'Friend'), mine: u === uid, title: x.title, domain: x.domain, take: x.take, theme: x.theme, proof: x.proof, explanation: x.explanation };
+      return { cardId: k, userId: u, who: u === uid ? 'You' : (names.get(u) ?? 'Friend'), mine: u === uid, title: x.title, domain: x.domain, take: x.take, theme: x.theme, proof: x.proof, explanation: x.explanation, source: sourceOf(x.url) };
     }) })) } satisfies FeedResponse;
   }, at); });
   app.delete<{ Params: { id: number } }>('/v1/cards/:id', { schema: { params: idParam } }, async (req) => run(req, async (c) => {

@@ -91,12 +91,17 @@ describe('query plans at scale', () => {
   /* The security log (ADR 0019): 120,000 events over three months, as the hot paths read them. The reader's day range
      reads one month's partition only (pruning), a person's activity and the shred job's candidates stay on their
      partial indexes, and detection's 5-minute window reads only that window. Run as the owner: no request role can
-     read the table, so these are the definer functions' own queries. */
+     read the table, so these are the definer functions' own queries. The data is the shred job's steady state: rows
+     from before the day just past the cutoff are already shredded, so the candidates are about one day's rows on any
+     date. Sealing every row made the test depend on the calendar: from about the 10th of a month most of last month's
+     partition was a candidate and Postgres rightly read it whole (CI run 48778976918, 2026-12-11). */
   it('security log at 120,000 events: partition pruning and indexes, no large sequential scan', async () => {
     await owner.query(`INSERT INTO app.security_events (occurred_at, event_type, request_id, route, status, subject, key_day, sealed_ip, sealed_agent)
       SELECT t, (ARRAY['SIGN_IN','SIGN_IN_FAILED','UNAUTHENTICATED','RATE_LIMITED'])[1 + g % 4], 'r' || g, '/v1/feed', 401,
-        CASE WHEN g % 3 = 0 THEN NULL ELSE sha256(int4send(g % 5000)) END, (t AT TIME ZONE 'UTC')::date, '\x0102', '\x0304'
-      FROM generate_series(1, 120000) g, LATERAL (SELECT date_trunc('month', now()) - interval '1 month' + (g % 2400) * interval '1 hour' + (g % 3600) * interval '1 second' AS t) x;
+        CASE WHEN g % 3 = 0 THEN NULL ELSE sha256(int4send(g % 5000)) END, (t AT TIME ZONE 'UTC')::date,
+        CASE WHEN shredded THEN NULL ELSE '\x0102'::bytea END, CASE WHEN shredded THEN NULL ELSE '\x0304'::bytea END
+      FROM generate_series(1, 120000) g, LATERAL (SELECT date_trunc('month', now()) - interval '1 month' + (g % 2400) * interval '1 hour' + (g % 3600) * interval '1 second' AS t) x,
+        LATERAL (SELECT (x.t AT TIME ZONE 'UTC')::date < (now() - interval '21 days')::date AS shredded) y;
       ANALYZE app.security_events;`);
     const q: [string, string, unknown[], string[]][] = [
       ['security log: reader, one day', `SELECT occurred_at, event_type, request_id, route, status, subject, key_day, sealed_ip, sealed_agent FROM app.security_events e

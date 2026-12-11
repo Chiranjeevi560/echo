@@ -2565,3 +2565,31 @@ WCAG contrast and six pass only for large text (write-up).
 
 **Open:** the apps follow the prototype (BACKLOG); brand permission for logos; per-source labels; time range and
 artist fields in the API.
+
+## 2026-12-11 — Web and phone cards follow the source-card prototype
+
+**Asked:** "Finish the cards": make the web and phone apps draw the source cards the prototype now shows, so the
+design comparison passes again.
+
+**Done:** the 15 apps' colours moved into `SOURCES` in `packages/shared/src/design/tokens.ts`, with `sourceOf(url)`
+(host to app); a shared test fails if the prototype's `APPS` table differs. The API adds `source` to drafts and feed
+cards, from the entity's canonical URL (the URL is not sent). Web (`cardEl`, `art`, `app.css`) and phone (`Card`,
+`Rings` in `ui.tsx`) draw a Rings card with a known source as the prototype does: the app's background, text and ring
+colours, the mark disc at the rings' centre, the app's mark and name above the title, and an empty line where the
+prototype's subtitle sits. Gradients use `backgroundImage` on the web build and `experimental_backgroundImage` on
+native, with the first colour underneath. `e2e/fidelity.ts` now also hides SVG text (the ring centre's initial).
+Tests: shared (`sourceOf`, prototype table), API (drafts and feed carry `source`, not the link), phone (`Card` takes
+the colours on Rings only). `db/test/plans.test.ts` takes the date-proof seed of d442995 (fix/session-controls-id01-id02,
+the same hunk) so the check job can pass on this branch today.
+
+**Checked:** the changed TypeScript files parse after type stripping (`node --check`); `sourceOf` and the
+prototype-versus-shared table comparison run under Node and agree. CI is the first full run (typecheck, unit, e2e
+fidelity): see the commit's run.
+
+**Not checked:** `npm run check`, the e2e suite and a browser render here: the test tools are not installed on this
+machine (installing them waits on the owner's yes).
+
+**Went wrong / known:** the apps have no subtitle (artist) or time range data, so those stay out; the empty subtitle
+line is a spacer that keeps the mark where the prototype puts it. Contrast caveats as in the previous entry.
+
+**Open:** time range and artist fields; per-source labels; logo permissions; WCAG for the failing colours before release.

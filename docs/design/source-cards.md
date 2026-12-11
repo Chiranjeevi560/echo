@@ -87,8 +87,16 @@ ADR 0021 decision 5 requires every card colour to pass in the shipped apps. Thes
   own labels (orders, bookings).
 - "Verified" should appear only where Echo really confirmed the data (ADR 0022 sources); India's dark-pattern
   guidelines treat a false claim as misleading.
-- Echo's data has no source app, time range or subtitle (artist) on drafts or cards yet: the API returns title,
-  domain, proof and the count. The apps can derive the app from the item's link; the time range and artist need new
-  fields.
-- ADR 0013: the apps are compared with this prototype pixel by pixel. Until the web and phone cards follow, the
-  fidelity tests for the draft deck, the compose preview and the web draft card will fail (D03-15).
+- Drafts and cards now carry the source app (`source`), worked out on the server from the item's link
+  (`sourceOf` in `packages/shared/src/design/tokens.ts`); the link itself is not sent. The time range and the
+  subtitle (artist) still need new fields, so the apps leave the subtitle's line empty and show no time.
+
+## The web and phone apps (2026-12-11, "Finish the cards")
+
+The colours live once, in `SOURCES` in `packages/shared/src/design/tokens.ts`; `packages/shared/test/shared.test.ts`
+fails if the prototype's `APPS` table draws anything else. Both apps draw a ring card whose `source` is known as the
+prototype does: the app's background (a gradient where the platform draws one, its first colour otherwise), text and
+ring colours, the mark disc at the centre of the rings, and the app's mark and name above the title. The empty line
+under the title keeps the mark where the prototype's subtitle puts it. Stub and Type, unknown sources (Goodreads,
+Steam and the rest) and collisions keep the old cards. The fidelity comparison (ADR 0013) now hides SVG text too, so
+the initial at the centre of the rings is compared as text is everywhere else: not at all.

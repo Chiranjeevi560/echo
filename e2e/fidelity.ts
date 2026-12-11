@@ -20,7 +20,9 @@ export const CARD_PARTS = ['Tonight: draft deck', 'Compose: preview card', "Frie
 /** The tolerance a compared part is held to. */
 export const limit = (name: string): number => [...CARD_PARTS, 'draft card'].includes(name) ? CARD_TOLERANCE : TOLERANCE;
 const FONT = readFileSync(new URL('./fonts/Inter-Regular.ttf', import.meta.url)).toString('base64');
-export const NO_TEXT = `@font-face{font-family:EchoFidelity;src:url(data:font/ttf;base64,${FONT}) format('truetype')}*,*::before,*::after{font-family:EchoFidelity!important;-webkit-text-fill-color:transparent!important;caret-color:transparent!important;text-shadow:none!important;transition:none!important;animation:none!important}.hint{display:none!important}`;
+/** SVG text (the initial at the centre of a source card's rings) is painted with `fill`, which -webkit-text-fill-color
+    may not reach, so it is made transparent too: text is hidden wherever it is drawn. */
+export const NO_TEXT = `@font-face{font-family:EchoFidelity;src:url(data:font/ttf;base64,${FONT}) format('truetype')}*,*::before,*::after{font-family:EchoFidelity!important;-webkit-text-fill-color:transparent!important;caret-color:transparent!important;text-shadow:none!important;transition:none!important;animation:none!important}svg text{fill:transparent!important}.hint{display:none!important}`;
 /** Applies `css`, then fails unless the page really measures text in the test font. `document.fonts.check()` cannot
  *  prove that: it answers true for a family no rule declares (review of Wave 5A slices 1 to 3, M3). So the font must
  *  load, and a line set in it must measure differently from the same line in a family that does not exist, which

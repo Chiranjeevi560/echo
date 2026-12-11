@@ -306,7 +306,7 @@ Nothing. Every owner decision so far is in a wave.
 
 ## Source cards (owner, 2026-12-11)
 
-The prototype's card now takes each source app's colours (`docs/design/source-cards.md`). For the web and phone apps
-to follow: the API returns the source app (from the item's link), then the time range and subtitle as new fields;
-the cards draw it as the prototype does; logos stay placeholders until each brand allows its logo; colours that fail
-WCAG are adjusted (ADR 0021 decision 5); per-source labels replace "plays in a row" where nothing is played.
+The prototype's card takes each source app's colours (`docs/design/source-cards.md`), and since the same day so do
+the web and phone apps, from the `source` the API now returns. Still open: the time range and subtitle as new fields;
+logos stay placeholders until each brand allows its logo; colours that fail WCAG are adjusted before release (ADR
+0021 decision 5); per-source labels replace "plays in a row" where nothing is played.

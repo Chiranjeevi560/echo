@@ -1,12 +1,13 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Animated, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View, type TextInputProps, type ViewStyle } from 'react-native';
+import { Animated, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View, type TextInputProps, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DEMO_LABEL } from '@echo/shared/contracts';
+import { SOURCES, type SourceLook } from '@echo/shared/tokens';
 import { useReducedMotion } from './look';
 import { DOMAIN, INK, useTheme } from './theme';
 
 export interface Explain { count: number; usual: number; unit: string }
-export interface CardData { title: string; domain: string; proof: string; explanation: Explain; take?: string | null }
+export interface CardData { title: string; domain: string; proof: string; explanation: Explain; take?: string | null; source?: string | null }
 
 export function T({ children, kind = 'body', muted, style, testID, live }: { children: ReactNode; kind?: 'h1' | 'h2' | 'body' | 'small' | 'bold'; muted?: boolean; style?: object; testID?: string; live?: boolean }) {
   const t = useTheme();
@@ -109,7 +110,7 @@ export function Sheet({ title, visible, onClose, children, scrimCloses = true }:
 export type RingsAt = { dx: number; dy: number; from: 'right' | 'center' };
 const CARD_RINGS: RingsAt = { dx: -50, dy: -40, from: 'right' };
 export const COLLIDE_AT: readonly RingsAt[] = [[90, 130], [260, 130], [175, 60], [175, 210]].map(([x, y]) => ({ dx: x! - 175, dy: y! - 170, from: 'center' as const }));
-export function Rings({ n, color = INK, at = CARD_RINGS, max = 12, pulse = false, collision = false }: { n: number; color?: string; at?: RingsAt; max?: number; pulse?: boolean; collision?: boolean }) {
+export function Rings({ n, color = INK, at = CARD_RINGS, max = 12, pulse = false, collision = false, mark }: { n: number; color?: string; at?: RingsAt; max?: number; pulse?: boolean; collision?: boolean; mark?: SourceLook }) {
   const k = collision ? 7 : Math.max(1, Math.min(n, max)), step = collision ? 22 : k > 8 ? 21 : 28, reduced = useReducedMotion(), play = pulse && !reduced, [grow] = useState(() => new Animated.Value(pulse ? 0 : 1));
   useEffect(() => {
     if (!play) { grow.setValue(1); return; }
@@ -125,16 +126,28 @@ export function Rings({ n, color = INK, at = CARD_RINGS, max = 12, pulse = false
         const opacity = collision ? 1 - (i + 1) * 0.1 : 0.5 - 0.3 * (i + 1) / k;
         return <View key={i} style={{ position: 'absolute', left: at.from === 'right' ? '100%' : '50%', top: '50%', width: r * 2, height: r * 2, marginLeft: at.dx - r, marginTop: at.dy - r, borderRadius: r, borderWidth: w, borderColor: color, opacity }} />;
       })}
+      {mark && (() => {
+        // A source card's centre holds the app's mark, as the prototype's: a disc inside the first ring, with the app's initial.
+        const r = k > 8 ? 15 : 20;
+        return <View style={{ position: 'absolute', left: at.from === 'right' ? '100%' : '50%', top: '50%', width: r * 2, height: r * 2, marginLeft: at.dx - r, marginTop: at.dy - r, borderRadius: r, backgroundColor: mark.mark, alignItems: 'center', justifyContent: 'center' }}>
+          <Text style={{ color: mark.markInk, fontSize: 34, lineHeight: 34, fontWeight: '800' }}>{mark.name[0]}</Text>
+        </View>;
+      })()}
     </Animated.View>
   );
 }
+/* A ring card from a known source app (Spotify, Netflix and 13 more, the owner's designs of 2026-12-11) takes that app's
+   colours and names the app above the title, as the prototype's card does; the empty line under the title is where the
+   artist goes once drafts carry one (docs/design/source-cards.md). The mark is the app's initial, not its logo. A
+   gradient falls back to its first colour where the platform draws no background image. */
+const gradient = (bg: string): ViewStyle => (bg.startsWith('linear-gradient') ? (Platform.OS === 'web' ? { backgroundImage: bg } : { experimental_backgroundImage: bg }) as unknown as ViewStyle : {});
 export function Card({ c, theme = 'rings', style, pulse, testID }: { c: CardData; theme?: string; style?: ViewStyle; pulse?: boolean; testID?: string }) {
-  const color = DOMAIN[c.domain] ?? DOMAIN.LIFESTYLE!, n = c.explanation?.count ?? 1;
-  const bg = theme === 'stub' ? '#fbfcfa' : theme === 'type' ? INK : color, fg = theme === 'type' ? color : INK;
-  const label = `${c.title}. ${n} ${c.explanation?.unit ?? 'shares'} today. ${c.proof === 'VERIFIED' ? 'Captured automatically' : 'Logged by hand'}.${c.take ? ` Take: ${c.take}` : ''}`;
+  const color = DOMAIN[c.domain] ?? DOMAIN.LIFESTYLE!, n = c.explanation?.count ?? 1, look = theme === 'rings' && c.source ? SOURCES[c.source] : undefined;
+  const bg = look ? look.solid : theme === 'stub' ? '#fbfcfa' : theme === 'type' ? INK : color, fg = look ? look.ink : theme === 'type' ? color : INK;
+  const label = `${look ? `${look.name}. ` : ''}${c.title}. ${n} ${c.explanation?.unit ?? 'shares'} today. ${c.proof === 'VERIFIED' ? 'Captured automatically' : 'Logged by hand'}.${c.take ? ` Take: ${c.take}` : ''}`;
   return (
-    <View testID={testID} accessible accessibilityLabel={label} style={[s.card, { backgroundColor: bg }, style]}>
-      {theme === 'rings' && <Rings n={n} pulse={pulse} />}
+    <View testID={testID} accessible accessibilityLabel={label} style={[s.card, { backgroundColor: bg }, look && gradient(look.bg), style]}>
+      {theme === 'rings' && <Rings n={n} pulse={pulse} color={look?.ring} mark={look} />}
       <View style={[theme === 'stub' && { backgroundColor: color, margin: -20, marginBottom: 0, padding: 18 }]}>
         <Text style={[s.meta, { color: fg }]}>{c.proof === 'VERIFIED' ? 'Captured automatically' : 'Logged by hand'}</Text>
       </View>
@@ -143,7 +156,9 @@ export function Card({ c, theme = 'rings', style, pulse, testID }: { c: CardData
         <Text style={[s.unit, { color: fg }]}>{c.explanation?.unit ?? 'shares'} today</Text>
       </View>
       <View style={theme === 'stub' ? { borderTopWidth: 2, borderStyle: 'dashed', borderColor: '#8a8f94', marginHorizontal: -20, paddingHorizontal: 20, paddingTop: 14 } : undefined}>
+        {look && <View testID="card-source" style={s.src}><View style={[s.mark, { backgroundColor: look.mark }]}><Text style={[s.markText, { color: look.markInk }]}>{look.name[0]}</Text></View><Text style={[s.srcText, { color: fg }]}>{look.name}</Text></View>}
         <Text style={[s.title, { color: fg }]}>{c.title}</Text>
+        {look && <View style={{ height: 24 }} />}
         {c.take ? <Text style={[s.take, { color: fg }]}>“{c.take}”</Text> : null}
       </View>
     </View>
@@ -198,6 +213,10 @@ export const s = StyleSheet.create({
   unit: { fontSize: 22, fontWeight: '700', letterSpacing: -0.4 },
   title: { fontSize: 20, fontWeight: '700' },
   take: { fontSize: 15, fontWeight: '600', marginTop: 6 },
+  src: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 9 },
+  mark: { width: 26, height: 26, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  markText: { fontSize: 14, lineHeight: 14, fontWeight: '800' },
+  srcText: { fontSize: 18, fontWeight: '700', letterSpacing: -0.2 },
   toast: { position: 'absolute', left: 20, right: 20, borderRadius: 16, paddingLeft: 16, paddingRight: 6, minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 8 },
   undo: { minHeight: 44, minWidth: 44, paddingHorizontal: 10, justifyContent: 'center' },
 });

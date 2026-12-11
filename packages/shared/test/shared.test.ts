@@ -2,7 +2,7 @@ import fc from 'fast-check';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { countryProblem, EVENT_TYPES, HANDLE_PATTERN, handleProblem, REPORT_REASONS } from '../src/contracts/api.ts';
-import { CARD, COLLIDE, css, DARK, hex, LIGHT } from '../src/design/tokens.ts';
+import { CARD, COLLIDE, css, DARK, hex, LIGHT, SOURCES, sourceOf } from '../src/design/tokens.ts';
 
 const contrast = (a: string, b: string) => {
   const lum = (h: string) => { const [r, g, bl] = [1, 3, 5].map((i) => { const v = parseInt(h.slice(i, i + 2), 16) / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r! + 0.7152 * g! + 0.0722 * bl!; };
@@ -28,6 +28,24 @@ describe('tokens', () => {
   it('card ink is readable on every card color, and text on both themes', () => {
     for (const v of Object.values(CARD)) expect(contrast('#14171c', hex(v))).toBeGreaterThanOrEqual(4.5);
     for (const p of [LIGHT, DARK]) { expect(contrast(hex(p.fg), hex(p.bg))).toBeGreaterThanOrEqual(7); expect(contrast(hex(p.muted), hex(p.bg))).toBeGreaterThanOrEqual(4.5); expect(contrast(hex(p.on), hex(p.action))).toBeGreaterThanOrEqual(4.5); }
+  });
+});
+describe('source cards', () => {
+  it('names the source app from the entity URL, most specific host first', () => {
+    expect(sourceOf('https://open.spotify.com/track/husn')).toBe('spotify');
+    expect(sourceOf('https://netflix.com/title/80225885')).toBe('netflix');
+    expect(sourceOf('https://music.youtube.com/watch?v=abcdef')).toBe('ytmusic');
+    expect(sourceOf('https://youtube.com/watch?v=abcdef')).toBe('youtube');
+    expect(sourceOf('https://in.bookmyshow.com/movies/x')).toBe('bookmyshow');
+    expect(sourceOf('https://www.amazon.in/dp/B0')).toBe('amazon');
+    for (const u of ['https://goodreads.com/book/show/1', 'https://store.steampowered.com/app/1', 'https://notspotify.com/x', 'not a url', null]) expect([u, sourceOf(u)]).toEqual([u, null]);
+  });
+  it('every source the hosts name has a look, and the prototype draws the same colours', () => {
+    const proto = readFileSync(new URL('../../../prototype/echo.html', import.meta.url), 'utf8');
+    const drawn = new Map([...proto.matchAll(/ (\w+):\{name:'([^']+)',bg:'([^']+)',ink:'([^']+)',ring:'([^']+)',mark:'([^']+)',markInk:'([^']+)'\}/g)].map((m) => [m[1]!, m.slice(2)]));
+    expect([...drawn.keys()]).toEqual(Object.keys(SOURCES));
+    for (const [k, v] of Object.entries(SOURCES)) expect([k, drawn.get(k)]).toEqual([k, [v.name, v.bg, v.ink, v.ring, v.mark, v.markInk]]);
+    for (const v of Object.values(SOURCES)) expect(v.bg.startsWith(v.solid) || v.bg.includes(v.solid)).toBe(true);
   });
 });
 describe('contracts', () => {
