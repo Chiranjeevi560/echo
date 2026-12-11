@@ -2566,8 +2566,9 @@ notice and issued no new codes). Standards: NIST SP 800-63B-4 §3.2.1, §4.2, §
   `security-log.test.ts` routes; door 4 lists the new route; e2e recovery specs read the new codes. 25 new
   mutations; seven older ones retargeted to 0016 where it shadows 0013 and 0014.
 
-**Checked (Postgres 16, Node 24, this machine):** Vitest 721 passed, 2 failed, 2 skipped; the 2 failures are the
-Postgres 17-only tests that also fail on the unchanged `HEAD` here (692 passed, same 2 failed). Jest 149 of 149;
+**Checked (Postgres 16, Node 24, this machine):** Vitest 721 passed, 2 failed, 2 skipped; the same 2 also fail on
+the unchanged `HEAD` here (692 passed, same 2 failed). One needs Postgres 17 (N2-L3, `transaction_timeout`); the
+other, `plans.test.ts` "security log at 120,000 events", turned out to depend on the date (below). Jest 149 of 149;
 lint, both typechecks, migration lock, OpenAPI, matrix, crosswalk, standards, skips: clean. `MUTATE_DRY`: 0 stale.
 
 **Went wrong:** Postgres 17's package host was blocked by this machine's network, so nothing ran on 17; e2e and
@@ -2575,3 +2576,15 @@ the mutation run itself were not run here.
 
 **Open:** CI on Postgres 17 (then D08-25 to VERIFIED_100); a push or mail alert on a new sign-in and after recovery
 (ID-04); a cap on live sessions per account.
+
+**CI run 48778976918 on `0e138df` was red** in check, database in IST, all 10 mutation shards (their baseline) and
+scorecard, all from one test: `plans.test.ts` "security log at 120,000 events" saw a sequential scan of last month's
+partition for the shred candidates. It fails on `8100b13` too from about the 10th of a month: the seed sealed every
+row from the start of last month, so after the 20-day cutoff moved into that month most of its partition was a
+candidate and the scan was the right plan. The new code's tests passed on Postgres 17 there; browser, CodeQL, zap and
+secret-scan were green. I called this test "Postgres 17-only" above at first; that was wrong.
+
+**Fix:** the seed is now the shred job's steady state (rows from before the day just past the cutoff already
+shredded), so the candidates are about one day's rows on any date. Checked with `faketime` on Postgres 16: the old
+test passes on 2026-12-03 and fails on 2026-12-20 (10,336 rows read); the new one passes on 2026-12-01, 12-20, 12-31
+and 2027-02-28.
