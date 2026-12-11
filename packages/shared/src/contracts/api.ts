@@ -42,6 +42,11 @@ export interface FeedItem { kind: 'SINGLE_CARD' | 'COLLISION_STACK'; entityId: n
 export interface FeedResponse { items: FeedItem[]; nextCursor: string | null }
 export interface Message { id: number; userId: number; who: string; body: string }
 export interface LogItem { id: number; title: string; proof: 'LOGGED' | 'VERIFIED'; sensitive: boolean; domain: string }
+/** One place the person is signed in (ID-01): a coarse device label, never the User-Agent or the address. */
+export interface SignedInSession { id: number; kind: 'WEB' | 'EXTENSION' | 'MOBILE'; label: string | null; createdAt: string; lastUsedAt: string; expiresAt: string; current: boolean }
+export interface SignedInSessions { sessions: SignedInSession[] }
+/** What /v1/auth/recovery/use answers (ID-02): the ten new codes, shown once, and on the phone its session token. */
+export interface RecoveryUsed { ok?: true; token?: string; codes: string[] }
 export interface Person { id: number; handle: string; seesMe: boolean; iSee: boolean }
 export interface SafetyLists { blocked: { id: number; handle: string }[]; muted: { id: number; handle: string }[] }
 

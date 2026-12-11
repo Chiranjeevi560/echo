@@ -1,7 +1,9 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { zoneForCountry } from '../../../../../packages/shared/src/privacy/circadianZone.ts';
 import type { Sql } from '../../application/ports.ts';
-import { body, cookie, FLOW_COOKIE, hash, HttpError, MOBILE_SIGNUP, normalizeCode, recoveryCode, secret, session, SESSION_COOKIE, setCookie, SIGNUP, SIGNUP_REQUIRED, startSession, type Deps } from '../../infrastructure/http/context.ts';
+import type { SignedInSession } from '../../../../../packages/shared/src/contracts/api.ts';
+import { body, cookie, FLOW_COOKIE, hash, HttpError, MOBILE_SIGNUP, newSession, normalizeCode, recoveryCode, secret, session, SESSION_COOKIE, setCookie, SIGNUP, SIGNUP_REQUIRED, startSession, type Deps } from '../../infrastructure/http/context.ts';
+import { idParam } from '../../infrastructure/http/kit.ts';
 
 interface Signup { handle: string; country: string; adult: true; terms: number }
 /** Passkeys, recovery codes, OpenID Connect and, on a developer's machine only, development sign-in. */
@@ -71,9 +73,7 @@ export function authRoutes(app: FastifyInstance, { db, passkeys, oidc, origin, d
     return { ok: true };
   });
   app.post('/v1/extension/token', { config: { stepUp: true, rate: 'account', idempotent: false } }, async (req) => {
-    const token = secret();
-    await db.query("SELECT app.create_session($1,$2,'EXTENSION')", [session(req).userId, hash(token)]);
-    return { token };
+    return { token: await newSession(db, req, session(req).userId, 'EXTENSION') };
   });
   app.get('/v1/auth/methods', { config: { public: true } }, async () => ({ passkey: true, oauth: Boolean(oidc), dev: Boolean(devAuth) }));
 
@@ -85,19 +85,39 @@ export function authRoutes(app: FastifyInstance, { db, passkeys, oidc, origin, d
     await asMe(req, (c) => c.query('SELECT app.set_recovery_codes($1)', [codes.map((x) => hash(x))]));
     return { codes };
   });
+  // ID-02 (NIST SP 800-63B-4 §4.6, ASVS 5.0 7.4): using a code ends every session the account had, wherever it was, and
+  // replaces all the codes with ten new ones, shown once here; the one new session starts in the same transaction.
   app.post<{ Body: { handle: string; code: string; client?: 'mobile' } }>('/v1/auth/recovery/use', { config: pub, schema: { body: body(['handle', 'code'], {
     handle: SIGNUP.handle, code: { type: 'string', minLength: 16, maxLength: 24 }, client: { const: 'mobile' } }) } }, async (req, rep) => {
-    const u = (await db.query('SELECT app.use_recovery_code($1,$2) u', [req.body.handle, hash(normalizeCode(req.body.code))])).rows[0].u;
-    if (u === null) throw new HttpError(401, 'RECOVERY_REJECTED');
-    if (req.body.client === 'mobile') {
-      const token = secret();
-      await db.query("SELECT app.create_session($1,$2,'MOBILE')", [Number(u), hash(token)]);
-      req.securityUser = Number(u);
-      return { token };
-    }
-    await startSession(db, rep, Number(u));
+    const codes = Array.from({ length: 10 }, () => recoveryCode());
+    return db.transaction(async (c) => {
+      const u = (await c.query('SELECT app.use_recovery_code($1,$2,$3) u', [req.body.handle, hash(normalizeCode(req.body.code)), codes.map((x) => hash(x))])).rows[0].u;
+      if (u === null) throw new HttpError(401, 'RECOVERY_REJECTED');
+      if (req.body.client === 'mobile') {
+        const token = await newSession(c, req, Number(u), 'MOBILE');
+        req.securityUser = Number(u);
+        return { token, codes };
+      }
+      await startSession(c, rep, Number(u));
+      return { ok: true, codes };
+    });
+  });
+
+  // ID-01 (ASVS 5.0 7.5.2): where the person is signed in, and signing any one of those sessions out, or all but this
+  // one. Ending sessions needs a fresh sign-in, like every other account change. The session in use is ended with
+  // /v1/auth/logout, so the list never signs out the device it is shown on.
+  app.get('/v1/auth/sessions', async (req) => {
+    const rows = (await asMe(req, (c) => c.query('SELECT * FROM app.my_signins($1)', [session(req).sessionId]))).rows;
+    return { sessions: rows.map((r): SignedInSession => ({ id: Number(r.session_id), kind: r.kind, label: r.label ?? null,
+      createdAt: new Date(r.created_at).toISOString(), lastUsedAt: new Date(r.last_used_at).toISOString(), expiresAt: new Date(r.expires_at).toISOString(), current: r.current })) };
+  });
+  app.delete<{ Params: { id: number } }>('/v1/auth/sessions/:id', { config: { stepUp: true, rate: 'privacy' }, schema: { params: idParam } }, async (req) => {
+    const ok = (await asMe(req, (c) => c.query('SELECT app.revoke_session($1,$2) ok', [req.params.id, session(req).sessionId]))).rows[0].ok as boolean;
+    if (!ok) throw new HttpError(404, 'NOT_FOUND');
     return { ok: true };
   });
+  app.post('/v1/auth/sessions/revoke-others', { config: { stepUp: true, rate: 'account' } }, async (req) =>
+    ({ ended: (await asMe(req, (c) => c.query('SELECT app.revoke_other_sessions($1) n', [session(req).sessionId]))).rows[0].n as number }));
   // Add a passkey to the signed-in account, for example after recovery.
   app.post('/v1/auth/passkey/add/options', { config: { stepUp: true, rate: 'auth' } }, async (req, rep) => {
     const me = (await asMe(req, (c) => c.query('SELECT handle FROM app.users'))).rows[0];
@@ -166,8 +186,7 @@ export function authRoutes(app: FastifyInstance, { db, passkeys, oidc, origin, d
     const u = await createUser(db, req.body);
     await welcome?.(u); // local demo mode only: the sample world around this new account
     if (req.body.client === 'mobile') {
-      const token = secret();
-      await db.query("SELECT app.create_session($1,$2,'MOBILE')", [u, hash(token)]);
+      const token = await newSession(db, req, u, 'MOBILE');
       req.securityUser = u;
       return { userId: u, token };
     }

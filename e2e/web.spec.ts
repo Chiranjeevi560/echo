@@ -284,8 +284,13 @@ test('recovery codes restore access after every passkey is lost', async ({ brows
   await dlg.getByLabel('Handle').fill('lost_keys'); await dlg.getByLabel('Recovery code').fill(codes[3]!.toLowerCase());
   await axe(p, 'recover');
   await p.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(p.locator('#codes li')).toHaveCount(10); // ID-02: using a code replaces the whole set
+  const fresh = await p.locator('#codes li').allInnerTexts();
+  expect(fresh).not.toContain(codes[3]);
+  await p.getByRole('button', { name: 'I saved them' }).click();
   await p.getByRole('link', { name: 'You' }).click();
   await expect(p.getByRole('heading', { name: '@lost_keys' })).toBeVisible();
+  await expect(p.locator('#signins li')).toHaveCount(1); // ID-01: only this browser is still signed in
   await p.getByRole('button', { name: 'Add a passkey' }).click();
   await expect(p.getByText('Passkey added')).toBeVisible();
   await p.getByRole('button', { name: 'Sign out' }).click();

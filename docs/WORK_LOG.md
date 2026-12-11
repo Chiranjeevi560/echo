@@ -2539,3 +2539,39 @@ and e2e results. The advisor's first search caught only two of them (it matched 
 rest. It re-ran both (58 of 58 planted bugs, 54 of 54 e2e) before the report was committed.
 
 **Open:** slice 6: the review's Lows, then Option A and the industrial guards.
+
+## 2026-12-11 — ID-01 and ID-02: sign-in sessions you can see and end; recovery ends every other session
+
+**Asked:** fix ID-01 (no list of sign-in sessions, no way to end one or all others; `DELETE /v1/devices/:id` logged as
+`SESSION_REVOKED` though it only removes a push token) and ID-02 (a recovery code left other sessions alive, sent no
+notice and issued no new codes). Standards: NIST SP 800-63B-4 §3.2.1, §4.2, §4.6; OWASP ASVS 5.0 V7.4, V7.5.2.
+
+**Done:**
+
+- Migration `0016_session_controls.sql` (locked): sessions get `created_at`, `last_used_at` (updated at most every
+  5 minutes by `find_session`) and a short device `label`; `app.my_signins`, `app.revoke_session` (refuses the
+  current session with `EC007` → 409 `CURRENT_SESSION`, audit `SESSION_REVOKED`) and `app.revoke_other_sessions`
+  (audit `SESSIONS_REVOKED`); `app.use_recovery_code` now takes ten new code hashes and, under a row lock on the
+  user, deletes every session and every old code, stores the new ones and audits `RECOVERY_CODE_USED` and
+  `RECOVERY_CODES_SET`; `export_me` includes the device label and session times.
+- API: `GET /v1/auth/sessions`, `DELETE /v1/auth/sessions/:id` and `POST /v1/auth/sessions/revoke-others` (both
+  step-up); recovery returns the new codes (web and phone). Device labels come from the User-Agent in
+  `domain/deviceLabel.ts`; the raw User-Agent is never stored. The security log maps the two new routes to
+  `SESSION_REVOKED` and no longer maps `DELETE /v1/devices/:id`.
+- Web and phone: a "Where you are signed in" panel in You, with Sign out per device and "Sign out everywhere else";
+  after recovery both show the new codes.
+- Tests: `api.test.ts` "ID-01 and ID-02" (list, labels, IDOR 404, step-up, current session refused, audit payloads,
+  push tokens of ended sessions removed, recovery ends web, phone and extension sessions, `last_used_at` throttle),
+  `rls.test.ts` (three-argument recovery, forced race of two recoveries), `deviceLabel.test.ts`,
+  `security-log.test.ts` routes; door 4 lists the new route; e2e recovery specs read the new codes. 25 new
+  mutations; seven older ones retargeted to 0016 where it shadows 0013 and 0014.
+
+**Checked (Postgres 16, Node 24, this machine):** Vitest 721 passed, 2 failed, 2 skipped; the 2 failures are the
+Postgres 17-only tests that also fail on the unchanged `HEAD` here (692 passed, same 2 failed). Jest 149 of 149;
+lint, both typechecks, migration lock, OpenAPI, matrix, crosswalk, standards, skips: clean. `MUTATE_DRY`: 0 stale.
+
+**Went wrong:** Postgres 17's package host was blocked by this machine's network, so nothing ran on 17; e2e and
+the mutation run itself were not run here.
+
+**Open:** CI on Postgres 17 (then D08-25 to VERIFIED_100); a push or mail alert on a new sign-in and after recovery
+(ID-04); a cap on live sessions per account.

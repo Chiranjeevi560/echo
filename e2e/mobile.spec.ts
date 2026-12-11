@@ -218,6 +218,9 @@ test('recovery codes sign you back in on the phone', async ({ browser }) => {
   await p.getByTestId('recover').click();
   await p.getByLabel('Handle', { exact: true }).last().fill(h); await p.getByRole('textbox', { name: 'Recovery code' }).fill(codes[0]!);
   await p.getByTestId('recover-go').click();
+  const fresh = (await p.getByTestId('new-codes').innerText()).split(/\s+/).filter(Boolean); // ID-02
+  expect(fresh).toHaveLength(10); expect(fresh).not.toContain(codes[0]);
+  await p.getByTestId('saved-codes').click();
   await expect(p.getByTestId('n-you')).toBeVisible();
   await p.getByTestId('n-you').click();
   await expect(p.getByRole('heading', { name: `@${h}` })).toBeVisible();

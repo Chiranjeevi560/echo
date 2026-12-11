@@ -327,6 +327,32 @@ describe('forced races', () => {
     const r = await race(a, (c) => c.query('SELECT app.add_to_circle($1)', [h]), () => add(a, us[25]!));
     expect(r).toMatchObject({ status: 'rejected', reason: { code: 'EC005' } });
   });
+  // ID-02: two recoveries of one account at once. A third transaction holds the account's sessions, so both are stopped
+  // mid-way; the person's row lock then makes the second wait for the first and find its code replaced. Without the
+  // lock the second has already taken its own code, and the two deadlock on each other's codes (one fails, 40P01).
+  it('two recoveries of one account at once: the first wins, the second is refused cleanly', async () => {
+    const h = (s: string) => createHash('sha256').update(s).digest(), set = (p: string) => Array.from({ length: 10 }, (_, i) => h(`${p}${a}-${i}`));
+    const old = set('r'), first = set('f'), second = set('s');
+    await asUser(api, a, (c) => c.query('SELECT app.set_recovery_codes($1)', [old]));
+    await api.query("SELECT app.create_session($1,$2,'WEB')", [a, h(`race${a}`)]);
+    const hold = await owner.connect();
+    try {
+      await hold.query('BEGIN');
+      await hold.query('SELECT 1 FROM app.sessions WHERE user_id = $1 FOR UPDATE', [a]);
+      const ha = await handle(a), use = (code: Buffer, next: Buffer[]) => api.query('SELECT app.use_recovery_code($1,$2,$3) u', [ha, code, next]).then((r) => r.rows[0].u);
+      const one = Promise.allSettled([use(old[0]!, first)]);
+      await untilBlocked(owner);
+      const two = Promise.allSettled([use(old[1]!, second)]);
+      for (let i = 0; i < 500 && Number((await owner.query("SELECT count(*) n FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND datname = current_database()")).rows[0].n) < 2; i++)
+        await new Promise((r) => setTimeout(r, 10));
+      await hold.query('COMMIT');
+      const [[r1], [r2]] = await Promise.all([one, two]);
+      expect(r1).toMatchObject({ status: 'fulfilled', value: String(a) });
+      expect(r2).toEqual({ status: 'fulfilled', value: null });
+    } finally { hold.release(); }
+    const kept = (await owner.query('SELECT code_hash FROM app.recovery_codes WHERE user_id = $1', [a])).rows.map((r) => (r.code_hash as Buffer).toString('hex'));
+    expect(kept.sort()).toEqual(first.map((x) => x.toString('hex')).sort());
+  });
   it('two people can write to one audit stream at once', async () => {
     const r = await race(a, (c) => c.query('SELECT app.set_privacy($1,false)', [{ ads: true }]), () => priv(b, { ads: true }));
     expect(r.status).toBe('fulfilled');
@@ -479,10 +505,31 @@ describe('terms, recovery and moderation in the database', () => {
     const codes = Array.from({ length: 10 }, (_, i) => h(`code${i}`));
     await expect(asUser(api, a, (c) => c.query('SELECT app.set_recovery_codes($1)', [codes.slice(0, 9)]))).rejects.toThrow(/ten/);
     await asUser(api, a, (c) => c.query('SELECT app.set_recovery_codes($1)', [codes]));
-    expect((await api.query('SELECT app.use_recovery_code($1,$2) u', [await handle(b), codes[0]])).rows[0].u).toBeNull();
-    expect(Number((await api.query('SELECT app.use_recovery_code($1,$2) u', [await handle(a), codes[0]])).rows[0].u)).toBe(a);
-    expect((await api.query('SELECT app.use_recovery_code($1,$2) u', [await handle(a), codes[0]])).rows[0].u).toBeNull();
+    const fresh = Array.from({ length: 10 }, (_, i) => h(`fresh${i}`)), use = async (who: number, code: Buffer, next = fresh) =>
+      (await api.query('SELECT app.use_recovery_code($1,$2,$3) u', [await handle(who), code, next])).rows[0].u;
+    expect(await use(b, codes[0]!)).toBeNull();
+    await expect(use(a, codes[0]!, fresh.slice(0, 9))).rejects.toThrow(/ten new codes/);
+    expect(Number(await use(a, codes[0]!))).toBe(a);
+    expect(await use(a, codes[0]!)).toBeNull();
     await expect(asUser(api, b, (c) => c.query('SELECT * FROM app.recovery_codes'))).rejects.toThrow(/permission/);
+  });
+  // ID-02 (NIST SP 800-63B-4 §4.6): a recovery is a fresh start. Every session the account had ends, every old code is
+  // replaced by the ten new ones, and nobody else's sessions or codes are touched.
+  it('a used recovery code ends every session of the account and replaces all its codes', async () => {
+    const h = (s: string) => createHash('sha256').update(s).digest();
+    const old = Array.from({ length: 10 }, (_, i) => h(`o${a}-${i}`)), next = Array.from({ length: 10 }, (_, i) => h(`n${a}-${i}`));
+    await asUser(api, a, (c) => c.query('SELECT app.set_recovery_codes($1)', [old]));
+    await asUser(api, b, (c) => c.query('SELECT app.set_recovery_codes($1)', [Array.from({ length: 10 }, (_, i) => h(`b${b}-${i}`))]));
+    for (const k of ['WEB', 'MOBILE', 'EXTENSION']) await api.query('SELECT app.create_session($1,$2,$3)', [a, h(`${k}${a}`), k]);
+    await api.query("SELECT app.create_session($1,$2,'WEB')", [b, h(`web${b}`)]);
+    expect(Number((await api.query('SELECT app.use_recovery_code($1,$2,$3) u', [await handle(a), old[3], next])).rows[0].u)).toBe(a);
+    const count = async (t: string, u: number) => Number((await owner.query(`SELECT count(*) n FROM app.${t} WHERE user_id = $1`, [u])).rows[0].n);
+    expect([await count('sessions', a), await count('sessions', b), await count('recovery_codes', b)]).toEqual([0, 1, 10]);
+    const kept = (await owner.query('SELECT code_hash FROM app.recovery_codes WHERE user_id = $1', [a])).rows.map((r) => (r.code_hash as Buffer).toString('hex'));
+    expect(kept.sort()).toEqual(next.map((x) => x.toString('hex')).sort());
+    expect((await api.query('SELECT app.use_recovery_code($1,$2,$3) u', [await handle(a), old[4], next.map((x) => h(x.toString('hex')))])).rows[0].u).toBeNull();
+    expect((await owner.query("SELECT payload FROM app.audit_chain WHERE action = 'RECOVERY_CODE_USED' AND payload->>'user' = $1", [String(a)])).rows[0].payload)
+      .toEqual({ user: a, sessions_ended: 3 });
   });
   it('only moderators read the queue; one decision settles every report on the item', async () => {
     await add(a, b); await add(b, a);

@@ -16,7 +16,8 @@ const A = 'packages/shared/src/math/anomalyCusumEwma.ts', C = 'packages/shared/s
   PS = 'db/migrations/0008_push_session.sql', LDB = 'apps/mobile/src/offline/db.ts', SE = 'apps/mobile/src/session.ts',
   SSRF = 'apps/api/src/infrastructure/adapters/http/safeFetch.ts', SR = 'scripts/score-rules.ts', WSC = 'scripts/wave-score.ts', RP = 'scripts/report.ts', GS = 'e2e/global-setup.ts', CS = 'scripts/check-steps.ts', V9 = 'db/migrations/0009_deleted_sessions.sql', CWC = 'scripts/crosswalk-check.ts', MT = 'scripts/mutation-targets.ts', QR = 'scripts/quarantine.ts', PWC = 'playwright.config.ts', V10 = 'db/migrations/0010_flags_default_on.sql', V11 = 'db/migrations/0011_definer_owner.sql', ML = 'scripts/migration-lock.ts', STD = 'scripts/standards.ts', TRN = 'apps/api/src/domain/transport.ts', SEC = 'e2e/secrets.ts', SKP = 'scripts/skips.ts', SUP = 'scripts/supply-chain.ts', SG = 'scripts/security-gates.ts', V12 = 'db/migrations/0012_security_log.sql', V13 = 'db/migrations/0013_security_log_fixes.sql', V14 = 'db/migrations/0014_detection_hold_back.sql', V15 = 'db/migrations/0015_record_commit_bound.sql', CIY = '.github/workflows/ci.yml', PCH = 'scripts/hooks/pre-commit', PPH = 'scripts/hooks/pre-push', GRD = 'scripts/guards/guards.ts', RS = 'scripts/guards/ruleset.ts', RSJ = '.github/rulesets/default-branch.json', CQL = '.github/workflows/codeql.yml', DRV = '.github/workflows/dependency-review.yml', SEV = 'apps/api/src/domain/securityEvents.ts', DET = 'apps/api/src/domain/detection.ts', RES = 'apps/api/src/domain/residency.ts', KMS = 'apps/api/src/infrastructure/adapters/kms/localKms.ts', PGR = 'apps/api/src/infrastructure/adapters/pager/pagers.ts', SLOG = 'apps/api/src/infrastructure/http/securityLog.ts', POOLD = 'apps/api/src/domain/pool.ts', CK = 'apps/api/src/domain/clientKey.ts', SIG = 'scripts/secrets-ignore.ts', WRK = 'apps/api/src/infrastructure/adapters/postgres/worker.ts', ING = 'apps/api/src/modules/ingestion/http.ts',
   RAP = 'db/test/reaper.ts', MS = 'scripts/matrix-score.ts', PGT = 'db/test/pg.ts', DEMO = 'apps/api/src/domain/demo.ts', DEMOH = 'apps/api/src/modules/demo/http.ts', DSEED = 'db/demo.ts', IDH = 'apps/api/src/modules/identity/http.ts', DBAR = 'apps/mobile/src/DemoBar.tsx', FID = 'e2e/fidelity.ts',
-  CT = 'packages/shared/src/contracts/api.ts', LK = 'apps/mobile/src/look.tsx', TH = 'apps/mobile/src/theme.ts', WEB = 'apps/web/src/app.ts', CSS = 'apps/web/src/app.css', SWF = 'apps/web/src/sw.ts', BLD = 'apps/web/build.ts';
+  CT = 'packages/shared/src/contracts/api.ts', LK = 'apps/mobile/src/look.tsx', TH = 'apps/mobile/src/theme.ts', WEB = 'apps/web/src/app.ts', CSS = 'apps/web/src/app.css', SWF = 'apps/web/src/sw.ts', BLD = 'apps/web/build.ts',
+  V16 = 'db/migrations/0016_session_controls.sql', DLB = 'apps/api/src/domain/deviceLabel.ts', CTXH = 'apps/api/src/infrastructure/http/context.ts';
 /* An entry is [file, text, replacement] and, for code only a browser test can reach (the web app), a fourth item:
    the Playwright test names (a -g pattern) that must catch it. Those run in Chromium after a fresh web build. */
 const M: ([string, string, string] | [string, string, string, string])[] = [
@@ -37,7 +38,7 @@ const M: ([string, string, string] | [string, string, string, string])[] = [
   [V, 'CREATE POLICY own ON app.user_behavior_events FOR SELECT TO echo_authenticated USING (user_id = app.uid())', 'CREATE POLICY own ON app.user_behavior_events FOR SELECT TO echo_authenticated USING (true)'],
   [T, 'i.owner_id = thread_messages.user_id AND i.member_id = app.uid()', 'i.member_id = thread_messages.user_id AND i.owner_id = app.uid()'], [T, 'AND EXISTS (SELECT 1 FROM app.published_cards p WHERE p.entity_id = thread_messages.entity_id)', ''],
   // add_to_circle is redefined in 0004, so its limits are broken there; the 0002 version no longer runs.
-  [F, '>= 25 THEN', '>= 99 THEN'], [F, "PERFORM 1 FROM app.users WHERE user_id = app.uid() FOR UPDATE;\n  SELECT user_id INTO m", 'SELECT user_id INTO m'], [T, 'coalesce(prev, 0) * (1', '0 * (1'], [T, 'AND kind = p_kind AND expires_at', 'AND expires_at'], [T, 'CHECK (adult)', ''], [T, "interval '300 seconds'", "interval '9000 seconds'"],
+  [F, '>= 25 THEN', '>= 99 THEN'], [F, "PERFORM 1 FROM app.users WHERE user_id = app.uid() FOR UPDATE;\n  SELECT user_id INTO m", 'SELECT user_id INTO m'], [T, 'coalesce(prev, 0) * (1', '0 * (1'], [T, 'AND kind = p_kind AND expires_at', 'AND expires_at'], [T, 'CHECK (adult)', ''], [V16, "interval '300 seconds'", "interval '9000 seconds'"],
   [R, "set_config('app.current_user_id', $1, true)", "set_config('app.current_user_id', $1, false)"], [R, "await c.query('SET LOCAL ROLE echo_authenticated')", "await c.query('SET ROLE echo_authenticated')"],
   [S, "(r.kind !== 'WEB') === Boolean(bearer)", 'true'], [S, 'from ? from !== origin : Boolean(req.headers.cookie)', 'false'], [S, 'from ? from !== origin : Boolean(req.headers.cookie)', 'from ? from !== origin : false'], [S, 'cfg.stepUp && !req.session.fresh', 'false'], [S, "req.session.kind === 'EXTENSION' && !cfg.extension", 'false'], [S, "    if (!req.session) {\n", '    if (false) {\n'], [S, 'const who = req.session ?', 'const who = false ?'],
   [H, 'req.query.state !== f.state', 'false'], [H, 'claims.nonce !== f.nonce', 'false'], [OIDC, 'audience: c.clientId, ', ''], [H, '|| !recent', ''], [H, 'Number(known) !== s.userId ||', ''], [OIDC, 'code_verifier: verifier', "code_verifier: ''"], [H, 'if (devAuth) app.post', 'app.post'],
@@ -52,9 +53,9 @@ const M: ([string, string, string] | [string, string, string, string])[] = [
   // Sprint 1 (ADR 0005): terms, recovery codes, moderation, retention jobs, export, operations.
   [N, 'IF p_terms IS NULL OR p_terms < 1 THEN', 'IF false THEN'], [N, 'WHERE user_id = app.uid() AND terms_version < p_version', 'WHERE user_id = app.uid()'],
   [N, 'IF cardinality(p_hashes) <> 10 THEN', 'IF false THEN'], [N, 'DELETE FROM app.recovery_codes WHERE user_id = app.uid();\n  INSERT', 'INSERT'],
-  [N, 'WHERE x.handle = p_handle AND r.user_id = x.user_id', 'WHERE r.user_id = x.user_id'],
-  [N, 'DELETE FROM app.recovery_codes r USING app.users x WHERE x.handle = p_handle AND r.user_id = x.user_id AND r.code_hash = p_hash RETURNING r.user_id INTO u;',
-    'SELECT r.user_id INTO u FROM app.recovery_codes r JOIN app.users x ON r.user_id = x.user_id WHERE x.handle = p_handle AND r.code_hash = p_hash;'],
+  // app.use_recovery_code is re-created in 0016 (ID-02): its code must be the handle's own, and a missing code signs no one in.
+  [V16, 'DELETE FROM app.recovery_codes r WHERE r.user_id = u AND r.code_hash = p_hash', 'DELETE FROM app.recovery_codes r WHERE r.code_hash = p_hash'],
+  [V16, '  IF used IS NULL THEN RETURN NULL; END IF;\n', ''],
   [X, "IF NOT app.is_moderator() THEN RAISE EXCEPTION 'moderators only' USING ERRCODE = '42501'; END IF;\n  IF p_limit", 'IF p_limit'],
   [N, "IF NOT app.is_moderator() THEN RAISE EXCEPTION 'moderators only' USING ERRCODE = '42501'; END IF;\n  SELECT * INTO r", 'SELECT * INTO r'],
   [X, 'AND r.target_user_id IS DISTINCT FROM app.uid()', ''], [N, 'IF r.target_user_id = app.uid() THEN', 'IF false THEN'],
@@ -65,7 +66,7 @@ const M: ([string, string, string] | [string, string, string, string])[] = [
   [V12, "WHERE received_at < now() - interval '13 months' LIMIT lim", 'LIMIT lim'], [V12, 'WHERE d.draft_day < (now() AT TIME ZONE u.zone)::date LIMIT lim', 'LIMIT lim'],
   [V12, "FROM app.sessions WHERE expires_at < now() LIMIT lim", 'FROM app.sessions LIMIT lim'], [V12, 'CASE WHEN n >= lim THEN now() ELSE now() + every END', 'now() + every'],
   [V12, 'lim constant integer := 10000', 'lim constant integer := 100000'], [N, 'next_run = now() + least(', 'next_run = now() - least('],
-  [V13, "'blocks', (SELECT", "'blockz', (SELECT"], [V13, 'WHERE r.reporter_id = me.id', 'WHERE r.target_user_id = me.id'],
+  [V16, "'blocks', (SELECT", "'blockz', (SELECT"], [V16, 'WHERE r.reporter_id = me.id', 'WHERE r.target_user_id = me.id'],
   [W, "await c.query('ROLLBACK TO SAVEPOINT job');", ''], [W, "await c.query('SELECT app.job_failed($1,$2)', [name, (e as Error).message]);", ''],
   [MAIN, '  await worker?.stop();\n  await app.close();\n', ''], [MAIN, 'process.once(s, () => void shutdown(s))', 'void s'],
   [MAIN, "const worker = process.env.ECHO_WORKER === '0' ? null : startWorker(pool, app.log, 60_000, push, { pager, rota });", 'const worker = null as null | { stop(): Promise<void> };'],
@@ -419,7 +420,7 @@ const M: ([string, string, string] | [string, string, string, string])[] = [
   [V15, 'IF (p_ip IS NOT NULL OR p_agent IS NOT NULL) AND p_key_day', 'IF false AND p_key_day'],
   [V14, "IF now_ - f < interval '5 minutes' THEN RETURN; END IF;", ''], [V14, 'UPDATE app.security_detection SET detected_to = t;', ''],
   [V12, 'WHERE e.subject = app.security_subject() ORDER BY', 'WHERE true ORDER BY'],
-  [V13, "FROM app.security_events e WHERE e.subject = app.security_subject()))", 'FROM app.security_events e WHERE true))'],
+  [V16, "FROM app.security_events e WHERE e.subject = app.security_subject()))", 'FROM app.security_events e WHERE true))'],
   [V12, 'SELECT CASE WHEN app.uid() IS NOT NULL AND current_setting', 'SELECT CASE WHEN current_setting'],
   [V12, "p_to - p_from > interval '31 days'", "p_to - p_from > interval '62 days'"], [V12, "length(trim(coalesce(p_reason, ''))) < 10", "length(trim(coalesce(p_reason, ''))) < 1"],
   [V12, "+ interval '1 month') <= p_cut LOOP", "+ interval '1 month') <= p_cut + interval '1 month' LOOP"],
@@ -441,7 +442,7 @@ const M: ([string, string, string] | [string, string, string, string])[] = [
   [SEV, "'RATE_LIMITED', 'UNAUTHENTICATED', 'FORBIDDEN', 'BAD_ORIGIN', 'PLAIN_HTTP_REFUSED']);", "'RATE_LIMITED', 'UNAUTHENTICATED', 'FORBIDDEN', 'BAD_ORIGIN', 'PLAIN_HTTP_REFUSED', 'SIGN_IN_FAILED']);"],
   [V15, "IF p_repeats IS NULL OR (p_repeats <> 1 AND p_type NOT IN", "IF p_repeats IS NULL OR (false AND p_type NOT IN"],
   [V14, 'sum(e.repeats)::integer', 'count(*)::integer'],
-  [V13, "'at', e.occurred_at, 'repeats', e.repeats)", "'at', e.occurred_at)"],
+  [V16, "'at', e.occurred_at, 'repeats', e.repeats)", "'at', e.occurred_at)"],
   [V13, 'ALTER DEFAULT PRIVILEGES REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;', ''],
   [V15, "p_key_day IS DISTINCT FROM (t AT TIME ZONE 'UTC')::date", 'p_key_day IS DISTINCT FROM t::date'],
   [PGT, ' -c timezone=${PG_TIMEZONE}', ''],
@@ -550,6 +551,29 @@ const M: ([string, string, string] | [string, string, string, string])[] = [
   [V15, 'IF cur = 0 OR cur > bound THEN', 'IF false THEN'], [V15, 'IF cur = 0 OR cur > bound THEN', 'IF cur = 0 THEN'],
   [V15, 'IF cur = 0 OR cur > bound THEN', 'IF cur > bound THEN'], [V15, "PERFORM pg_catalog.set_config('transaction_timeout', '0', true);", ''],
   [V15, 'CHECK (commit_within_ms BETWEEN 100 AND 25000)', 'CHECK (commit_within_ms BETWEEN 100 AND 60000)'],
+  // ID-01 and ID-02 (migration 0016): the sign-in list, ending sessions, and recovery as a fresh start.
+  [V16, 's.user_id = app.uid() AND s.expires_at > now()\n  ORDER BY', 's.expires_at > now()\n  ORDER BY'],
+  [V16, 'ORDER BY s.session_id = p_current DESC, ', 'ORDER BY '],
+  [V16, "s.last_used_at < now() - interval '5 minutes'", 'true'],
+  [V16, 'UPDATE app.sessions s SET last_used_at = now() WHERE', 'UPDATE app.sessions s SET last_used_at = s.last_used_at WHERE'],
+  [V16, 'WHERE session_id = p_session AND user_id = app.uid() RETURNING kind', 'WHERE session_id = p_session RETURNING kind'],
+  [V16, "  IF p_session = p_current THEN RAISE EXCEPTION 'CURRENT_SESSION' USING ERRCODE = 'EC007'; END IF;\n", ''],
+  [V16, 'DELETE FROM app.sessions WHERE user_id = app.uid() AND session_id <> p_current;', 'DELETE FROM app.sessions WHERE user_id = app.uid();'],
+  [V16, 'DELETE FROM app.sessions WHERE user_id = app.uid() AND session_id <> p_current;', 'DELETE FROM app.sessions WHERE session_id <> p_current;'],
+  [V16, 'coalesce(cardinality(p_new), 0) <> 10', 'false'],
+  [V16, ' WHERE x.handle = p_handle FOR UPDATE;', ' WHERE x.handle = p_handle;'],
+  [V16, '  DELETE FROM app.sessions s WHERE s.user_id = u;\n', ''],
+  [V16, '  DELETE FROM app.recovery_codes r WHERE r.user_id = u;\n', ''],
+  [V16, "'device', s.label, ", ''],
+  [H, "'/v1/auth/sessions/:id', { config: { stepUp: true, rate: 'privacy' }, schema", "'/v1/auth/sessions/:id', { config: { rate: 'privacy' }, schema"],
+  [H, "'/v1/auth/sessions/revoke-others', { config: { stepUp: true, rate: 'account' } }", "'/v1/auth/sessions/revoke-others', { config: { rate: 'account' } }"],
+  [H, "if (!ok) throw new HttpError(404, 'NOT_FOUND');", ''],
+  [H, 'return { token, codes };', 'return { token };'], [H, 'return { ok: true, codes };', 'return { ok: true };'],
+  [S, "EC007: [409, 'CURRENT_SESSION'],", ''],
+  [SEV, "'DELETE /v1/auth/sessions/:id': ['SESSION_REVOKED', null],", ''], [SEV, "'POST /v1/auth/sessions/revoke-others': ['SESSION_REVOKED', null],", ''],
+  [CTXH, "deviceLabel(kind, req.headers['user-agent'])", 'null'],
+  [DLB, '?? first(ua, NATIVE)', ''], [DLB, "if (browser && system) return `${browser} on ${system}`;", ''],
+  [DLB, "[/\\bEdg(?:e|A|iOS)?\\//, 'Edge'], ", ''],
 ];
 // Vitest leaves apps/mobile out (vitest.config.ts) and no Vitest test imports it, so a mutation inside the phone app
 // can only be caught by the phone's Jest suite; skipping Vitest for those saves minutes without losing a catch.

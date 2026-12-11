@@ -2,7 +2,7 @@ import { FlashList } from '@shopify/flash-list';
 import * as Haptics from 'expo-haptics';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Linking, Pressable, Share, StyleSheet, Text, TextInput, View } from 'react-native';
-import { PURPOSES as SHARED_PURPOSES, REPORT_LABELS, REPORT_REASONS, type Draft as SharedDraft, type DraftsResponse, type FeedItem, type FeedResponse, type LogItem, type Me, type Message, type Person, type Privacy, type SafetyLists } from '@echo/shared/contracts';
+import { PURPOSES as SHARED_PURPOSES, REPORT_LABELS, REPORT_REASONS, type Draft as SharedDraft, type DraftsResponse, type FeedItem, type FeedResponse, type LogItem, type Me, type Message, type Person, type Privacy, type SafetyLists, type SignedInSessions } from '@echo/shared/contracts';
 import { api, API_URL, ApiError, explain, track, withStepUp } from './api';
 import { confirmIdentity } from './biometric';
 import { capture } from './capture';
@@ -311,7 +311,9 @@ function Appearance() {
     </Panel>
   );
 }
-const getCircle = () => Promise.all([api<{ people: Person[] }>('GET', '/v1/circle'), api<SafetyLists>('GET', '/v1/safety')]).then(([c, safety]) => ({ ...c, safety }));
+const getCircle = () => Promise.all([api<{ people: Person[] }>('GET', '/v1/circle'), api<SafetyLists>('GET', '/v1/safety'), api<SignedInSessions>('GET', '/v1/auth/sessions')])
+  .then(([c, safety, s]) => ({ ...c, safety, sessions: s.sessions ?? [] }));
+const KIND_LABEL = { WEB: 'Web browser', MOBILE: 'Echo app', EXTENSION: 'Echo extension' } as const;
 export function You({ ctx }: { ctx: Ctx }) {
   const [r, reload, , failed] = useLoad(getCircle, ctx), [add, setAdd] = useState(''), [confirm, setConfirm] = useState(false), [codes, setCodes] = useState<string[] | null>(null), [reporting, setReporting] = useState<ReportTarget>(null), [open, setOpen] = useState<number | null>(null), toast = useToast(), t = useTheme();
   const [remind, setRemind] = useState<boolean | null>(null);
@@ -376,6 +378,20 @@ export function You({ ctx }: { ctx: Ctx }) {
         )}
       </Panel>
       <Appearance />
+      {/* ID-01: where this account is signed in, and signing any of it out (after confirming it is you, ASVS 5.0 7.5.2). */}
+      {r && r.sessions.length > 0 && <Panel>
+        <T kind="h2">Where you are signed in</T>
+        {r.sessions.map((x) => (
+          <View key={x.id} testID={`signin-${x.id}`} style={[st.row, { borderTopWidth: StyleSheet.hairlineWidth, borderColor: t.line, paddingTop: 10 }]}>
+            <View style={{ flex: 1 }}><T>{x.label ?? KIND_LABEL[x.kind]}</T><T kind="small" muted>{x.current ? 'This phone' : `Last used ${new Date(x.lastUsedAt).toLocaleDateString()}`}</T></View>
+            {!x.current && <Btn small quiet label="Sign out" a11y={`Sign out ${x.label ?? KIND_LABEL[x.kind]}`} onPress={() => guarded('Confirm it is you to sign out a device', async () => {
+              await withStepUp(() => api('DELETE', `/v1/auth/sessions/${x.id}`)); await reload(); toast('Signed out there'); })} />}
+          </View>
+        ))}
+        {r.sessions.some((x) => !x.current) && <Btn quiet testID="signout-others" label="Sign out everywhere else" onPress={() => guarded('Confirm it is you to sign out everywhere else', async () => {
+          const { ended } = await withStepUp(() => api<{ ended: number }>('POST', '/v1/auth/sessions/revoke-others', {})); await reload();
+          toast(ended === 1 ? 'Signed out 1 other session' : `Signed out ${ended} other sessions`); })} />}
+      </Panel>}
       <Panel>
         <T kind="h2">Account</T>
         <Btn quiet testID="export" label="Share a copy of my data" onPress={() => guarded('Confirm it is you to export your data', async () => { const data = await withStepUp(() => api('GET', '/v1/export')); await Share.share({ title: 'echo-data.json', message: JSON.stringify(data, null, 2) }); })} />

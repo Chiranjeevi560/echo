@@ -35,7 +35,10 @@ const ROUTES: Record<string, [SecurityEventType, SecurityEventType | null]> = {
   'POST /v1/auth/passkey/add/verify': ['PASSKEY_ADDED', null],
   'POST /v1/auth/recovery': ['RECOVERY_REGENERATED', null],
   'POST /v1/auth/logout': ['SIGN_OUT', null],
-  'DELETE /v1/devices/:id': ['SESSION_REVOKED', null],
+  // ID-01: ending sign-in sessions. Unlinking an analytics device (DELETE /v1/devices/:id) ends no session, so it is
+  // not logged as one; it stays in the audit chain (DEVICES, UNLINK).
+  'DELETE /v1/auth/sessions/:id': ['SESSION_REVOKED', null],
+  'POST /v1/auth/sessions/revoke-others': ['SESSION_REVOKED', null],
   'POST /v1/extension/token': ['EXTENSION_TOKEN', null],
   'DELETE /v1/me': ['ACCOUNT_DELETED', null],
   'GET /v1/export': ['EXPORT', null],

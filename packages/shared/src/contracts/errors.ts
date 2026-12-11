@@ -7,7 +7,7 @@ export const ERRORS = {
   NO_SUCH_PERSON: 'No one has that handle.', CIRCLE_FULL: 'Your circle is full at 25 people.', DRAFT_NOT_FOUND: 'That draft is gone.', PASSKEY_REJECTED: 'That passkey did not work.',
   WRONG_PASSKEY: 'That passkey belongs to another account.', FLOW_EXPIRED: 'That took too long. Start again.', FORBIDDEN: 'You cannot do that.', NOT_FOUND: 'That is gone.',
   STEP_UP: 'For your safety, confirm it is you, then try again.', STEP_UP_FAILED: 'That did not confirm it is you. Try again.',
-  RECOVERY_REJECTED: 'That handle and code do not match an unused recovery code.', TERMS: 'Accept the community guidelines and terms to continue.',
+  RECOVERY_REJECTED: 'That handle and code do not match an unused recovery code.', CURRENT_SESSION: 'This is the device you are using. Use Sign out instead.', TERMS: 'Accept the community guidelines and terms to continue.',
   PHONE_STEP_UP: 'To confirm it is you, sign out and sign in again, then try within five minutes.', BAD_REQUEST: 'Check what you entered and try again.',
   BAD_ORIGIN: 'That request came from somewhere Echo does not trust.', OAUTH_REJECTED: 'Your provider did not confirm the sign-in. Try again.',
   BLOCKED: 'That looks private, so nothing was stored.', IDEMPOTENCY_REUSED: 'That request key was already used for something else.',

@@ -16,5 +16,6 @@
   "optional/pgvector_definer_owner.sql": "f7c6a245a41ea44de55ed9e3ff18e3b099331a684cb6bda1d0f058749f011300",
   "0013_security_log_fixes.sql": "fc7d008bb3c3b5ffdd02c390d9a8905fd30223d4be7b2755e200167fb5d8002c",
   "0014_detection_hold_back.sql": "d4cf820894b8c100d7309443083e86dbd1e9adfa6b2df1fbdd7f8709bfffe9f0",
-  "0015_record_commit_bound.sql": "58fe6a156f4331bf58ff50575923bb7a927bec9b801f1476356536e18b132ec5"
+  "0015_record_commit_bound.sql": "58fe6a156f4331bf58ff50575923bb7a927bec9b801f1476356536e18b132ec5",
+  "0016_session_controls.sql": "792cc07e7d6fd4904de7890cf1d1ca797829e8a76eb09832b23dbe91ae76676f"
 }

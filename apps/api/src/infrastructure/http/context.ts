@@ -4,6 +4,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import { TERMS_VERSION } from '../../../../../packages/shared/src/contracts/api.ts';
 import type { DatabasePort, DemoSeedPort, KmsPort, OAuthProviderPort, PagerPort, PasskeyPort, Sql } from '../../application/ports.ts';
 import type { DemoClock } from '../../domain/demo.ts';
+import { deviceLabel, type SessionKind } from '../../domain/deviceLabel.ts';
 import type { PgPool } from '../adapters/postgres/database.ts';
 import type { DeprecationNotice } from './deprecation.ts';
 
@@ -34,7 +35,7 @@ export interface Options {
 /** What every HTTP module receives: the options plus the ports built from them in server.ts. */
 export interface Deps extends Options { db: DatabasePort; passkeys: PasskeyPort; oidc: OAuthProviderPort | null; kms: KmsPort;
   /** Demo mode only: fills the sample world around an account made by development sign-in. */ welcome?: (userId: number) => Promise<void> }
-export interface Session { userId: number; sessionId: number; kind: 'WEB' | 'EXTENSION' | 'MOBILE'; fresh: boolean; tokenHash: Buffer }
+export interface Session { userId: number; sessionId: number; kind: SessionKind; fresh: boolean; tokenHash: Buffer }
 /** An error with an HTTP status and a code from the shared list; sent as { error, message } (D01-08). */
 export class HttpError extends Error {
   status: number; extra: Record<string, unknown>;
@@ -89,9 +90,14 @@ export const SIGNUP = {
 };
 export const SIGNUP_REQUIRED = ['handle', 'country', 'adult', 'terms'];
 export const MOBILE_SIGNUP = { ...SIGNUP, client: { const: 'mobile' } };
-export async function startSession(db: Sql, rep: FastifyReply, userId: number): Promise<void> {
+/** Starts a session of `kind` for `userId`, labelled from the request's User-Agent (ID-01), and returns its token. */
+export async function newSession(db: Sql, req: FastifyRequest, userId: number, kind: SessionKind): Promise<string> {
   const token = secret();
-  await db.query("SELECT app.create_session($1,$2,'WEB')", [userId, hash(token)]);
+  await db.query('SELECT app.create_session($1,$2,$3,$4)', [userId, hash(token), kind, deviceLabel(kind, req.headers['user-agent'])]);
+  return token;
+}
+export async function startSession(db: Sql, rep: FastifyReply, userId: number): Promise<void> {
+  const token = await newSession(db, rep.request, userId, 'WEB');
   rep.request.securityUser = userId;
   setCookie(rep, SESSION_COOKIE, token, 30 * 86_400);
 }

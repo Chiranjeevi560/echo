@@ -1,4 +1,4 @@
-import { COUNTRY_HINT, countryProblem, DEMO_LABEL, DEMO_TIMES, ERROR_TEXT, errorText, HANDLE_HINT, handleProblem, PURPOSES, REPORT_LABELS, REPORT_REASONS, TERMS_VERSION, type Draft, type ModReport, type FeedItem, type Me, type Message, type Privacy, type SafetyLists } from '../../../packages/shared/src/contracts/api.ts';
+import { COUNTRY_HINT, countryProblem, DEMO_LABEL, DEMO_TIMES, ERROR_TEXT, errorText, HANDLE_HINT, handleProblem, PURPOSES, REPORT_LABELS, REPORT_REASONS, TERMS_VERSION, type Draft, type ModReport, type FeedItem, type Me, type Message, type Privacy, type RecoveryUsed, type SafetyLists, type SignedInSessions } from '../../../packages/shared/src/contracts/api.ts';
 import { api, ApiError, explain, passkeyAssert, passkeyRegister, passkeysWork, setTelemetry, track } from './api.ts';
 
 type Item = FeedItem;
@@ -166,10 +166,14 @@ async function signIn(): Promise<void> {
 }
 function recover(): void {
   dialog('Use a recovery code', (close) => [h('form', { class: 'stack', onsubmit: (e: Event) => { e.preventDefault(); void act(async () => {
-    await api('POST', '/v1/auth/recovery/use', { handle: val('r-handle'), code: val('r-code') }); close(); await boot();
-    toast('Signed in. Add a new passkey in You, then make new recovery codes.');
+    const { codes } = await api<RecoveryUsed>('POST', '/v1/auth/recovery/use', { handle: val('r-handle'), code: val('r-code') }); close(); await boot();
+    // ID-02: the old codes and every other sign-in ended; the new codes are shown this once.
+    showCodes(codes, 'You are signed in here and signed out everywhere else. Your old recovery codes no longer work: these ten replace them. Keep them somewhere safe, they are shown only now. Then add a new passkey in You.');
   }); } }, field('r-handle', 'Handle', { required: true, autocapitalize: 'none' }), field('r-code', 'Recovery code', { required: true, autocapitalize: 'characters', placeholder: 'XXXX-XXXX-XXXX-XXXX' }),
     h('p', { class: 'muted small' }, 'Each code works once.'), h('div', { class: 'two' }, btn('Cancel', close, 'btn quiet'), h('button', { class: 'btn', id: 'r-go' }, 'Sign in')))]);
+}
+function showCodes(codes: string[], intro: string): void {
+  dialog('Your recovery codes', (close) => [h('p', {}, intro), h('ol', { class: 'codes', id: 'codes' }, ...codes.map((c) => h('li', {}, c))), btn('I saved them', close)]);
 }
 /* Shown when the terms changed since this person last accepted them. */
 function terms(): void {
@@ -419,8 +423,12 @@ async function moderation(): Promise<HTMLElement> {
         btn('Dismiss', decide(r, 'DISMISS'), 'btn quiet sm', { 'aria-label': `Dismiss report ${r.id}` })))))
       : h('p', { class: 'muted' }, 'Nothing to review.'));
 }
+const KIND_LABEL = { WEB: 'Web browser', MOBILE: 'Echo app', EXTENSION: 'Echo extension' } as const;
+const day = (iso: string): string => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 async function you(isStale: () => boolean = () => false): Promise<Kid[]> {
-  const [{ people }, safety, mod] = await Promise.all([api<{ people: { id: number; handle: string; seesMe: boolean; iSee: boolean }[] }>('GET', '/v1/circle'), api<SafetyLists>('GET', '/v1/safety'), me!.moderator ? moderation() : null]);
+  const [{ people }, safety, mod, { sessions }] = await Promise.all([api<{ people: { id: number; handle: string; seesMe: boolean; iSee: boolean }[] }>('GET', '/v1/circle'), api<SafetyLists>('GET', '/v1/safety'),
+    me!.moderator ? moderation() : null, api<SignedInSessions>('GET', '/v1/auth/sessions')]);
+  const others = sessions.filter((x) => !x.current);
   if (isStale()) return [];
   return [h('h1', {}, `@${me!.handle}`), mod,
     h('section', { class: 'panel', 'aria-label': 'Circle' }, h('h2', {}, 'Who sees your cards'), h('form', { class: 'row', onsubmit: (e: Event) => { e.preventDefault(); void act(async () => {
@@ -448,6 +456,15 @@ async function you(isStale: () => boolean = () => false): Promise<Kid[]> {
         store('theme', k); applyTheme();
         for (const b of (e.currentTarget as HTMLElement).parentElement!.children) b.setAttribute('aria-pressed', String(b === e.currentTarget));
       } }, l)))),
+    // ID-01: where this account is signed in, and signing any of it out (after a fresh sign-in, ASVS 5.0 7.5.2).
+    h('section', { class: 'panel', 'aria-label': 'Where you are signed in' }, h('h2', {}, 'Where you are signed in'),
+      h('ul', { class: 'list', id: 'signins' }, ...sessions.map((x) => h('li', {}, h('div', {}, x.label ?? KIND_LABEL[x.kind], h('p', { class: 'muted small' }, x.current ? 'This device' : `Last used ${day(x.lastUsedAt)}`)),
+        x.current ? null : btn('Sign out', async () => { await withStepUp(() => api('DELETE', `/v1/auth/sessions/${x.id}`)); await render(); toast('Signed out there'); }, 'btn quiet sm',
+          { 'aria-label': `Sign out ${x.label ?? KIND_LABEL[x.kind]}` })))),
+      others.length > 0 && btn('Sign out everywhere else', async () => {
+        const { ended } = await withStepUp(() => api<{ ended: number }>('POST', '/v1/auth/sessions/revoke-others', {})); await render();
+        toast(ended === 1 ? 'Signed out 1 other session' : `Signed out ${ended} other sessions`);
+      }, 'btn quiet', { id: 'signout-others' })),
     h('section', { class: 'panel', 'aria-label': 'Account' }, h('h2', {}, 'Account'),
       btn('Download my data', async () => {
         const data = await withStepUp(() => api('GET', '/v1/export')), a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })), download: 'echo-data.json' }) as HTMLAnchorElement;
@@ -460,8 +477,7 @@ async function you(isStale: () => boolean = () => false): Promise<Kid[]> {
       passkeysWork() && btn('Add a passkey', async () => { await withStepUp(() => passkeyRegister({}, 'add')); toast('Passkey added'); }, 'btn quiet'),
       btn('Recovery codes', async () => {
         const { codes } = await withStepUp(() => api<{ codes: string[] }>('POST', '/v1/auth/recovery', {}));
-        dialog('Your recovery codes', (close) => [h('p', {}, 'If you lose every passkey, one of these signs you in. Each works once. Keep them somewhere safe: they are shown only now, and any older codes no longer work.'),
-          h('ol', { class: 'codes', id: 'codes' }, ...codes.map((c) => h('li', {}, c))), btn('I saved them', close)]);
+        showCodes(codes, 'If you lose every passkey, one of these signs you in. Each works once. Keep them somewhere safe: they are shown only now, and any older codes no longer work.');
       }, 'btn quiet'),
       btn('Sign out', signOut, 'btn quiet'),
       btn('Delete account', () => { dialog('Delete your account?', (close) => [h('p', {}, 'This deletes your cards, log, activity and messages. It cannot be undone.'), h('div', { class: 'two' }, btn('Keep account', close, 'btn quiet'),

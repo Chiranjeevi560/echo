@@ -267,6 +267,104 @@ describe('sessions', () => {
     for (const u of ['/v1/capture', '/v1/events', '/v1/extension/token', '/v1/auth/stepup/passkey', '/v1/drafts/1/publish']) expect((await call('POST', u, {}, {})).status).toBe(401);
   });
 });
+// ID-01 and ID-02 (NIST SP 800-63B-4 §4.2 and 4.6, OWASP ASVS 5.0 7.4 and 7.5.2): see where you are signed in, end any
+// one of those sessions or all but this one after a fresh sign-in, and a recovery code ends every other session.
+describe('ID-01 and ID-02: session controls', () => {
+  const FIREFOX_MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14.5; rv:133.0) Gecko/20100101 Firefox/133.0';
+  const CHROME_WIN = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+  const bearer = (t: string) => ({ authorization: `Bearer ${t}`, origin: '' });
+  const stale = (u: U) => owner.query("UPDATE app.sessions SET auth_at = now() - interval '301 seconds' WHERE user_id=$1", [u.id]);
+  /** A second sign-in of `u`: a phone, as the database's own sign-in function starts one, so the test knows its token. */
+  const phone = async (u: U) => {
+    const t = randomBytes(32).toString('base64url');
+    await owner.query("SELECT app.create_session($1,$2,'MOBILE','Echo app on Android')", [u.id, createHash('sha256').update(t).digest()]);
+    return t;
+  };
+  const list = async (ck: Record<string, string>, h: Record<string, string> = {}) => (await call('GET', '/v1/auth/sessions', ck, undefined, h)).body.sessions as
+    { id: number; kind: string; label: string | null; current: boolean; createdAt: string; lastUsedAt: string; expiresAt: string }[];
+  const web = async () => {
+    const handle = `w_${++n}`, r = await call('POST', '/v1/dev/session', {}, { handle, country: 'IN', adult: true, terms: 1 }, { 'user-agent': FIREFOX_MAC });
+    return { handle, id: r.body.userId as number, ck: { [S]: r.cookies[S]! } };
+  };
+
+  it('lists where you are signed in, this device first, with a coarse label and never the User-Agent or address', async () => {
+    const a = await web(), other = await web();
+    const ext = (await call('POST', '/v1/extension/token', a.ck, undefined, { 'user-agent': CHROME_WIN })).body.token as string;
+    const tel = await phone(a);
+    const s = await list(a.ck);
+    expect(s).toHaveLength(3);
+    expect(s[0]).toMatchObject({ kind: 'WEB', label: 'Firefox on macOS', current: true });
+    expect(s.slice(1).map((x) => [x.kind, x.label, x.current]).sort()).toEqual([['EXTENSION', 'Echo extension in Chrome', false], ['MOBILE', 'Echo app on Android', false]]);
+    for (const x of s) expect(Date.parse(x.expiresAt)).toBeGreaterThan(Date.parse(x.createdAt));
+    expect((await list(other.ck)).map((x) => x.label)).toEqual(['Firefox on macOS']); // only your own
+    const exported = (await call('GET', '/v1/export', a.ck)).body.sessions as { device: string | null; last_used_at: string }[];
+    expect(exported.map((x) => x.device).sort()).toEqual(['Echo app on Android', 'Echo extension in Chrome', 'Firefox on macOS']);
+    const cols = (await owner.query('SELECT to_jsonb(s)::text j FROM app.sessions s WHERE user_id = $1', [a.id])).rows.map((r) => r.j as string).join(' ');
+    expect(cols).not.toMatch(/Mozilla|Gecko|AppleWebKit|133\.0|131\.0|127\.0\.0\.1/);
+    // The phone sees the same list with itself first; the extension cannot read it at all.
+    expect((await list({}, bearer(tel)))[0]).toMatchObject({ kind: 'MOBILE', current: true });
+    expect((await call('GET', '/v1/auth/sessions', {}, undefined, { authorization: `Bearer ${ext}`, origin: 'chrome-extension://abc' })).status).toBe(403);
+    expect((await call('GET', '/v1/auth/sessions')).status).toBe(401);
+  });
+  it('ends one session after a fresh sign-in; another person\'s session id is "not found" and stays signed in', async () => {
+    const a = await web(), b = await web(), tel = await phone(a), theirs = await phone(b);
+    const telId = (await list(a.ck)).find((x) => !x.current)!.id, theirId = (await list({}, bearer(theirs)))[0]!.id, mine = (await list(a.ck))[0]!.id;
+    await stale(a);
+    expect((await call('DELETE', `/v1/auth/sessions/${telId}`, a.ck)).body.error).toBe('STEP_UP');
+    await owner.query('UPDATE app.sessions SET auth_at = now() WHERE user_id=$1', [a.id]);
+    expect((await call('DELETE', `/v1/auth/sessions/${theirId}`, a.ck)).body.error).toBe('NOT_FOUND');
+    expect((await call('GET', '/v1/me', {}, undefined, bearer(theirs))).status).toBe(200);
+    expect((await call('DELETE', `/v1/auth/sessions/${mine}`, a.ck)).body.error).toBe('CURRENT_SESSION');
+    expect((await call('DELETE', `/v1/auth/sessions/${telId}`, a.ck)).status).toBe(200);
+    expect((await call('GET', '/v1/me', {}, undefined, bearer(tel))).status).toBe(401);
+    expect((await call('DELETE', `/v1/auth/sessions/${telId}`, a.ck)).body.error).toBe('NOT_FOUND');
+    expect((await call('DELETE', '/v1/auth/sessions/x', a.ck)).status).toBe(400);
+    expect((await list(a.ck)).map((x) => x.current)).toEqual([true]);
+    expect((await owner.query("SELECT payload FROM app.audit_chain WHERE action = 'SESSION_REVOKED' AND actor_id = $1", [a.id])).rows).toEqual([{ payload: { session: telId, kind: 'MOBILE' } }]);
+  });
+  it('"sign out everywhere else" ends every other session, its pushes with it, and keeps this one', async () => {
+    const a = await web(), b = await web(), tel = await phone(a), keep = await phone(b);
+    await call('POST', '/v1/extension/token', a.ck);
+    expect((await call('POST', '/v1/push/tokens', {}, { token: `ExponentPushToken[${randomBytes(12).toString('hex')}]`, platform: 'ios' }, bearer(tel))).status).toBe(200);
+    await stale(a);
+    expect((await call('POST', '/v1/auth/sessions/revoke-others', a.ck)).body.error).toBe('STEP_UP');
+    await owner.query('UPDATE app.sessions SET auth_at = now() WHERE user_id=$1', [a.id]);
+    expect((await call('POST', '/v1/auth/sessions/revoke-others', a.ck)).body).toEqual({ ended: 2 });
+    expect((await call('GET', '/v1/me', {}, undefined, bearer(tel))).status).toBe(401);
+    expect((await call('GET', '/v1/me', a.ck)).status).toBe(200);
+    expect((await list(a.ck)).map((x) => x.current)).toEqual([true]);
+    expect((await owner.query('SELECT count(*)::int n FROM app.push_tokens WHERE user_id=$1', [a.id])).rows[0].n).toBe(0);
+    expect((await call('GET', '/v1/me', {}, undefined, bearer(keep))).status).toBe(200); // nobody else is signed out
+    expect((await call('POST', '/v1/auth/sessions/revoke-others', a.ck)).body).toEqual({ ended: 0 });
+  });
+  it('a recovery code signs out every other session, phones and extensions included, and gives ten new codes', async () => {
+    const a = await web(), tel = await phone(a);
+    const ext = (await call('POST', '/v1/extension/token', a.ck)).body.token as string;
+    const codes = (await call('POST', '/v1/auth/recovery', a.ck, {})).body.codes as string[];
+    const r = await call('POST', '/v1/auth/recovery/use', {}, { handle: a.handle, code: codes[2] }, { 'user-agent': CHROME_WIN });
+    expect(r.status).toBe(200);
+    expect(r.headers['cache-control']).toMatch(/no-store/);
+    for (const [ck, h] of [[a.ck, {}], [{}, bearer(tel)]] as const) expect((await call('GET', '/v1/me', ck, undefined, h)).status).toBe(401);
+    expect((await call('POST', '/v1/capture', {}, { url: 'https://youtu.be/abcdef1', title: 'V' }, { authorization: `Bearer ${ext}`, origin: 'chrome-extension://abc' })).status).toBe(401);
+    const now = { [S]: r.cookies[S]! };
+    expect((await list(now)).map((x) => [x.label, x.current])).toEqual([['Chrome on Windows', true]]);
+    // A new code works once, and in turn ends the session the first recovery started.
+    const again = await call('POST', '/v1/auth/recovery/use', {}, { handle: a.handle, code: r.body.codes[0], client: 'mobile' });
+    expect(again.status).toBe(200);
+    expect((await call('GET', '/v1/me', now)).status).toBe(401);
+  });
+  it('records when a session was last used, at most once in five minutes', async () => {
+    const a = await web();
+    const used = async () => new Date((await owner.query('SELECT last_used_at FROM app.sessions WHERE user_id=$1', [a.id])).rows[0].last_used_at).getTime();
+    await owner.query("UPDATE app.sessions SET last_used_at = now() - interval '1 hour' WHERE user_id=$1", [a.id]);
+    await call('GET', '/v1/me', a.ck);
+    expect(Date.now() - (await used())).toBeLessThan(60_000);
+    await owner.query("UPDATE app.sessions SET last_used_at = now() - interval '4 minutes' WHERE user_id=$1", [a.id]);
+    const before = await used();
+    await call('GET', '/v1/me', a.ck);
+    expect(await used()).toBe(before);
+  });
+});
 describe('OAuth PKCE', () => {
   const start = async (ck = {}, q = '') => {
     const r = await call('GET', `/v1/auth/oauth/start${q}`, ck), u = new URL(String(r.headers.location));
@@ -468,7 +566,10 @@ describe('sprint 1: recovery codes', () => {
     const me = (await call('GET', '/v1/me', { [S]: r.cookies[S]! })).body;
     expect(me.userId).toBe(a.id); expect(me.fresh).toBe(true);
     expect((await call('POST', '/v1/auth/recovery/use', {}, { handle: a.handle, code: codes[0] })).body.error).toBe('RECOVERY_REJECTED');
-    expect((await call('GET', '/v1/auth/recovery', a.ck)).body.unused).toBe(9);
+    // ID-02: ten new codes replace all the old ones, so the rest of the old sheet no longer works.
+    expect(r.body.codes).toHaveLength(10); expect(r.body.codes.filter((c: string) => codes.includes(c))).toEqual([]);
+    expect((await call('GET', '/v1/auth/recovery', { [S]: r.cookies[S]! })).body.unused).toBe(10);
+    expect((await call('POST', '/v1/auth/recovery/use', {}, { handle: a.handle, code: codes[1] })).body.error).toBe('RECOVERY_REJECTED');
     expect((await owner.query("SELECT count(*)::int n FROM app.audit_chain WHERE action='RECOVERY_CODE_USED' AND payload->>'user' = $1", [String(a.id)])).rows[0].n).toBe(1);
   });
   it('new codes need step-up and replace the old ones; phones get a token', async () => {
@@ -476,12 +577,13 @@ describe('sprint 1: recovery codes', () => {
     const old = (await call('POST', '/v1/auth/recovery', a.ck, {})).body.codes as string[];
     const fresh = (await call('POST', '/v1/auth/recovery', a.ck, {})).body.codes as string[];
     expect((await call('POST', '/v1/auth/recovery/use', {}, { handle: a.handle, code: old[1] })).body.error).toBe('RECOVERY_REJECTED');
-    const m = await call('POST', '/v1/auth/recovery/use', {}, { handle: a.handle, code: fresh[1], client: 'mobile' });
-    expect(m.body.token).toMatch(/^[\w-]{43}$/);
-    expect((await call('GET', '/v1/me', {}, undefined, { authorization: `Bearer ${m.body.token}` })).body.userId).toBe(a.id);
     await owner.query("UPDATE app.sessions SET auth_at = now() - interval '301 seconds' WHERE user_id=$1", [a.id]);
     expect((await call('POST', '/v1/auth/recovery', a.ck, {})).body.error).toBe('STEP_UP');
     expect((await call('POST', '/v1/auth/passkey/add/options', a.ck, {})).body.error).toBe('STEP_UP');
+    const m = await call('POST', '/v1/auth/recovery/use', {}, { handle: a.handle, code: fresh[1], client: 'mobile' }, { 'user-agent': 'Echo/1 CFNetwork/1568 Darwin/24.0.0' });
+    expect(m.body.token).toMatch(/^[\w-]{43}$/); expect(m.body.codes).toHaveLength(10);
+    expect((await call('GET', '/v1/me', {}, undefined, { authorization: `Bearer ${m.body.token}` })).body.userId).toBe(a.id);
+    expect((await owner.query('SELECT kind, label FROM app.sessions WHERE user_id=$1', [a.id])).rows).toEqual([{ kind: 'MOBILE', label: 'Echo app on iPhone' }]);
   });
 });
 describe('sprint 1: moderation queue', () => {
@@ -934,12 +1036,14 @@ describe('the seven doors (D11-20)', () => {
     expect(Number(mine.card_id)).toBe(card.cardId);
     await call('POST', `/v1/threads/${mine.entity_id}`, friend.ck, { body: 'only for the circle' });
     const dev = randomUUID(); await call('POST', '/v1/events', a.ck, { events: [ev()] }, { 'x-echo-device': dev });
+    const sid = Number((await owner.query('SELECT session_id FROM app.sessions WHERE user_id=$1', [a.id])).rows[0].session_id);
     // Every route that takes an id of something a person owns; relations (blocks, mutes, circle) take the other person's id.
     const OWNED: [string, string, string, object?][] = [
       ['DELETE', '/v1/drafts/:id', `/v1/drafts/${d}`], ['POST', '/v1/drafts/:id/publish', `/v1/drafts/${d}/publish`, { theme: 'rings' }],
       ['DELETE', '/v1/captures/:id', `/v1/captures/${c}`], ['DELETE', '/v1/cards/:id', `/v1/cards/${mine.card_id}`],
       ['GET', '/v1/threads/:id', `/v1/threads/${mine.entity_id}`], ['GET', '/v1/threads/:id/stream', `/v1/threads/${mine.entity_id}/stream`],
       ['POST', '/v1/threads/:id', `/v1/threads/${mine.entity_id}`, { body: 'let me in' }], ['DELETE', '/v1/devices/:id', `/v1/devices/${dev}`],
+      ['DELETE', '/v1/auth/sessions/:id', `/v1/auth/sessions/${sid}`],
     ];
     const RELATIONS = ['DELETE /v1/blocks/:id', 'DELETE /v1/mutes/:id', 'DELETE /v1/circle/:id', 'POST /v1/ops/reports/:id', 'PUT /v1/ops/flags/:name'];
     expect(app.routeTable.filter((r) => /:(id|name)/.test(r.url)).map((r) => `${r.method} ${r.url}`).sort()).toEqual([...OWNED.map(([m, u]) => `${m} ${u}`), ...RELATIONS].sort());
@@ -953,6 +1057,7 @@ describe('the seven doors (D11-20)', () => {
     expect((await owner.query('SELECT count(*)::int n FROM app.published_cards WHERE card_id=$1', [mine.card_id])).rows[0].n).toBe(1);
     expect((await owner.query("SELECT count(*)::int n FROM app.thread_messages WHERE body = 'let me in'")).rows[0].n).toBe(0);
     expect((await call('GET', '/v1/devices', a.ck)).body.devices.map((x: { id: string }) => x.id)).toEqual([dev]);
+    expect((await call('GET', '/v1/auth/sessions', a.ck)).body.sessions.map((x: { id: number }) => x.id)).toEqual([sid]);
   });
   it('door 5: every staff route refuses a person who is not a moderator', async () => {
     const someone = await user();
