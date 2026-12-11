@@ -53,8 +53,9 @@ describe('finding 3: --ci must name a run for this commit with every job', () =>
   const run = (sha: string, names: string[]) => ({ headSha: sha, status: 'completed', conclusion: 'success', jobs: names.map((name) => ({ name, conclusion: 'success' })) });
   it('reads the job list from ci.yml (the scorecard job excepted)', () => {
     expect(jobs).toContain('check'); expect(jobs).toContain('native config'); expect(jobs).toContain('browser');
-    // Ten shards since slice 6 (697 planted bugs did not fit eight shards in the 50-minute job limit, CI run 47918077573).
-    expect(jobs.filter((j) => j.startsWith('mutation'))).toEqual(Array.from({ length: 10 }, (_, i) => `mutation ${i + 1} of 10`));
+    // Ten shards since slice 6 (697 planted bugs did not fit eight shards in the 50-minute job limit, CI run 47918077573);
+    // twelve since ID-01 and ID-02 (722 did not fit ten: shard 2 cancelled at 50 minutes in CI run 48786764158).
+    expect(jobs.filter((j) => j.startsWith('mutation'))).toEqual(Array.from({ length: 12 }, (_, i) => `mutation ${i + 1} of 12`));
     expect(jobs).not.toContain('scorecard'); expect(jobs).not.toContain('slow');
   });
   it('leaves out only the non-blocking quarantine job (ADR 0016), and only while it is marked continue-on-error: true', () => {

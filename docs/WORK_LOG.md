@@ -2588,3 +2588,9 @@ secret-scan were green. I called this test "Postgres 17-only" above at first; th
 shredded), so the candidates are about one day's rows on any date. Checked with `faketime` on Postgres 16: the old
 test passes on 2026-12-03 and fails on 2026-12-20 (10,336 rows read); the new one passes on 2026-12-01, 12-20, 12-31
 and 2027-02-28.
+
+**CI run 48786764158 on `d442995`:** check, database in IST, browser, zap, secret-scan, quarantine, native config and
+codeql-gate green, and mutation shards 1 and 3 to 10 green (the plan test passed). Shard 2 was cancelled at the
+50-minute limit (12:54 to 13:44 UTC, no survivor before it stopped) and scorecard failed with it: the 25 new planted
+bugs (722, up from 697) no longer fit ten shards. Mutation testing now runs in 12 shards (`ci.yml`,
+`score-rules.test.ts`), as slice 6 went from 8 to 10.
