@@ -2539,3 +2539,29 @@ and e2e results. The advisor's first search caught only two of them (it matched 
 rest. It re-ran both (58 of 58 planted bugs, 54 of 54 e2e) before the report was committed.
 
 **Open:** slice 6: the review's Lows, then Option A and the industrial guards.
+
+## 2026-12-11 — Prototype card rebuilt in each source app's colours
+
+**Asked:** replace the old prototype card with the owner's 15 designs (one card per source app). Told of the logo,
+contrast and wording conflicts, the owner said it is only for the prototype and to build it.
+
+**Done:** `prototype/echo.html`: an `APPS` table (15 apps: background, text, ring and mark colours); the Rings card
+takes its app's style when the item names one, with the rings centred on the app's mark and the app's name above the
+title; the Spotify and Netflix drafts use it; a "card for each app" sheet shows all 15. Unknown sources, hand-logged
+items and the Stub and Type themes keep the old card. Logos are neutral placeholders (the app's initial). Write-up,
+brand rules and contrast table: `docs/design/source-cards.md`. BACKLOG: the apps follow.
+
+**Checked:** the prototype's script parses (`node --check`); a smoke run of its `card()` gave 15 app cards in the
+sheet, an app card for the Spotify draft, the soft card for the book draft and for the Stub theme. Contrast of each
+app's text against its background computed (table in the write-up).
+
+**Not checked:** the page was not opened in a browser here (no browser on this machine; installing one was not
+allowed), so the look against the scan is unverified by screenshot. `npm run check` and the e2e suite were not run:
+the test tools are not installed on this machine.
+
+**Went wrong / known:** the apps are not changed, so the ADR 0013 fidelity tests (draft deck, compose preview, web
+draft card) will fail until the web and phone cards follow; D03-15 regresses on this branch. Three apps' colours fail
+WCAG contrast and six pass only for large text (write-up).
+
+**Open:** the apps follow the prototype (BACKLOG); brand permission for logos; per-source labels; time range and
+artist fields in the API.

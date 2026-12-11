@@ -68,6 +68,16 @@ svg.i{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-l
 .card .by{font-size:14px;font-weight:500}
 .card .foot{display:flex;flex-direction:column;gap:3px}
 .card .take{font-size:15px;font-weight:600;margin-top:8px;overflow-wrap:anywhere}
+/* Source cards (owner, 2026-12-11, from his 15 designs): a card from a known app takes that app's colour, its rings
+   centre on the app's mark, and the foot names the app above the title. The colours, text colour and ring colour of
+   each app are data (APPS below); an unknown source or a hand-logged item keeps the soft card above. The marks are
+   neutral placeholders (the app's initial), not the brands' logos: see docs/design/source-cards.md. */
+.card.app{background:var(--app-bg);color:var(--app-ink)}
+.card .src{display:flex;align-items:center;gap:8px;margin-bottom:6px;font:700 18px/1.2 var(--display);letter-spacing:-.01em}
+.card .src .mk{width:26px;height:26px;border-radius:8px;flex:none;display:grid;place-items:center;background:var(--app-mark);color:var(--app-mark-ink);font:800 14px/1 var(--display)}
+.card .art .mk-t{font:800 34px/1 var(--display)}
+.gallery{display:flex;flex-direction:column;gap:12px}
+.gallery .card{min-height:350px;flex:none}
 .card.stub{background:var(--paper);padding-bottom:24px}
 .card.stub .art{display:none}
 .card.stub .meta{margin:-20px -20px 0;padding:18px 20px;background:var(--c)}
@@ -148,6 +158,7 @@ label{font-weight:600;display:flex;flex-direction:column;gap:6px}
     <div class="row">
       <button class="btn quiet sm" data-act="time" data-v="before">Before 9 PM</button>
       <button class="btn quiet sm" data-act="reset">Restart at 9 PM</button>
+      <button class="btn quiet sm" data-act="open" data-v="gallery">Card for each app</button>
     </div>
   </aside>
   <div class="phone">
@@ -171,9 +182,29 @@ const P={
   ghost:'<path d="M5 21V11a7 7 0 0114 0v10l-3.5-2.5L12 21l-3.5-2.5z"/><path d="M9.5 11h.01M14.5 11h.01"/>'};
 const icon=n=>`<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${P[n]}</svg>`;
 
+/* The 15 source apps of the owner's designs (2026-12-11), in his order. bg: card background (a colour or a gradient);
+   ink: text; ring: ring stroke; mark: the placeholder mark's square, markInk its letter. */
+const APPS={
+ netflix:{name:'Netflix',bg:'#000000',ink:'#ffffff',ring:'#e50914',mark:'#e50914',markInk:'#ffffff'},
+ prime:{name:'Prime Video',bg:'linear-gradient(160deg,#2a9bff,#0a63ec)',ink:'#ffffff',ring:'#003c9e',mark:'#0a4fbf',markInk:'#ffffff'},
+ jiohotstar:{name:'JioHotstar',bg:'linear-gradient(135deg,#1347e8 0%,#5b2fe3 45%,#b222d6 80%,#e02bc0 100%)',ink:'#ffffff',ring:'#14005a',mark:'#1d1f8a',markInk:'#ffffff'},
+ youtube:{name:'YouTube',bg:'#f20000',ink:'#ffffff',ring:'#7a0000',mark:'#ffffff',markInk:'#f20000'},
+ zomato:{name:'Zomato',bg:'#e23744',ink:'#ffffff',ring:'#7d0a16',mark:'#c41d2c',markInk:'#ffffff'},
+ swiggy:{name:'Swiggy',bg:'linear-gradient(160deg,#ff8f1f,#f4661b)',ink:'#ffffff',ring:'#a53a00',mark:'#ffffff',markInk:'#f4661b'},
+ reddit:{name:'Reddit',bg:'linear-gradient(160deg,#ff5214,#f0260c)',ink:'#ffffff',ring:'#8e1200',mark:'#ffffff',markInk:'#f0260c'},
+ instagram:{name:'Instagram',bg:'linear-gradient(30deg,#ffc433 0%,#fa5a26 22%,#ee1d6d 48%,#b12bd0 74%,#5a3fe0 100%)',ink:'#ffffff',ring:'#4a0040',mark:'#ffffff',markInk:'#d4246f'},
+ district:{name:'District',bg:'linear-gradient(135deg,#7a34e6,#3c2ee0 55%,#1f3fe0)',ink:'#ffffff',ring:'#14005e',mark:'#2a2bb8',markInk:'#ffffff'},
+ amazon:{name:'Amazon',bg:'linear-gradient(160deg,#ffffff,#e9edf0)',ink:'#14171c',ring:'#5e6a75',mark:'#ffffff',markInk:'#14171c'},
+ spotify:{name:'Spotify',bg:'#1ed760',ink:'#14171c',ring:'#0b5a2a',mark:'#14171c',markInk:'#1ed760'},
+ applemusic:{name:'Apple Music',bg:'linear-gradient(160deg,#ff3b63,#f01b48)',ink:'#ffffff',ring:'#8a0020',mark:'#ffffff',markInk:'#f01b48'},
+ ytmusic:{name:'YouTube Music',bg:'#f2000f',ink:'#ffffff',ring:'#7a0008',mark:'#ffffff',markInk:'#f2000f'},
+ flipkart:{name:'Flipkart',bg:'#ffe500',ink:'#1f52c4',ring:'#8a7a00',mark:'#2874f0',markInk:'#ffe500'},
+ bookmyshow:{name:'BookMyShow',bg:'#e51937',ink:'#ffffff',ring:'#7d0012',mark:'#c50f2b',markInk:'#ffffff'}};
+const appStyle=a=>`--app-bg:${a.bg};--app-ink:${a.ink};--app-mark:${a.mark};--app-mark-ink:${a.markInk}`;
+const appMark=a=>esc(a.name[0]);
 const DRAFTS=[
- {id:'husn',m:'music',n:7,unit:'plays in a row',title:'Husn',by:'Anuv Jain',when:'1:58 to 2:24 AM',proof:'Verified',src:'Spotify history',why:'You usually play a song once or twice a day.'},
- {id:'kota',m:'watch',n:5,unit:'episodes, one sitting',title:'Kota Factory, season 3',by:'Netflix',when:'11:10 AM to 2:51 PM',proof:'Verified',src:'Browser extension',why:'Your usual sitting is one episode.'},
+ {id:'husn',m:'music',n:7,unit:'plays in a row',title:'Husn',by:'Anuv Jain',when:'1:58 to 2:24 AM',proof:'Verified',app:'spotify',src:'Spotify history',why:'You usually play a song once or twice a day.'},
+ {id:'kota',m:'watch',n:5,unit:'episodes, one sitting',title:'Kota Factory, season 3',by:'Netflix',when:'11:10 AM to 2:51 PM',proof:'Verified',app:'netflix',src:'Browser extension',why:'Your usual sitting is one episode.'},
  {id:'phm',m:'read',n:4,unit:'nights straight',title:'Project Hail Mary',by:'Andy Weir',when:'Since Sunday',proof:'Logged',src:'4 shares by hand',why:'Your longest reading streak this year.'}];
 const FRIENDS=[
  {who:'Dev',c:'play',card:{m:'play',n:11,unit:'runs in one night',title:'Hades II',by:'Supergiant Games',proof:'Verified',take:'Sleep is a side quest.'}},
@@ -191,12 +222,15 @@ const init=()=>({tab:'tonight',time:'9pm',drafts:[...DRAFTS],posted:null,ghost:f
  msgs:[['Meera','music','Who hurt you, Kabir'],['Kabir','read','The bridge did. Minute two.']]});
 let S=init(),toastT,undo=null,lastFocus=null;
 
-function rings(n,m){let o='';for(let i=1;i<=n;i++)o+=`<circle cx="300" cy="150" r="${i*(n>8?21:28)+(n>8?.5:0)}" fill="none" stroke="#14171c" stroke-opacity="${(.5-.3*i/n).toFixed(2)}" stroke-width="${n>8?7:10}"/>`;
+function rings(n,m,a){let o='';for(let i=1;i<=n;i++)o+=`<circle cx="300" cy="150" r="${i*(n>8?21:28)+(n>8?.5:0)}" fill="none" stroke="${a?a.ring:'#14171c'}" stroke-opacity="${(.5-.3*i/n).toFixed(2)}" stroke-width="${n>8?7:10}"/>`;
+ // A source card's centre holds the app's mark: a filled disc inside the first ring, with the placeholder initial.
+ if(a)o+=`<circle cx="300" cy="150" r="${n>8?15:20}" fill="${a.mark}"/><text class="mk-t" x="300" y="150" text-anchor="middle" dominant-baseline="central" fill="${a.markInk}">${appMark(a)}</text>`;
  return `<svg class="art" viewBox="0 0 350 380" preserveAspectRatio="xMaxYMid slice" aria-hidden="true">${o}</svg>`}
-function card(d,theme='rings',cls='',extra=''){return `<div class="card ${theme} ${cls}" style="--c:var(--${d.m})">${rings(d.n,d.m)}
+function card(d,theme='rings',cls='',extra=''){const a=theme==='rings'&&APPS[d.app];
+ return `<div class="card ${theme} ${a?'app':''} ${cls}" style="--c:var(--${d.m})${a?';'+appStyle(a):''}">${rings(d.n,d.m,a)}
  <div class="meta"><span class="proof">${icon(d.proof==='Verified'?'check':'hand')}${d.proof}</span><span>${esc(d.when||'')}</span></div>
  <div class="stat">${d.n}<small>${esc(d.unit)}</small></div>
- <div class="foot"><div class="title">${esc(d.title)}</div><div class="by">${esc(d.by)}</div>${d.take?`<div class="take">“${esc(d.take)}”</div>`:''}</div>${extra}</div>`}
+ <div class="foot">${a?`<div class="src"><span class="mk" aria-hidden="true">${appMark(a)}</span>${esc(a.name)}</div>`:''}<div class="title">${esc(d.title)}</div><div class="by">${esc(d.by)}</div>${d.take?`<div class="take">“${esc(d.take)}”</div>`:''}</div>${extra}</div>`}
 const av=(w,c)=>`<span class="av" style="--c:var(--${c})" aria-hidden="true">${w[0]}</span>`;
 const sw=(act,on,label,v='')=>`<button class="sw" role="switch" id="sw-${act}${v.replace(/ /g,'')}" aria-checked="${on}" aria-label="${label}" data-act="${act}" data-v="${v}"></button>`;
 
@@ -233,7 +267,7 @@ function you(){const on={3:'music',5:'read',8:'watch',9:'music',13:'play',16:'mu
  <div class="panel"><div class="row"><div class="grow"><h3>Ghost Mode</h3><p class="muted small">Stops collecting until you turn it off.</p></div>${sw('ghost',S.ghost,'Ghost Mode')}</div></div>
  <div class="panel"><div class="row"><div class="grow"><h3>Taste Twin</h3><p class="muted small">One match a day. Off unless you opt in.</p></div>${sw('twin',S.twin,'Taste Twin')}</div>
  ${S.twin?`<div class="row">${av('Ira','play')}<div class="grow"><b>Ira, from Pune</b><p class="muted small">You both replayed Husn after midnight and finished Project Hail Mary this month.</p></div></div>`:''}</div>
- <div class="panel"><h3>Sources</h3><ul class="list">${Object.entries(S.src).map(([k,v])=>`<li><div>${k}</div>${sw('src',v,k,k)}</li>`).join('')}</ul></div>
+ <div class="panel"><h3>Sources</h3><ul class="list">${Object.entries(S.src).map(([k,v])=>`<li><div>${k}</div>${sw('src',v,k,k)}</li>`).join('')}</ul><button class="btn quiet sm" id="b-gallery" data-act="open" data-v="gallery">See the card for each app</button></div>
  <div class="panel"><h3>Never collected</h3><p class="muted">GPS location, health, banking, dating and personal podcasts. There is no setting to turn these on.</p></div>
  <button class="btn quiet" data-act="reset">Restart the demo</button>`}
 
@@ -248,6 +282,7 @@ function sheet(){const k=S.sheet;if(!k)return '';let b='',t='';
  if(k==='capture'){t='Share to Echo';const r=S.share;b=`<p class="muted">Stands in for your phone's Share button. Pick something to share.</p>
   ${r?`<div class="result ${r.ok?'':'no'}" role="status"><b>${r.ok?'Saved to your private log':r.ghost?'Not saved. Ghost Mode is on.':'Blocked. Nothing was stored.'}</b><p class="small muted">${r.ok?'Marked Logged, since a share can’t prove a play count.':r.ghost?'Turn it off in You to collect again.':esc(r.s)+' is always off limits.'}</p></div>`:''}
   <div class="opts">${SHARES.map((x,i)=>`<button id="sh-${i}" data-act="capture" data-v="${i}"><b>${x.t}</b><span class="muted small">${x.s}</span></button>`).join('')}</div><button class="btn quiet" data-act="close">Close</button>`}
+ if(k==='gallery'){t='A card for each app';b=`<p class="muted">The same moment as it looks from each of the 15 apps.</p><div class="gallery">${Object.keys(APPS).map(k=>card({...DRAFTS[0],app:k})).join('')}</div><button class="btn quiet" data-act="close">Close</button>`}
  if(k==='share'){t='Share card';b=`<div class="story">${card(S.posted,S.posted.theme)}<b class="small">echo</b></div><div class="choices"><button class="btn" data-act="ext" data-v="WhatsApp">WhatsApp</button><button class="btn" data-act="ext" data-v="Instagram Stories">Instagram</button></div><button class="btn quiet" data-act="close">Close</button>`}
  return `<div class="scrim" data-act="scrim"><section class="sheet gutter" role="dialog" aria-modal="true" aria-label="${t}" tabindex="-1"><h2>${t}</h2>${b}</section></div>`}
 
