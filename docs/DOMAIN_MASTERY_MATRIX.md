@@ -32,7 +32,7 @@ sprint (see `CLAUDE.md`). First audit: 2026-12-02, at commit `9c737b4` plus the 
 | D05 Telemetry, identity graph and feature store | 24 | 9 | 0 | 15 | 0 | 38 |
 | D06 ML, taste graph, ranking and experimentation | 33 | 3 | 0 | 30 | 0 | 9 |
 | D07 Advertising and commercial intelligence | 39 | 3 | 0 | 35 | 1 | 8 |
-| D08 Security and cryptography | 25 | 13 | 2 | 7 | 3 | 55 |
+| D08 Security and cryptography | 25 | 14 | 1 | 7 | 3 | 58 |
 | D09 Privacy engineering and legal compliance | 28 | 7 | 4 | 16 | 1 | 31 |
 | D10 Trust, safety and integrity | 18 | 8 | 1 | 8 | 1 | 47 |
 | D11 CI/CD, supply chain and quality | 24 | 13 | 5 | 5 | 1 | 63 |
@@ -40,7 +40,7 @@ sprint (see `CLAUDE.md`). First audit: 2026-12-02, at commit `9c737b4` plus the 
 | D13 Observability and dashboards | 12 | 2 | 3 | 7 | 0 | 27 |
 | D14 Discovery, growth, SEO, GEO and ASO | 15 | 0 | 0 | 15 | 0 | 0 |
 | D15 Store release, FinOps, i18n and readiness | 17 | 0 | 2 | 12 | 3 | 5 |
-| **All** | 339 | 100 | 35 | 189 | 15 | **36** |
+| **All** | 339 | 101 | 34 | 189 | 15 | **36** |
 <!-- scores:end -->
 
 ## Owner decisions
@@ -300,7 +300,7 @@ All of D07 sits behind the ADR 0003 limits: consent, GPC, no sensitive, health o
 | D08-22 | Envelope encryption through a KMS port | Sensitive tokens and exports are encrypted with data keys wrapped by a key-management port (local fake now); rotation runbook and test | NOT_STARTED | P3 | Added from `docs/BIGTECH_MASTER_PROMPT.md` (crosswalk 2026-12-04). Gap: nothing built. |
 | D08-23 | OAuth security practice | Connections to outside services follow RFC 9700: PKCE, exact redirect matching, refresh-token rotation; web tokens never in `localStorage` (backend-for-frontend cookies); a test for each | NOT_STARTED | P2 | Added from `docs/standards/BIG_THREE_PARITY.md` S26 (2026-12-05). Gap: Wave 6. |
 | D08-24 | Vulnerability handling | Every dependency and image CVE triaged by CVSS 4.0, EPSS and CISA KEV with written fix deadlines (KEV within 48 hours); a disclosure policy behind `security.txt`; a drill of the EU Cyber Resilience Act 24-hour report before EU launch | PARTIAL | P2 | Disclosure policy with safe harbour, reply and fix times and 90-day coordinated disclosure (`SECURITY.md`, served at `/security-policy`, named by security.txt `Policy:`; PG-01, PG-02; `api.test.ts` "serves the disclosure policy"). Gap: CVE triage by CVSS 4.0, EPSS and KEV with deadlines; the EU 24-hour drill (Wave 6). |
-| D08-25 | Sign-in sessions you can see and end | A list of every live sign-in (kind, device label, started, last used) with sign-out of one and of every other; using a recovery code ends every session of the account and replaces all its codes (NIST SP 800-63B-4 §4.6, OWASP ASVS 5.0 V7.4, V7.5.2) | PARTIAL | P1 | ID-01 and ID-02 (2026-12-11): migration 0016, `/v1/auth/sessions*`, web and phone panels; `api.test.ts` "ID-01 and ID-02", `rls.test.ts` recovery race, `deviceLabel.test.ts`, security-log routes; mutations added. Run on Postgres 16 only; not yet CI-verified on 17. Gap: CI run; push alert on a new sign-in (ID-04). |
+| D08-25 | Sign-in sessions you can see and end | A list of every live sign-in (kind, device label, started, last used) with sign-out of one and of every other; using a recovery code ends every session of the account and replaces all its codes (NIST SP 800-63B-4 §4.6, OWASP ASVS 5.0 V7.4, V7.5.2) | VERIFIED_100 | P1 | CI run 48795381754 on `fbc399a`, all jobs green (Postgres 17; 12 mutation shards, 722 of 722 planted bugs caught; scorecard 100 / 100). ID-01 and ID-02 (2026-12-11): migration 0016, `/v1/auth/sessions*`, web and phone panels; `api.test.ts` "ID-01 and ID-02", `rls.test.ts` recovery race, `deviceLabel.test.ts`, security-log routes. Gap: push alert on a new sign-in (ID-04). |
 
 ## D09 — Privacy engineering and legal compliance
 

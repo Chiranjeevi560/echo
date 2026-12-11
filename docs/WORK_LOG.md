@@ -2594,3 +2594,6 @@ codeql-gate green, and mutation shards 1 and 3 to 10 green (the plan test passed
 50-minute limit (12:54 to 13:44 UTC, no survivor before it stopped) and scorecard failed with it: the 25 new planted
 bugs (722, up from 697) no longer fit ten shards. Mutation testing now runs in 12 shards (`ci.yml`,
 `score-rules.test.ts`), as slice 6 went from 8 to 10.
+
+**CI run 48795381754 on `fbc399a`:** all jobs green, CodeQL green, 12 of 12 mutation shards, scorecard 100 / 100.
+On the owner's word, D08-25 moves to VERIFIED_100 with that run as its evidence (`npm run matrix -- --write`).
