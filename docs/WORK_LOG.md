@@ -2672,3 +2672,8 @@ causes, each fixed in `a303a6e` (ADR 0032 amendment), each red then green:
 - In run 48965879104 the slowest of ten mutation shards took 49.5 of its 50 minutes. Fourteen shards now, and a test
   holds each to at most 52 planted bugs (704 over 14 is 51; red on 10 shards).
 - `npm run check` exit 0 (Vitest 698 passed, 2 skipped; Jest 149 of 149); 704 planted bugs defined, 0 stale.
+- PR 7's run 48983878571 then failed `codeql-gate` on a new high CodeQL alert, #12 `js/incomplete-sanitization` at
+  `scripts/test/supply-chain.test.ts:53`: the trigger test built a pattern from the branch name with an escape that
+  missed backslashes. The gate did its job. Fixed at the cause in `bc3a09d`: the test compares plain text, and the
+  one other pattern built from data in slice 6 (`migration-lock.ts`, N2-L5) compares identifiers exactly. Not
+  dismissed or suppressed; the alert is closed by the next analysis (recorded below).
