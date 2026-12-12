@@ -2654,3 +2654,21 @@ left alone as told.
 - GitHub offers no merge queue to a user-owned repository; strict up-to-date checks stand in for it.
 - The pgvector tests run in CI only. Git has no hook for stash, checkout or add, so for people outside Claude Code those
   rules rest on the ruleset and review.
+
+**Later on 2026-12-12, before PR 7 merged (the advisor's finding):** CI run 48975754238, the branch push of
+`d9c40a7` (PR 7's head), lost its `codeql-gate` job at the job's 25-minute limit, although both CodeQL analyses of
+that commit were stored four minutes in; the pull request's own run passed the same gate in 2.5 minutes. The job's
+log was gone (GitHub answers BlobNotFound); its annotation and step times showed the gate step still running. Three
+causes, each fixed in `a303a6e` (ADR 0032 amendment), each red then green:
+- `scripts/security-gates.ts` had no timeout on `fetch` and checked its 20-minute deadline only between requests, so
+  one unanswered request held the step until GitHub killed the job. Every request now has a 30 s deadline, never past
+  the gate's; while waiting, a timeout or 5xx is one more poll and never a pass; 401, 403 and 404 fail at once; alerts
+  that cannot be read fail the gate. Tested against a stand-in GitHub API (never answers, hangs once, 500, 403): 9 of
+  9, five runs in a row; five planted bugs caught, the first of which (no deadline) restores the hang.
+- `ci.yml` and `codeql.yml` ran on push to every branch, so a pull request's head carried a second, push-run
+  `scorecard` beside the pull request's, and a failed or hung copy could block a required check. Both now run on push
+  only for the default branch, and a test keeps that branch equal to the ruleset's (red on the old triggers); three
+  planted bugs caught.
+- In run 48965879104 the slowest of ten mutation shards took 49.5 of its 50 minutes. Fourteen shards now, and a test
+  holds each to at most 52 planted bugs (704 over 14 is 51; red on 10 shards).
+- `npm run check` exit 0 (Vitest 698 passed, 2 skipped; Jest 149 of 149); 704 planted bugs defined, 0 stale.
