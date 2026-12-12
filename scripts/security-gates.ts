@@ -44,30 +44,54 @@ export function zapErrors(report: ZapReport, target: string, accepted: ReadonlyM
     .map((a) => `ZAP ${a.pluginid} ${a.alert} (${Number(a.riskcode) >= 3 ? 'High' : 'Medium, not in ' + ZAP_RULES}) at ${a.instances?.[0]?.uri ?? target}`);
 }
 
-async function codeqlGate(): Promise<string[]> {
-  const repo = process.env.GITHUB_REPOSITORY!, sha = process.env.GITHUB_SHA!, ref = process.env.GITHUB_REF!, token = process.env.GH_TOKEN!;
-  const get = async <T>(path: string): Promise<T> => {
-    const r = await fetch(`https://api.github.com/repos/${repo}/${path}`, { headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28' } });
-    if (!r.ok) throw new Error(`${path}: HTTP ${r.status} ${await r.text()}`);
+/** Where and how long the CodeQL gate asks. Every request carries its own deadline, never past the gate's: a request
+ *  that hangs once held the step until GitHub killed the job at 25 minutes, with both analyses already there (CI run
+ *  48975754238, 2026-12-12). Each call has a deadline, as Google's SRE book asks of every remote call. */
+export interface CodeqlGateOptions { repo: string; sha: string; ref: string; token: string; api?: string; deadlineMs?: number; requestMs?: number; pollMs?: number }
+export const CODEQL_DEADLINE_MS = 20 * 60_000, CODEQL_REQUEST_MS = 30_000, CODEQL_POLL_MS = 20_000;
+
+/** Fails closed: it passes only after both analyses of the commit are seen and every open alert is read. While it waits,
+ *  a request that times out or meets a GitHub server error (5xx) is one more poll, never a pass; any other refusal
+ *  (401, 403, 404) fails at once, because waiting will not mend it. */
+export async function codeqlGate(o: CodeqlGateOptions): Promise<string[]> {
+  const api = o.api ?? 'https://api.github.com', deadline = Date.now() + (o.deadlineMs ?? CODEQL_DEADLINE_MS);
+  const requestMs = o.requestMs ?? CODEQL_REQUEST_MS, pollMs = o.pollMs ?? CODEQL_POLL_MS;
+  const left = () => deadline - Date.now();
+  class Refused extends Error {}
+  const get = async <T>(path: string, ms: number): Promise<T> => {
+    const r = await fetch(`${api}/repos/${o.repo}/${path}`, { headers: { authorization: `Bearer ${o.token}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28' }, signal: AbortSignal.timeout(Math.max(1, ms)) });
+    if (r.status >= 500) throw new Error(`${path}: HTTP ${r.status}`);
+    if (!r.ok) throw new Refused(`${path}: HTTP ${r.status} ${await r.text()}`);
     return r.json() as Promise<T>;
   };
-  const deadline = Date.now() + 20 * 60_000;
-  while (!analysed(await get<Analysis[]>(`code-scanning/analyses?ref=${encodeURIComponent(ref)}&per_page=50`), sha)) {
-    if (Date.now() > deadline) return [`CodeQL did not analyse ${sha} in 20 minutes`];
-    await new Promise((r) => setTimeout(r, 20_000));
+  const minutes = Math.round((o.deadlineMs ?? CODEQL_DEADLINE_MS) / 60_000);
+  for (let last = '', first = true; ; first = false) {
+    if (!first && left() <= 0) return [`CodeQL did not analyse ${o.sha} in ${minutes} minutes${last ? ` (last request: ${last})` : ''}`];
+    try {
+      if (analysed(await get<Analysis[]>(`code-scanning/analyses?ref=${encodeURIComponent(o.ref)}&per_page=50`, Math.min(requestMs, left())), o.sha)) break;
+      last = '';
+    } catch (e) {
+      if (e instanceof Refused) return [`CodeQL analyses could not be read: ${e.message}`];
+      last = e instanceof Error ? e.message : String(e);
+    }
+    await new Promise((r) => setTimeout(r, Math.max(0, Math.min(pollMs, left()))));
   }
   const alerts: Alert[] = [];
-  for (let page = 1; ; page++) {
-    const batch = await get<Alert[]>(`code-scanning/alerts?ref=${encodeURIComponent(ref)}&state=open&per_page=100&page=${page}`);
-    alerts.push(...batch);
-    if (batch.length < 100) break;
+  try {
+    for (let page = 1; ; page++) {
+      const batch = await get<Alert[]>(`code-scanning/alerts?ref=${encodeURIComponent(o.ref)}&state=open&per_page=100&page=${page}`, requestMs);
+      alerts.push(...batch);
+      if (batch.length < 100) break;
+    }
+  } catch (e) {
+    return [`CodeQL alerts could not be read: ${e instanceof Error ? e.message : String(e)}`];
   }
   return codeqlErrors(alerts);
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const [what, file, target] = process.argv.slice(2);
-  const errors = what === 'codeql' ? await codeqlGate() : what === 'zap' ? zapErrors(JSON.parse(readFileSync(file!, 'utf8')) as ZapReport, target!, zapRules(readFileSync(ZAP_RULES, 'utf8'))) : null;
+  const errors = what === 'codeql' ? await codeqlGate({ repo: process.env.GITHUB_REPOSITORY!, sha: process.env.GITHUB_SHA!, ref: process.env.GITHUB_REF!, token: process.env.GH_TOKEN! }) : what === 'zap' ? zapErrors(JSON.parse(readFileSync(file!, 'utf8')) as ZapReport, target!, zapRules(readFileSync(ZAP_RULES, 'utf8'))) : null;
   if (!errors) { console.error('usage: node scripts/security-gates.ts codeql | zap <report.json> <target>'); process.exit(2); }
   for (const e of errors) console.error(e);
   if (errors.length) process.exit(1);

@@ -6,8 +6,10 @@
 # with no exception for any author: it waits for both categories below on the exact commit, then fails on any open
 # alert of high or critical security severity or error severity (scripts/security-gates.ts).
 name: CodeQL
+# Push runs only on the default branch, like ci.yml; every pull request is analysed on its own run.
 on:
   push:
+    branches: [feat/echo-foundation-wave-1]
   pull_request:
   schedule: [{ cron: "23 2 * * 1" }]
 permissions: { contents: read }

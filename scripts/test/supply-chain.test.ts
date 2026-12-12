@@ -47,7 +47,15 @@ describe('CodeQL on every pull request and dependency review (Option A, ADR 0032
   const codeql = readFileSync('.github/workflows/codeql.yml', 'utf8'), review = readFileSync('.github/workflows/dependency-review.yml', 'utf8'), ci = readFileSync('.github/workflows/ci.yml', 'utf8');
   const job = (yml: string, name: string) => yml.split(/\n(?=  [a-z][a-z0-9-]*:\n)/).find((b) => b.startsWith(`  ${name}:`) || b.includes(`\n  ${name}:\n`)) ?? '';
   it('CodeQL analyses every push and every pull request, Dependabot\'s included, in exactly the categories codeql-gate waits for', () => {
-    expect(codeql).toMatch(/^on:\n  push:\n  pull_request:\n/m);
+    // Every pull request, Dependabot's included; pushes only to the default branch the ruleset protects, so a pull
+    // request's head never carries a second, push-run set of the required checks (CI run 48975754238).
+    const trunk = (JSON.parse(readFileSync('.github/rulesets/default-branch.json', 'utf8')) as { conditions: { ref_name: { include: string[] } } }).conditions.ref_name.include.find((r) => r.startsWith('refs/heads/'))!.slice('refs/heads/'.length);
+    // Compared as plain text, with no pattern built from the branch name (CodeQL alert #12, js/incomplete-sanitization).
+    for (const yml of [codeql, ci]) {
+      const on = yml.split('\n').filter((l) => l === 'on:');
+      expect(on).toHaveLength(1);
+      expect(yml).toContain(`\non:\n  push:\n    branches: [${trunk}]\n  pull_request:\n`);
+    }
     expect(codeql).not.toMatch(/pull_request_target|branches-ignore|paths-ignore|github\.actor|dependabot\[bot\]/);
     expect(job(codeql, 'analyze')).toContain('permissions: { contents: read, actions: read, security-events: write }');
     const langs = /language: \[([^\]]+)\]/.exec(codeql)![1]!.split(',').map((l) => `/language:${l.trim()}`).sort();

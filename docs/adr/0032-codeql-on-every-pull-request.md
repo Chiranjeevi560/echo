@@ -31,5 +31,28 @@ unanalysed; that is the kind of exception ADR 0016 forbids.
 
 - Dependabot updates are analysed like everyone's. A Dependabot pull request still fails for any other reason it
   fails today (a failing check, a planted bug that survives); a person reads it and merges or closes it (D11-21).
-- CodeQL runs twice for a pull request branch pushed in this repository (push and pull request events), as GitHub's
-  own starter workflow does.
+- ~~CodeQL runs twice for a pull request branch pushed in this repository (push and pull request events), as GitHub's
+  own starter workflow does.~~ Superseded by the amendment below.
+
+## Amendment, 2026-12-12: presubmit on the pull request, postsubmit on the default branch
+
+CI run 48975754238 (the branch push of `d9c40a7`, PR 7's head) lost its `codeql-gate` job: the step was still running
+when GitHub stopped the job at its 25-minute limit, although both CodeQL analyses of that commit were stored by
+12:48, four minutes in. The pull request's own run passed the same gate in 2.5 minutes. Three causes, each fixed:
+
+1. **A request with no deadline.** The gate's 20-minute deadline was checked only between requests, and `fetch` had
+   no timeout, so one request that never answered held the step until the job was killed. Every request now carries
+   a deadline (30 s, never past the gate's own); while the gate waits, a request that times out or meets a 5xx is one
+   more poll, never a pass; a refusal (401, 403, 404) fails at once; alerts that cannot be read fail the gate. This is
+   the deadline on every remote call that Google's SRE book asks for. `scripts/test/security-gates.test.ts` runs the
+   gate against a stand-in GitHub API on the machine (one that never answers, hangs once, answers 500, refuses with
+   403), with five planted bugs.
+2. **Two sets of required checks on one commit.** `ci` and CodeQL ran on every push to every branch, so a pull
+   request's head carried a push-run `scorecard` beside the pull-request-run one, and a failed or hung push copy
+   could block a required check. Both workflows now run on push only for the default branch the ruleset protects (a
+   test keeps the two in step); every pull request, Dependabot's included, runs both on its own pull request event.
+   That is Google's presubmit (on the change) and postsubmit (on the trunk), and it halves the runner load a pull
+   request makes.
+3. **Mutation shards near the job limit.** In run 48965879104 the slowest of ten shards took 49.5 of its 50 minutes.
+   Mutation testing runs in 14 shards, and a test holds each shard to at most 52 planted bugs.
+
