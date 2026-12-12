@@ -403,6 +403,10 @@ const M: ([string, string, string] | [string, string, string, string])[] = [
   [SG, "new Set(['high', 'critical'])", "new Set(['critical'])"], [SG, 'CODEQL_CATEGORIES.every(', 'CODEQL_CATEGORIES.some('],
   [SG, 'a.commit_sha === sha && ', ''], [SG, 'if (!sites.length) return', 'if (false) return'],
   [SG, 'Number(a.riskcode) >= 3', 'Number(a.riskcode) > 3'],
+  // The CodeQL gate's requests each carry a deadline; a hang, a 5xx or a refusal can never pass it (CI run 48975754238).
+  [SG, ', signal: AbortSignal.timeout(Math.max(1, ms))', ''], [SG, 'if (e instanceof Refused) return [', 'if (false) return ['],
+  [SG, 'if (!first && left() <= 0) return [', 'if (false) return ['], [SG, 'if (r.status >= 500) throw new Error(', 'if (false) throw new Error('],
+  [SG, '  } catch (e) {\n    return [`CodeQL alerts could not be read:', '  } catch (e) {\n    return []; [`CodeQL alerts could not be read:'],
   // ADR 0019 (D13-12, D13-10, D09-19): the security log's floors, shred, purge, reader, deadlines, races and residency.
   [V12, 'greatest(s.identifying_days, 180)', 'greatest(s.identifying_days, 180) - 30'],
   [V12, 'UPDATE app.security_events e SET sealed_ip = NULL, sealed_agent = NULL', 'UPDATE app.security_events e SET sealed_ip = sealed_ip, sealed_agent = NULL'],
@@ -540,7 +544,8 @@ const M: ([string, string, string] | [string, string, string, string])[] = [
   [RS, 'if (w.parameters!.strict_required_status_checks_policy && !l.parameters?.strict_required_status_checks_policy)', 'if (false)'],
   [RS, 'for (const ref of live.conditions.ref_name.exclude) errors.push(', 'for (const ref of [] as string[]) errors.push('], [RS, "if (!l) { errors.push(`rule ${w.type} is missing`); continue; }", 'if (!l) continue;'],
   [RSJ, '"bypass_actors": []', '"bypass_actors": [{ "actor_type": "RepositoryRole", "actor_id": 5, "bypass_mode": "always" }]'], [RSJ, '{ "context": "dependency-review", "integration_id": 15368 }', '{ "context": "dependency-review" }'],
-  [CQL, 'permissions: { contents: read, actions: read, security-events: write }', 'permissions: { contents: read, actions: read, security-events: read }'], [CQL, '  push:\n  pull_request:\n', '  push:\n'], [CQL, 'language: [actions, javascript-typescript]', 'language: [javascript-typescript]'],
+  [CQL, 'permissions: { contents: read, actions: read, security-events: write }', 'permissions: { contents: read, actions: read, security-events: read }'], [CQL, '    branches: [feat/echo-foundation-wave-1]\n  pull_request:\n', '    branches: [feat/echo-foundation-wave-1]\n'], [CQL, '  push:\n    branches: [feat/echo-foundation-wave-1]\n', '  push:\n'],
+  [CIY, 'on:\n  push:\n    branches: [feat/echo-foundation-wave-1]\n', 'on:\n  push:\n'], [CQL, 'language: [actions, javascript-typescript]', 'language: [javascript-typescript]'],
   [DRV, 'fail-on-severity: low', 'fail-on-severity: critical'], [DRV, ', CC-BY-4.0, MPL-2.0', ', CC-BY-4.0, MPL-2.0, GPL-3.0'],
   [CIY, '    permissions: { contents: read, security-events: read }\n    steps:', "    permissions: { contents: read, security-events: read }\n    if: github.actor != 'dependabot[bot]'\n    steps:"],
   // N2-L5: no numbered migration after 0012 names an object of the optional migrations.
