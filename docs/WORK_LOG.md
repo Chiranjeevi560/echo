@@ -2677,3 +2677,6 @@ causes, each fixed in `a303a6e` (ADR 0032 amendment), each red then green:
   missed backslashes. The gate did its job. Fixed at the cause in `bc3a09d`: the test compares plain text, and the
   one other pattern built from data in slice 6 (`migration-lock.ts`, N2-L5) compares identifiers exactly. Not
   dismissed or suppressed; the alert is closed by the next analysis (recorded below).
+- The same run's mutation shard 4 failed its baseline on the new gate test: under load the last poll before the
+  deadline was aborted, adding a timing note to a correct failure message that the test did not allow. The test now
+  asserts the verdict and its fixed text and allows the note (`90545e1`); 24 of 24 with eight copies at once.
