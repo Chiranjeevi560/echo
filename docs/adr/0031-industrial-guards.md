@@ -45,12 +45,28 @@ land-blocking checks make a rule impossible to break rather than asking people t
      }
    }
    ```
+
+   The repository has no `.claude/settings.json` today (checked 2026-12-12), so the file above is the whole file: one
+   `PreToolUse` entry and nothing else. It sets no permission, no `allow` or `deny` list, no mode and no environment,
+   so it can only add a refusal. If the owner's copy already holds other settings, add only this entry to its
+   `hooks.PreToolUse` list and change nothing else. Red then green on 2026-12-12 with this exact command:
+   `{"tool_name":"Bash","tool_input":{"command":"git stash"}}` on standard input exits 2 with the reason, and
+   `git status` exits 0.
 5. **The ruleset as code.** `.github/rulesets/default-branch.json`: no bypass actors; deletion and force pushes
    refused; a pull request for every change, stale approvals dismissed, threads resolved; required checks
    `scorecard`, `Analyze (actions)`, `Analyze (javascript-typescript)` and `dependency-review`, each only from GitHub
    Actions (integration 15368), on a branch up to date with the base (strict). `scripts/guards/ruleset.ts --apply`
    writes it; `--check` fails when the live ruleset is weaker. GitHub offers a merge queue only to organisation-owned
    repositories, so strict up-to-date checks stand in for it while the repository belongs to a user.
+   The owner is the only collaborator and GitHub refuses approval of one's own pull request, so the ruleset requires
+   0 approving reviews: the required checks are the gate, and a pull request merges once they are green (proved by a
+   merge after the ruleset was applied; see the work log). **Recovery when a required check is stuck** (a GitHub
+   outage, a renamed job): the owner, as repository admin, sets the ruleset's enforcement to "Evaluate" (Settings,
+   Rules, Rulesets, "protect default branch") or runs `gh api -X PUT repos/<owner>/<repo>/rulesets/<id> -f
+   enforcement=evaluate`, lands the fix through a pull request, then runs `node scripts/guards/ruleset.ts --apply`
+   and `--check` to restore "active". No bypass actor is ever added. `--check` fails on a live ruleset with a bypass
+   actor or with any enforcement but "active", so an "evaluate" left in place shows up the next time it runs. It
+   reads the live ruleset over the GitHub API, so it is run by hand and is not a step of `npm run check`.
 6. **Proof.** `scripts/test/guards.test.ts` runs every rule both ways, the Claude hook's exit 2, and both git hooks
    for real in a scratch repository (stand-in gitleaks, gh and npm). The CI `secret-scan` job runs
    `scripts/guards/prove-precommit.sh` with the pinned gitleaks: a token made at run time is refused, then the same

@@ -102,7 +102,11 @@ describe('query plans at scale', () => {
       ['security log: reader, one day', `SELECT occurred_at, event_type, request_id, route, status, subject, key_day, sealed_ip, sealed_agent FROM app.security_events e
         WHERE e.occurred_at >= date_trunc('month', now()) + interval '3 days' AND e.occurred_at < date_trunc('month', now()) + interval '4 days' ORDER BY e.occurred_at`, [], []],
       ['security log: my activity', 'SELECT occurred_at, event_type, route FROM app.security_events e WHERE e.subject = sha256(int4send(42)) ORDER BY e.occurred_at DESC LIMIT 50', [], []],
-      ['security log: shred candidates', `SELECT tableoid, ctid FROM app.security_events WHERE key_day < (now() - interval '20 days')::date AND (sealed_ip IS NOT NULL OR sealed_agent IS NOT NULL) LIMIT 10000`, [], []],
+      /* The shred job's own query (migration 0012, app.run_job). It runs daily, so its cut leaves about a day or
+         a few of still-sealed rows below it, not most of a month: the cut sits 3 days into the seeded data (3,600 of
+         120,000 rows). A cut of now() - 20 days made the test depend on the calendar: from about the 10th of a month
+         most of last month's partition fell below it, and a sequential scan is then the right plan (2026-12-12). */
+      ['security log: shred candidates', `SELECT tableoid, ctid FROM app.security_events WHERE key_day < (date_trunc('month', now()) - interval '1 month' + interval '3 days')::date AND (sealed_ip IS NOT NULL OR sealed_agent IS NOT NULL) LIMIT 10000`, [], []],
       ['security log: detection window', `SELECT e.event_type, e.subject, count(*) FROM app.security_events e WHERE e.occurred_at >= now() - interval '5 minutes' AND e.occurred_at < now() GROUP BY 1, 2`, [], []],
     ];
     for (const [name, sql] of q) {
