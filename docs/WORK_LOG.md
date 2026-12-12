@@ -2680,3 +2680,9 @@ causes, each fixed in `a303a6e` (ADR 0032 amendment), each red then green:
 - The same run's mutation shard 4 failed its baseline on the new gate test: under load the last poll before the
   deadline was aborted, adding a timing note to a correct failure message that the test did not allow. The test now
   asserts the verdict and its fixed text and allows the note (`90545e1`); 24 of 24 with eight copies at once.
+- Close-out, 2026-12-12. PR 7 at `f775656` was green on all 27 checks: ci 48987848389 (23 jobs, all 14 mutation
+  shards and the scorecard), CodeQL 48987848402, and dependency review. The next analysis marked alert #12's only
+  instance (`refs/pull/7/merge`) `fixed`; it never reached the default branch, and that branch has 0 open alerts.
+  The review thread got a reply and was resolved. PR 7 was merged through the ruleset with no bypass as `f0df17f`. The
+  default-branch push runs on `f0df17f` were green: ci 49024852042 (23 jobs) and CodeQL 49024851952. Still open: the
+  Dependabot rebases for D11-21, CODEOWNERS for D11-19, and the owner's `.claude/settings.json` from ADR 0031.
