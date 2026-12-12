@@ -542,7 +542,7 @@ const M: ([string, string, string] | [string, string, string, string])[] = [
   [RSJ, '"bypass_actors": []', '"bypass_actors": [{ "actor_type": "RepositoryRole", "actor_id": 5, "bypass_mode": "always" }]'], [RSJ, '{ "context": "dependency-review", "integration_id": 15368 }', '{ "context": "dependency-review" }'],
   [CQL, 'permissions: { contents: read, actions: read, security-events: write }', 'permissions: { contents: read, actions: read, security-events: read }'], [CQL, '  push:\n  pull_request:\n', '  push:\n'], [CQL, 'language: [actions, javascript-typescript]', 'language: [javascript-typescript]'],
   [DRV, 'fail-on-severity: low', 'fail-on-severity: critical'], [DRV, ', CC-BY-4.0, MPL-2.0', ', CC-BY-4.0, MPL-2.0, GPL-3.0'],
-  [CIY, '    steps:\n      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6\n        with: { persist-credentials: false }\n      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6\n        with: { node-version: 24 }\n      - name: CodeQL alerts', "    if: github.actor != 'dependabot[bot]'\n    steps:\n      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6\n        with: { persist-credentials: false }\n      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6\n        with: { node-version: 24 }\n      - name: CodeQL alerts"],
+  [CIY, '    permissions: { contents: read, security-events: read }\n    steps:', "    permissions: { contents: read, security-events: read }\n    if: github.actor != 'dependabot[bot]'\n    steps:"],
   // N2-L5: no numbered migration after 0012 names an object of the optional migrations.
   [ML, 'if (Number(f.slice(0, 4)) <= OPTIONAL_SINCE) continue;', 'if (Number(f.slice(0, 4)) <= 99) continue;'], [ML, '...optionalTouchErrors(numbered, optionalObjects(optional))]', ']'],
   [ML, 'const body = strip(sql);\n    for (const o of objects)', 'const body = sql;\n    for (const o of objects)'], [ML, 'names.add(m[1]!.toLowerCase());', ';'],
@@ -579,8 +579,12 @@ if (process.env.MUTATE_DRY === '1') {
   const missing = M.filter(([f, from]) => !(f === O ? MODS : [f]).some((x) => { try { return readFileSync(x, 'utf8').includes(from); } catch { return false; } }));
   // A mutated SQL function body that a later migration re-creates never runs, so it would survive in CI.
   const shadowed = M.filter((m) => !missing.includes(m) && shadowedBy(m[0], m[1]) !== null);
-  const stale = [...missing, ...shadowed];
-  console.log(`${M.length} mutations defined; ${stale.length} stale${stale.map(([f, from]) => `\n  ${f} :: ${from.slice(0, 90)}${shadowed.some((m) => m[0] === f && m[1] === from) ? ` (re-created in ${shadowedBy(f, from)})` : ''}`).join('')}`);
+  // A planted bug whose text holds an action pinned by SHA goes stale on Dependabot's next bump of that action, and
+  // mutations-fresh then fails every such pull request (PR 1 and 2, run 47918472523): anchor on other lines.
+  const pinned = M.filter((m) => !missing.includes(m) && !shadowed.includes(m) && /@[0-9a-f]{40}\b/.test(m[1]));
+  const stale = [...missing, ...shadowed, ...pinned];
+  const why = (f: string, from: string) => shadowed.some((m) => m[0] === f && m[1] === from) ? ` (re-created in ${shadowedBy(f, from)})` : pinned.some((m) => m[0] === f && m[1] === from) ? ' (holds an action pin that Dependabot rewrites)' : '';
+  console.log(`${M.length} mutations defined; ${stale.length} stale${stale.map(([f, from]) => `\n  ${f} :: ${from.slice(0, 90)}${why(f, from)}`).join('')}`);
   process.exit(stale.length ? 1 : 0);
 }
 // A suite that is already failing would "catch" everything.
