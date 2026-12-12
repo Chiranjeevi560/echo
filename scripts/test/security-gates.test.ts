@@ -55,7 +55,9 @@ describe('the CodeQL gate asks GitHub with a deadline on every request', () => {
   });
   it('still fails on an open high alert, and while the analyses never come', async () => {
     expect((await run((p) => analyses(p) ? 'analysed' : 'high')).errors).toEqual(['CodeQL #9 js/x (high) at a.ts:3']);
-    expect((await run(() => 'none', 400)).errors).toEqual([expect.stringMatching(/^CodeQL did not analyse abc in \d+ minutes$/)]);
+    // The verdict is fixed; whether the last poll started with too little time left to be answered depends on the
+    // machine's load, so the note about it may follow (mutation shard 4 of run 48983878571, 2026-12-12).
+    expect((await run(() => 'none', 400)).errors).toEqual([expect.stringMatching(/^CodeQL did not analyse abc in \d+ minutes( \(last request: [^)]*\))?$/)]);
   });
   it('a refusal (403) fails at once, and alerts that cannot be read fail closed', async () => {
     const r = await run(() => 403, 60_000);
