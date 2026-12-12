@@ -550,7 +550,7 @@ const M: ([string, string, string] | [string, string, string, string])[] = [
   [CIY, '    permissions: { contents: read, security-events: read }\n    steps:', "    permissions: { contents: read, security-events: read }\n    if: github.actor != 'dependabot[bot]'\n    steps:"],
   // N2-L5: no numbered migration after 0012 names an object of the optional migrations.
   [ML, 'if (Number(f.slice(0, 4)) <= OPTIONAL_SINCE) continue;', 'if (Number(f.slice(0, 4)) <= 99) continue;'], [ML, '...optionalTouchErrors(numbered, optionalObjects(optional))]', ']'],
-  [ML, 'const body = strip(sql);\n    for (const o of objects)', 'const body = sql;\n    for (const o of objects)'], [ML, 'names.add(m[1]!.toLowerCase());', ';'],
+  [ML, 'new Set(strip(sql).toLowerCase().match(', 'new Set(sql.toLowerCase().match('], [ML, 'if (names.has(o)) errors.push(', 'if (false) errors.push('], [ML, 'names.add(m[1]!.toLowerCase());', ';'],
   // N2-L3: a transaction holding a security event commits within commit_within_ms of its stamp, or is rolled back.
   [V15, 'IF cur = 0 OR cur > bound THEN', 'IF false THEN'], [V15, 'IF cur = 0 OR cur > bound THEN', 'IF cur = 0 THEN'],
   [V15, 'IF cur = 0 OR cur > bound THEN', 'IF cur > bound THEN'], [V15, "PERFORM pg_catalog.set_config('transaction_timeout', '0', true);", ''],

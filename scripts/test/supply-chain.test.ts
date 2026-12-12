@@ -50,7 +50,12 @@ describe('CodeQL on every pull request and dependency review (Option A, ADR 0032
     // Every pull request, Dependabot's included; pushes only to the default branch the ruleset protects, so a pull
     // request's head never carries a second, push-run set of the required checks (CI run 48975754238).
     const trunk = (JSON.parse(readFileSync('.github/rulesets/default-branch.json', 'utf8')) as { conditions: { ref_name: { include: string[] } } }).conditions.ref_name.include.find((r) => r.startsWith('refs/heads/'))!.slice('refs/heads/'.length);
-    for (const yml of [codeql, ci]) expect(yml).toMatch(new RegExp(`^on:\\n  push:\\n    branches: \\[${trunk.replace(/[/.-]/g, '\\$&')}\\]\\n  pull_request:\\n`, 'm'));
+    // Compared as plain text, with no pattern built from the branch name (CodeQL alert #12, js/incomplete-sanitization).
+    for (const yml of [codeql, ci]) {
+      const on = yml.split('\n').filter((l) => l === 'on:');
+      expect(on).toHaveLength(1);
+      expect(yml).toContain(`\non:\n  push:\n    branches: [${trunk}]\n  pull_request:\n`);
+    }
     expect(codeql).not.toMatch(/pull_request_target|branches-ignore|paths-ignore|github\.actor|dependabot\[bot\]/);
     expect(job(codeql, 'analyze')).toContain('permissions: { contents: read, actions: read, security-events: write }');
     const langs = /language: \[([^\]]+)\]/.exec(codeql)![1]!.split(',').map((l) => `/language:${l.trim()}`).sort();
