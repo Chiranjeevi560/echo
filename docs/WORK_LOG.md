@@ -2539,3 +2539,144 @@ and e2e results. The advisor's first search caught only two of them (it matched 
 rest. It re-ran both (58 of 58 planted bugs, 54 of 54 e2e) before the report was committed.
 
 **Open:** slice 6: the review's Lows, then Option A and the industrial guards.
+
+## 2026-12-08 to 2026-12-12 — Wave 5A, slice 6: N2-L1 to N2-L5 and the nits, CodeQL on every pull request (Option A), industrial guards
+
+**Asked:** the advisor's frozen slice 6 prompt: (1) the five Lows and two nits of
+`docs/reviews/wave-5a-slice-5-recheck-2.md`, N2-L2 and N2-L3 first, each with a test that fails without the fix and a
+planted bug; (2) Option A (CodeQL advanced setup on every pull request, Dependabot's included; `codeql-gate`
+unchanged; dependency review as a required check; Dependabot PRs 1 to 5 rebased; an ADR amending ADR 0016); (3) the
+industrial guards and a gitleaks pre-commit scan. No push until the CI run on `212eb48` completed (it never started:
+GitHub Actions outage; the incident was resolved before the first push).
+
+**Owner answers in this session (2026-12-08):** install gitleaks and turn the hooks on (done: Homebrew gitleaks
+8.30.1, `npm run hooks`); the owner adds `.claude/settings.json` (the auto-mode classifier refused the builder's
+write of agent settings; the file's content is in ADR 0031 decision 4); apply the ruleset after slice 6 lands.
+
+**Done:**
+- **N2-L2** (`securityLog.ts`, `domain/pool.ts`, `main.ts`, `.env.example`): the write queue holds at most
+  `QUEUE_MAX` (50,000); past it, events fold into one count per type, written when the queue drains, counted in
+  `stats().shed`, one warning per episode. Shutdown waits at most `CLOSE_DEADLINE_MS` (10 s), folds the waiting queue
+  into one count per type, waits once more, then logs `lost`. `DATABASE_POOL_MAX` (default 20, 8 to 200: the 4
+  writers take at most half) sizes the pool; main.ts refuses a smaller one.
+- **N2-L3** (migration `0015_record_commit_bound.sql`): `app.security_record` sets PostgreSQL 17's
+  `transaction_timeout` to `commit_within_ms` (20 s, CHECK 100 ms to 25 s) from its stamp, restarting a longer one
+  and keeping a stricter one, so a security event commits within the bound or is rolled back with its transaction.
+- **N2-L1** (`clientKey.ts`, `server.ts`, `securityLog.ts`): a /48 rate tier at 16x (`WIDE_FACTOR`) for signed-out
+  IPv6; at most `FIRST_ROWS` (1,000) first rows per refusal type a minute per server, the rest in one overflow count;
+  NAT64, SIIT and IPv4-compatible addresses unwrapped to IPv4 (`::1` and `::` stay IPv6).
+- **N2-L4** (`secrets-ignore.ts`, `ci.yml`): `--ignore-gitleaks-allow` on every gitleaks run (CI and the hook); no
+  `--config`, no `GITLEAKS_CONFIG` assignment; `npm run check` fails on a tracked gitleaks config.
+- **N2-L5** (`migration-lock.ts`): `npm run check` fails when a numbered migration after 0012 names an object the
+  optional files create or use (vector, entity_embeddings, entity_embeddings_hnsw, similar_entities, cosine_distance).
+- **Nit 1:** the D08-09 full stop. **Nit 2** (the Open list and the backlog): this entry's Open list names only items
+  already scheduled or new ones for the advisor to schedule.
+- **Option A (ADR 0032):** `.github/workflows/codeql.yml` (push, pull request, weekly; actions and
+  javascript-typescript; `security-events: write` on the analysis job); default setup turned off
+  (`code-scanning/default-setup` state `not-configured`) right before the push; `.github/workflows/dependency-review.yml`
+  (any severity; the licence allowlist of `docs/supply-chain/policy.json`, compared by a test).
+- **Industrial guards (ADR 0031):** `scripts/guards/guards.ts` (rules), `scripts/hooks/pre-commit` (gitleaks on the
+  staged change, secret files), `scripts/hooks/pre-push` (no push while CI runs, `npm run check`), the `guards` check
+  step, `prepare`/`hooks` npm scripts, `.github/rulesets/default-branch.json` with `scripts/guards/ruleset.ts`, and
+  `scripts/guards/prove-precommit.sh` in the CI `secret-scan` job. `docs/WORKFLOW.md` gains a "Machine guards" note.
+
+Guards, each with the rule it enforces and its red-then-green proof (`scripts/test/guards.test.ts` unless named):
+
+| Guard | Rule | Red, then green |
+|---|---|---|
+| Claude hook / guards.ts | no `git stash` but list/show, however wrapped | 16 forms refused; list, show and quoted mentions pass |
+| guards.ts | no checkout, restore or reset --hard over uncommitted work; no clean -f over untracked files | 11 refused on a dirty tree; same commands pass on clean files |
+| guards.ts | files are added by name: no add -A/--all/-u/./:/, no commit -a | 10 refused; named adds pass |
+| guards.ts | hooks stay on: no --no-verify, no core.hooksPath change | 7 refused; setting scripts/hooks passes |
+| guards.ts | no push while a CI run on the branch is unfinished; fail closed when GitHub cannot answer; no forced push | refused with run 1 in_progress and with HTTP 503; passes when none |
+| Claude hook | exit 2 with the reason | `git stash` → 2; `git status` → 0 (also with the exact ADR 0031 command, 2026-12-12) |
+| pre-commit | gitleaks on the staged change, `--ignore-gitleaks-allow`, no config | scratch repo: refused with gitleaks red, missing, or a .gitleaks.toml; committed when clean; real gitleaks: `prove-precommit.sh` red then green locally and in CI |
+| pre-commit | no staged secret files by kind | `.env` refused; `.env.example` passes |
+| pre-push | no push while CI runs; npm run check passes | scratch repo: refused (queued run, GitHub down, check failing); pushed when clear |
+| npm run check `guards` | hooks on in every local checkout | scratch repo: status --strict 1 before install, 0 after |
+| ruleset.ts --check | live ruleset no weaker than the file | 9 weaker variants refused; identical and stricter pass; live: exit 1 before the apply, 0 after |
+| GitHub ruleset | every change through a pull request on its required checks, no bypass | direct push of `97d0511` refused (GH013); PR 6 blocked until its checks passed, then merged |
+
+**Resumed 2026-12-12** (the builder's weekly limit stopped it on 2026-12-08 after CI run 47928222500 on `8100b13`
+went green, 19 of 19). The advisor's resume list: re-run `npm run check`, commit ADR 0031, apply the ruleset and prove
+it, put the `.claude/settings.json` content in ADR 0031, recompute, log, stop. The branches
+`feat/source-brand-cards` and `fix/session-controls-id01-id02` and the untracked `echo_card_templates/` folder were
+left alone as told.
+- ADR 0031: the ruleset requires 0 approving reviews (the owner is the only collaborator; GitHub refuses
+  self-approval), and the owner's recovery path for a stuck check is enforcement "evaluate", never a bypass actor.
+  The `.claude/settings.json` content is the whole file, one `PreToolUse` entry with no permissions; with that exact
+  command `git stash` exits 2 and `git status` exits 0.
+- `db/test/plans.test.ts` failed on 2026-12-12: the shred-candidates plan used a cut of `now() - 20 days` over data
+  seeded from the start of last month, so from about the 10th of a month most of last month's partition fell below
+  it and a sequential scan became the right plan. The cut now sits 3 days into the seeded data, as the daily job sees
+  it; the no-large-sequential-scan assertion is unchanged. Red with the original restored from a copy, green after.
+- Dependabot PRs 1 and 2 (rebased on `b5749bb`) failed `mutations-fresh` and missed one planted bug in shard 8: the
+  `codeql-gate` planted bug quoted the actions/checkout line with its SHA, which the update rewrites. Retargeted to the
+  job's permissions line (1 of 1 caught), and `MUTATE_DRY` now reports any planted bug holding an action pin as stale
+  (exit 1 before, 0 after: 697 defined, 0 stale). Landed as PR 6, the first merge under the ruleset.
+- Ruleset 28844409 "protect default branch" applied from the file: before, it had only deletion and non-fast-forward
+  rules (`ruleset.ts --check` exit 1: "rule pull_request is missing", "rule required_status_checks is missing");
+  after, `--check` exit 0. Red: a direct push of `97d0511` was refused (GH013: "Changes must be made through a pull
+  request", "4 of 4 required status checks are expected"). Green: PR 6 was blocked until its checks passed, then merged
+  on them with 0 approvals (PR 6, `add3764`, 2026-12-12 12:43 UTC; its pull request CI run 48970708904 green, 19 of 19, with CodeQL and dependency review).
+
+**Checked, and how:**
+- `npm run check` exit 0 three times (Vitest 694 passed, 2 skipped, the pgvector pair that runs in CI; Jest 149 of 149),
+  the last two from the pre-push hook.
+- IST database suite 390 passed, 2 skipped; e2e 54 of 54; filtered mutation runs 124 of 124 and 1 of 1.
+- CI run 48965879104 on `6c74795`: all 19 jobs, 697 of 697 planted bugs, scorecard 100 / 100 (9 of 9 categories);
+  CodeQL advanced setup green in run 48965879050.
+- On Dependabot PR 1: `codeql-gate` red in run 47637680269 (no CodeQL on Dependabot pull requests), green in run
+  47918472523 after Option A; dependency review green in runs 47918472471 (PR 1) and 47918469371 (PR 2).
+- Matrix recomputed (`npm run matrix -- --write`): 36 / 100 over 338 controls, 100 verified, 35 partial. D11-19 moved
+  from NOT_STARTED to PARTIAL; evidence added to D08-09, D11-14, D11-20, D11-21 and D13-12. `npm run score` locally reads
+  only this machine's partial reports (3.7, no browser or mutation reports); the scorecard of record is CI's, 100 / 100.
+
+**Went wrong:**
+- The auto-mode classifier refused the builder's write of `.claude/settings.json`; not worked around (the owner adds it).
+- CI run 47918077573 on `b5749bb` was red: shard 3's baseline ran the QUEUE_MAX test in 5.2 s against Vitest's 5 s
+  default (1.4 s locally), and shards 1, 7 and 8 were cancelled at the 50-minute job limit. Fixed by a 30 s budget on
+  that test (`1eb1ad8`, no assertion changed) and 10 shards (`8100b13`).
+- The first planted bug for CodeQL's `security-events: write` matched a comment and survived; retargeted to the
+  permissions line.
+- The review's NOT_ALONE idea (`statement_timestamp() = transaction_timestamp()`) fails under the extended query
+  protocol; `transaction_timeout` was used instead.
+- `gh run list --commit <short sha>` returns nothing; the runs API with the full `head_sha` is used.
+- A date-dependent plan test (above) and a planted bug that every action update made stale (above) were found only
+  on resuming.
+- The first `npm run check` on 2026-12-12 also timed out three Jest tests at a load average of 21 (other apps busy);
+  the next run, with no change, passed 149 of 149. Recorded, not retried inside the suite.
+
+**Open:**
+- The owner adds `.claude/settings.json` from ADR 0031 decision 4.
+- D11-21: a Dependabot pull request rebased on PR 6 green end to end (asked with `@dependabot rebase` on PRs 1 to 5).
+- D11-19: CODEOWNERS for migrations and security code, once a second reviewer exists.
+- GitHub offers no merge queue to a user-owned repository; strict up-to-date checks stand in for it.
+- The pgvector tests run in CI only. Git has no hook for stash, checkout or add, so for people outside Claude Code those
+  rules rest on the ruleset and review.
+
+**Later on 2026-12-12, before PR 7 merged (the advisor's finding):** CI run 48975754238, the branch push of
+`d9c40a7` (PR 7's head), lost its `codeql-gate` job at the job's 25-minute limit, although both CodeQL analyses of
+that commit were stored four minutes in; the pull request's own run passed the same gate in 2.5 minutes. The job's
+log was gone (GitHub answers BlobNotFound); its annotation and step times showed the gate step still running. Three
+causes, each fixed in `a303a6e` (ADR 0032 amendment), each red then green:
+- `scripts/security-gates.ts` had no timeout on `fetch` and checked its 20-minute deadline only between requests, so
+  one unanswered request held the step until GitHub killed the job. Every request now has a 30 s deadline, never past
+  the gate's; while waiting, a timeout or 5xx is one more poll and never a pass; 401, 403 and 404 fail at once; alerts
+  that cannot be read fail the gate. Tested against a stand-in GitHub API (never answers, hangs once, 500, 403): 9 of
+  9, five runs in a row; five planted bugs caught, the first of which (no deadline) restores the hang.
+- `ci.yml` and `codeql.yml` ran on push to every branch, so a pull request's head carried a second, push-run
+  `scorecard` beside the pull request's, and a failed or hung copy could block a required check. Both now run on push
+  only for the default branch, and a test keeps that branch equal to the ruleset's (red on the old triggers); three
+  planted bugs caught.
+- In run 48965879104 the slowest of ten mutation shards took 49.5 of its 50 minutes. Fourteen shards now, and a test
+  holds each to at most 52 planted bugs (704 over 14 is 51; red on 10 shards).
+- `npm run check` exit 0 (Vitest 698 passed, 2 skipped; Jest 149 of 149); 704 planted bugs defined, 0 stale.
+- PR 7's run 48983878571 then failed `codeql-gate` on a new high CodeQL alert, #12 `js/incomplete-sanitization` at
+  `scripts/test/supply-chain.test.ts:53`: the trigger test built a pattern from the branch name with an escape that
+  missed backslashes. The gate did its job. Fixed at the cause in `bc3a09d`: the test compares plain text, and the
+  one other pattern built from data in slice 6 (`migration-lock.ts`, N2-L5) compares identifiers exactly. Not
+  dismissed or suppressed; the alert is closed by the next analysis (recorded below).
+- The same run's mutation shard 4 failed its baseline on the new gate test: under load the last poll before the
+  deadline was aborted, adding a timing note to a correct failure message that the test did not allow. The test now
+  asserts the verdict and its fixed text and allows the note (`90545e1`); 24 of 24 with eight copies at once.

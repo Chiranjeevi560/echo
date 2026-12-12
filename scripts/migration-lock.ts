@@ -68,8 +68,9 @@ export function optionalTouchErrors(numbered: Record<string, string>, objects: S
   const errors: string[] = [];
   for (const [f, sql] of Object.entries(numbered)) {
     if (Number(f.slice(0, 4)) <= OPTIONAL_SINCE) continue;
-    const body = strip(sql);
-    for (const o of objects) if (new RegExp(`\\b${o}\\b`, 'i').test(body)) errors.push(`${f}: names ${o}, an object of the optional migrations; until the Wave 6 runner records applied migrations, a numbered migration after ${String(OPTIONAL_SINCE).padStart(4, '0')} must not touch one (N2-L5)`);
+    // The identifiers the migration names, compared exactly: no pattern is built from an object's name.
+    const names = new Set(strip(sql).toLowerCase().match(/[a-z_][a-z0-9_]*/g));
+    for (const o of objects) if (names.has(o)) errors.push(`${f}: names ${o}, an object of the optional migrations; until the Wave 6 runner records applied migrations, a numbered migration after ${String(OPTIONAL_SINCE).padStart(4, '0')} must not touch one (N2-L5)`);
   }
   return errors;
 }
