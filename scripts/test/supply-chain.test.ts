@@ -1,7 +1,7 @@
 /* Licence allowlist (D11-14) and reviewed install scripts (D11-21) on the lockfile. */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { licenceAllowed, supplyErrors, updateErrors, WORKFLOWS, type Policy } from '../supply-chain.ts';
+import { jobNames, licenceAllowed, requiredCheckErrors, supplyErrors, updateErrors, WORKFLOWS, type Policy } from '../supply-chain.ts';
 import { STEPS } from '../check-steps.ts';
 import { CODEQL_CATEGORIES } from '../security-gates.ts';
 
@@ -40,6 +40,28 @@ describe('the supply-chain policy', () => {
     expect(updateErrors(bot.replace('- package-ecosystem: npm', '- package-ecosystem: pip'), {})).toEqual(['.github/dependabot.yml: no npm updates']);
     expect(updateErrors(bot, { 'w.yml': `steps:\n  - uses: ${pin} # v6\n  - run: gh pr merge --auto --squash "$PR"` })).toEqual(['w.yml: merges pull requests on its own; a person merges every update']);
     expect(updateErrors(bot, { 'w.yml': 'steps:\n  - uses: actions/checkout@v6\n  - uses: ./local' })).toEqual(['w.yml: actions/checkout@v6 is not pinned to a full commit SHA']);
+  });
+});
+
+describe('each required check is posted by exactly one job (slice 6 review, S6-L4)', () => {
+  const required = (JSON.parse(readFileSync('.github/rulesets/default-branch.json', 'utf8')) as { rules: { parameters?: { required_status_checks?: { context: string }[] } }[] })
+    .rules.flatMap((r) => r.parameters?.required_status_checks ?? []).map((c) => c.context);
+  it('holds for the committed workflows, whose job names (matrix ones expanded) are read exactly', () => {
+    const w = WORKFLOWS();
+    expect(requiredCheckErrors(required, w)).toEqual([]);
+    expect(jobNames(w['.github/workflows/codeql.yml']!)).toEqual(['Analyze (actions)', 'Analyze (javascript-typescript)']);
+    expect(jobNames(w['.github/workflows/ci.yml']!)).toEqual(expect.arrayContaining(['check', 'mutation 15 of 15', 'database in IST', 'codeql-gate', 'scorecard']));
+  });
+  it('refuses a second workflow that posts a required check, by job id, by name, or through a matrix; and a job name it cannot read', () => {
+    const w = WORKFLOWS(), extra = (src: string) => requiredCheckErrors(required, { ...w, '.github/workflows/extra.yml': `on: pull_request\njobs:\n${src}` });
+    expect(extra('  scorecard:\n    runs-on: x\n    steps:\n      - run: "true"\n')).toEqual(['required check "scorecard" is posted by 2 jobs (.github/workflows/ci.yml, .github/workflows/extra.yml); it must be exactly one']);
+    expect(extra('  fast:\n    name: dependency-review\n    runs-on: x\n')).toEqual([expect.stringMatching(/^required check "dependency-review" is posted by 2 jobs/)]);
+    expect(extra("  fast:\n    name: 'Analyze (${{ matrix.l }})'\n    strategy:\n      matrix:\n        l: [actions]\n    runs-on: x\n")).toEqual([expect.stringMatching(/^required check "Analyze \(actions\)" is posted by 2 jobs/)]);
+    expect(extra('  fast:\n    strategy:\n      matrix: { include: [{ n: scorecard }] }\n    name: ${{ matrix.n }}\n')).toEqual([expect.stringMatching(/^required check "scorecard" is posted by 2 jobs/)]);
+    expect(extra('  fast:\n    name: ${{ matrix.n }}\n    strategy:\n      matrix: ${{ fromJSON(needs.a.outputs.m) }}\n')).toEqual(['.github/workflows/extra.yml: a job\'s name comes from a matrix this check cannot read']);
+    const without = Object.fromEntries(Object.entries(w).filter(([f]) => f !== '.github/workflows/dependency-review.yml'));
+    expect(requiredCheckErrors(required, without)).toEqual(['required check "dependency-review" is posted by 0 jobs (none); it must be exactly one']);
+    expect(extra('  other:\n    name: lint\n    runs-on: x\n')).toEqual([]);
   });
 });
 

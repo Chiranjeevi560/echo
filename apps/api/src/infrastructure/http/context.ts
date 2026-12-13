@@ -28,6 +28,8 @@ export interface Options {
   /** A https: address of the vulnerability disclosure policy for security.txt (PG-01); the served /security-policy when absent. */ securityPolicy?: string;
   /** The most one security-log row counts (1,000,000, the column's bound); tests lower it to see a count split. */
   securityRepeatsPerRow?: number;
+  /** The /48 tier's factor over a client's own limit (ECHO_WIDE_FACTOR; slice 6 review, S6-L3). */
+  wideFactor?: number;
   /** Local demo mode (domain/demo.ts): only ever set by main.ts after demoDecision, on a developer's machine. */
   demo?: { clock: DemoClock; seed: DemoSeedPort };
 }
@@ -46,7 +48,7 @@ declare module 'fastify' {
     /** The error code sent, for the security log. */ errorCode: string | null; plainHttp: boolean;
     /** The event a route's own outcome names, over its table entry; NONE when the request is no event. */
     securityOutcome: import('../../domain/securityEvents.ts').SecurityOutcome | null }
-  interface FastifyInstance { routeTable: import('./openapi.ts').RouteInfo[]; securityLog: import('./securityLog.ts').SecurityLog }
+  interface FastifyInstance { routeTable: import('./openapi.ts').RouteInfo[]; securityLog: import('./securityLog.ts').SecurityLog; rateStats(): { wideRefusals: number } }
   interface FastifyContextConfig { public?: boolean; rate?: RateClass; stepUp?: boolean; extension?: boolean; probe?: boolean; static?: boolean;
     /** false: never store this route's responses (they hold secrets). */ idempotent?: boolean; deprecated?: DeprecationNotice }
 }

@@ -6,7 +6,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import fc from 'fast-check';
-import { crosswalkSection, mdCell, refreshCrosswalk, waveRows, ATTACK, ciJobs, ciMetric, completeMutationSet, countIn, floor1, headline, jestLike, MARKERS, mergeOf, pct, uncovered } from '../score-rules.ts';
+import { crosswalkSection, mdCell, refreshCrosswalk, waveRows, ATTACK, ciJobs, ciMetric, completeMutationSet, countIn, floor1, headline, jestLike, MARKERS, mergeOf, pct, shardMetric, SHARD_BUDGET, slowTimeout, uncovered } from '../score-rules.ts';
 import { testFiles } from '../check-steps.ts';
 import { fingerprintOf } from '../report.ts';
 import { isFiltered } from '../../e2e/global-setup.ts';
@@ -53,10 +53,11 @@ describe('finding 3: --ci must name a run for this commit with every job', () =>
   const run = (sha: string, names: string[]) => ({ headSha: sha, status: 'completed', conclusion: 'success', jobs: names.map((name) => ({ name, conclusion: 'success' })) });
   it('reads the job list from ci.yml (the scorecard job excepted)', () => {
     expect(jobs).toContain('check'); expect(jobs).toContain('native config'); expect(jobs).toContain('browser');
-    // Fourteen shards since slice 6: 697 planted bugs did not fit eight shards in the 50-minute job limit (CI run
-    // 47918077573), and in ten the slowest shard took 49.5 minutes (CI run 48965879104).
+    // Fifteen shards since the slice 6 fixes: 697 planted bugs did not fit eight shards in the 50-minute job limit (CI
+    // run 47918077573), in ten the slowest shard took 49.5 minutes (CI run 48965879104), and 748 do not fit fourteen
+    // under the cap below. The minutes themselves are gated by shardMetric (S6-L5).
     const shards = jobs.filter((j) => j.startsWith('mutation'));
-    expect(shards).toEqual(Array.from({ length: 14 }, (_, i) => `mutation ${i + 1} of 14`));
+    expect(shards).toEqual(Array.from({ length: 15 }, (_, i) => `mutation ${i + 1} of 15`));
     // A budget, so the count cannot creep back to the limit: at most 52 planted bugs a shard (about 0.7 minutes each on
     // the slowest shard measured, so about 37 of the 50 minutes).
     const defined = Number(/(\d+) mutations defined/.exec(execFileSync('node', ['db/test/mutate.ts'], { env: { ...process.env, MUTATE_DRY: '1' }, encoding: 'utf8' }))![1]);
@@ -96,6 +97,25 @@ describe('finding 3: --ci must name a run for this commit with every job', () =>
     const m = ciMetric('47133150531', { ...run('abc', jobs), conclusion: 'failure' }, 'abc', jobs);
     expect(m).toMatchObject({ pass: false }); expect(m.score).toBeLessThan(100); expect(m.value).toMatch(/RUN FINISHED RED/);
     expect(ciMetric('1', { ...run('abc', jobs), status: 'in_progress', conclusion: '' }, 'abc', jobs)).toMatchObject({ pass: true }); // the run computing its own card
+  });
+});
+
+describe('slice 6 review, S6-L5: each mutation shard is timed against a budget, not only counted', () => {
+  const job = (name: string, min: number | null) => ({ name, conclusion: 'success', startedAt: '2026-12-12T22:30:00Z', completedAt: min === null ? null : new Date(Date.parse('2026-12-12T22:30:00Z') + min * 60_000).toISOString() });
+  it('reads the budget from the slow job\'s own timeout: 80% of its 50 minutes', () => {
+    expect(slowTimeout(readFileSync('.github/workflows/ci.yml', 'utf8'))).toBe(50);
+    expect(SHARD_BUDGET * slowTimeout(readFileSync('.github/workflows/ci.yml', 'utf8'))).toBe(40);
+    expect(() => slowTimeout('jobs:\n  slow:\n    runs-on: x\n  other:\n    timeout-minutes: 5\n')).toThrow(/no timeout-minutes/);
+  });
+  it('passes when every shard is within the budget, and fails on one over it or one whose times cannot be read', () => {
+    const run = (...j: object[]) => ({ jobs: [job('check', 90), ...j] });
+    const ok = shardMetric('1', run(job('mutation 1 of 2', 34.6), job('mutation 2 of 2', 40)), 50);
+    expect([ok.pass, ok.score, ok.gate, ok.value]).toEqual([true, 100, true, '2 shards; slowest mutation 2 of 2, 40.0 min']); // exactly at the budget passes
+    const slow = shardMetric('1', run(job('mutation 1 of 2', 34.6), job('mutation 2 of 2', 40.1)), 50);
+    expect([slow.pass, slow.score, slow.value]).toEqual([false, 0, '2 shards; slowest mutation 2 of 2, 40.1 min; over the budget or unreadable: mutation 2 of 2 (40.1 min)']);
+    const unread = shardMetric('1', run(job('mutation 1 of 2', 10), job('mutation 2 of 2', null)), 50);
+    expect([unread.pass, unread.value]).toEqual([false, '2 shards; slowest mutation 1 of 2, 10.0 min; over the budget or unreadable: mutation 2 of 2 (no times)']);
+    expect(shardMetric('1', run(), 50).pass).toBe(false); // no shards at all is not a pass
   });
 });
 

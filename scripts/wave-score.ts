@@ -21,7 +21,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fingerprint, REPORTS } from './report.ts';
 import { CHECK_REPORTS, digest, STEPS, testFiles } from './check-steps.ts';
-import { crosswalkSection, mdCell, refreshCrosswalk, ATTACK, ciJobs, ciMetric, completeMutationSet, countIn, headline, MARKER_WORDS, MARKERS, mergeOf, jestLike, pct, uncovered, type M, type T } from './score-rules.ts';
+import { crosswalkSection, mdCell, refreshCrosswalk, ATTACK, ciJobs, ciMetric, shardMetric, slowTimeout, completeMutationSet, countIn, headline, MARKER_WORDS, MARKERS, mergeOf, jestLike, pct, uncovered, type M, type T } from './score-rules.ts';
 
 const arg = (k: string) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : undefined; };
 const WAVE = arg('--write'), GATE = process.argv.includes('--gate'), CI = arg('--ci');
@@ -268,6 +268,7 @@ if (CI && SCOPE === 'full') {
   try {
     const r = JSON.parse(execFileSync('gh', ['run', 'view', CI, '--json', 'conclusion,status,jobs,headSha,event'], { encoding: 'utf8' })) as Json;
     add(ciMetric(CI, r, HEAD, ciJobs(readFileSync('.github/workflows/ci.yml', 'utf8')), MERGE_OF));
+    add(shardMetric(CI, r, slowTimeout(readFileSync('.github/workflows/ci.yml', 'utf8'))));
   } catch (e) { add({ cat: 'Reliability', name: `GitHub Actions run ${CI}`, value: `MISSING: gh could not read it (${(e as Error).message.split('\n')[0]})`, target: 'all green', score: 0, gate: true, pass: false, source: 'gh run view' }); }
 } else if (SCOPE === 'full') add({ cat: 'Reliability', name: 'GitHub Actions run', value: 'MISSING: pass --ci <run id> (a published card names the run it came from)', target: 'all green', score: 0, gate: WAVE !== undefined, pass: false, source: '' });
 else add({ cat: 'Reliability', name: 'GitHub Actions run', value: `outside this run (scope ${SCOPE})`, target: 'all green', score: null, source: '' });

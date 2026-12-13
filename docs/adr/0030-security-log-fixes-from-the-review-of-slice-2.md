@@ -85,6 +85,30 @@ the documents state.
 - **N2-L5.** Until the Wave 6 deploy runner, `npm run check` fails when a numbered migration after 0012 names an
   object of the optional migrations (`scripts/migration-lock.ts`), so N-L5's deferral cannot be broken unnoticed.
 
+## Amendment: the review of slice 6 (`docs/reviews/wave-5a-slice-6.md`), migration `0016_record_timeout_cheap.sql`
+
+- **S6-H1 (replaces N2-L2's shedding).** The writer has two queues: refusals (the five types the database lets a row
+  count) and events that must be one row each (sign-ins, account changes, SSRF blocks, server errors and the rest).
+  Together they hold at most `QUEUE_MAX`. When the queue is full, a refusal is folded into one count per type; an
+  event that must be a row takes the place of the newest waiting refusal, which is folded; only when the whole queue
+  holds such events is one dropped. The writer always takes those events first. Every event is a row (or part of a
+  refusal row's count) or is counted in `stats().lost` by type (`lostBy`): a drop, a write the database refuses, and
+  whatever is left at a shutdown past its deadline. A drop is logged once per type, not once per event. Shutdown folds
+  only the waiting refusals. This is the SRE book's criticality-based load shedding and Scribe's "drop only with
+  accounting"; the reviewer's case (30 server errors with the queue held at 10) now gives 14 rows and 16 counted as
+  lost against the real database rules, where it gave 14 rows and `lost: 0`.
+- **S6-M1.** A count of many clients (the overflow past `FIRST_ROWS`, and a shed count) carries no person, address,
+  agent, request, route or status, so it is never pinned on whoever came last, and per-person detection and the export
+  never see it. The first-row budget applies to signed-out clients only: a signed-in person's refusals always get rows
+  of their own (they are bounded by the number of accounts and each person's limits), so `PROBING` still sees a
+  prober, and each export holds exactly that person's own refusals.
+- **S6-L3.** `ECHO_WIDE_FACTOR` (default 16, 2 to 1,024) sets the /48 tier, and each refusal by that tier is counted
+  (`rateStats().wideRefusals`) and logged once per /48 and window. The number is a launch gate in `docs/BACKLOG.md`: it
+  is measured against India's carriers before launch.
+- **Nit n4.** `app.security_record` read `pg_catalog.pg_settings` on every write (0.89 ms a call); `0016` reads
+  `current_setting('transaction_timeout')` (0.0004 ms) and converts its unit, and treats a form it cannot read as no
+  timeout (fail closed). `db/test/plans.test.ts` measures one write on every run.
+
 ## Consequences
 
 - Each decision has a test that failed before the fix and planted bugs in `db/test/mutate.ts`.

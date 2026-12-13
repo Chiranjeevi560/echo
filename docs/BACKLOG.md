@@ -120,6 +120,12 @@ A gap with no matrix control becomes one in the commit that starts its wave; eac
 under the six gates. Law items go to counsel before code. Launch is blocked while any of them is open, and launch
 comes only after Wave 5B (ADR 0026 decision 8): ads, ML engines and their gaps are all finished before launch.
 
+**Launch gate from the slice 6 review (S6-L3), blocking launch like the gaps above:** measure how India's mobile carriers
+(Jio, Airtel, Vi, BSNL) hand out IPv6 /64s inside a /48 before launch, from real sign-in traffic in a closed beta: how
+many distinct subscribers share one /48 at the busiest minute of a busy cell. Set `ECHO_WIDE_FACTOR` (default 16;
+`.env.example`) from that number with headroom, and watch the `rate limit: a /48 reached its shared limit` log line
+(log-based metric) after launch. Google and Cloudflare tune such tiers from data, never from a guess.
+
 ### Wave 5A, the remaining slices (before D05-19 and D05-22 are built)
 
 1. **The definer owner (SW-01).** Every `SECURITY DEFINER` function (77 today) gets a dedicated owner that is

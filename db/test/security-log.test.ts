@@ -6,6 +6,9 @@ import fc from 'fast-check';
 import type pg from 'pg';
 import { asUser } from '../../apps/api/src/infrastructure/adapters/postgres/database.ts';
 import { PG_TIMEZONE, startPg, untilBlocked } from './pg.ts';
+import { MAX_REPEATS, securityLog, WRITERS } from '../../apps/api/src/infrastructure/http/securityLog.ts';
+import { localKms } from '../../apps/api/src/infrastructure/adapters/kms/localKms.ts';
+import { evaluate } from '../../apps/api/src/domain/detection.ts';
 
 let db: ReturnType<typeof startPg>, owner: pg.Pool, api: pg.Pool, reader: pg.Pool;
 beforeAll(async () => {
@@ -325,6 +328,25 @@ describe('detection claims each window once (LR-03)', () => {
       } finally { c.release(); }
     } finally { await owner.query('UPDATE app.security_log_settings SET commit_within_ms = DEFAULT'); }
   }, 20_000);
+  it('the running timeout is read in every unit current_setting shows it in: kept when no longer than the bound, else restarted at it (slice 6 review, nit n4, migration 0016)', async () => {
+    await owner.query('UPDATE app.security_log_settings SET commit_within_ms = 1000');
+    try {
+      const after = async (set: string | null) => {
+        const c = await api.connect();
+        try {
+          await c.query('BEGIN');
+          if (set) await c.query(`SET LOCAL transaction_timeout = '${set}'`);
+          const before = (await c.query('SHOW transaction_timeout')).rows[0].transaction_timeout as string;
+          await c.query("SELECT app.security_record('SSRF_BLOCKED','n4',NULL,400,NULL,NULL,NULL,NULL)");
+          return [before, (await c.query('SHOW transaction_timeout')).rows[0].transaction_timeout as string];
+        } finally { await c.query('ROLLBACK'); c.release(); }
+      };
+      // [as set, as shown before the write, after it]: the bound is 1 s.
+      for (const [set, shown, kept] of [[null, '0', '1s'], ['999ms', '999ms', '999ms'], ['1s', '1s', '1s'], ['1000ms', '1s', '1s'], ['1001ms', '1001ms', '1s'],
+        ['2s', '2s', '1s'], ['1min', '1min', '1s'], ['1h', '1h', '1s'], ['1d', '1d', '1s'], ['0', '0', '1s']] as const)
+        expect([set, ...(await after(set))]).toEqual([set, shown, kept]);
+    } finally { await owner.query('UPDATE app.security_log_settings SET commit_within_ms = DEFAULT'); }
+  });
   it('a second server never waits on the first one\'s claim: it skips the tick (review of slice 2, L8)', async () => {
     await owner.query("UPDATE app.security_detection SET detected_to = clock_timestamp() - interval '10 minutes'");
     await record('SIGN_IN_FAILED');
@@ -336,5 +358,137 @@ describe('detection claims each window once (LR-03)', () => {
       expect((await two.query('SELECT * FROM app.security_detect_claim()')).rows).toEqual([]);
       await one.query('COMMIT');
     } finally { await two.query('RESET statement_timeout'); one.release(); two.release(); }
+  });
+});
+
+// Slice 6 review, S6-H1 and S6-M1: the server's writer (apps/api/src/infrastructure/http/securityLog.ts) against the
+// real database rules of migration 0015, with the database held so the queue fills. The invariant: every event is a row
+// (or part of a refusal row's count) or is counted in `lost`; none is folded into a count the database refuses, and a
+// count of many clients names none of them.
+describe('the writer under overload, against the real database (slice 6 review, S6-H1 and S6-M1)', () => {
+  type Log = { level: string; o: Record<string, unknown>; m: string };
+  // One KMS for every writer, as one deployment has: each unwraps the day key the first one stored.
+  const kms = localKms();
+  const writer = async (limits: { queueMax?: number; closeDeadlineMs?: number; firstRows?: number }) => {
+    const hooks: Record<string, (...a: unknown[]) => Promise<void>> = {};
+    const logs: Log[] = [];
+    let onWarn: (m: string) => void = () => {};
+    const logger = { error: (o: object, m: string) => logs.push({ level: 'error', o: o as never, m }), warn: (o: object, m: string) => { logs.push({ level: 'warn', o: o as never, m }); onWarn(m); } };
+    const fakeApp = { addHook: (n: string, f: (...a: unknown[]) => Promise<void>) => { hooks[n] = f; }, log: logger };
+    let open!: () => void;
+    const gate = new Promise<void>((r) => { open = r; });
+    // The real echo_api role and app.security_record, held so the queue fills. The day key is this KMS's own (earlier
+    // tests in this file stored today's under other keys); app.security_record checks only its day.
+    const wrapped = (await kms.newDataKey()).wrapped;
+    const port = { query: async (sql: string, params?: unknown[]) => {
+      if (sql.includes('security_day_key')) return { rows: [{ day: (await owner.query("SELECT (clock_timestamp() AT TIME ZONE 'UTC')::date::text d")).rows[0].d, wrapped }] };
+      await gate; return api.query(sql, params);
+    } };
+    const log = securityLog(fakeApp as never, port as never, kms, Date.now, MAX_REPEATS, limits);
+    const at = (await owner.query('SELECT clock_timestamp() t')).rows[0].t as Date;
+    const respond = (id: string, o: { url: string; status: number; method?: string; user?: number; ip: string }) => hooks.onResponse!({ id, method: o.method ?? 'GET', routeOptions: { url: o.url },
+      errorCode: null, plainHttp: false, securityOutcome: null, securityUser: o.user ?? null, session: null, ip: o.ip, headers: { 'user-agent': 'EchoTest/1.0' }, log: logger }, { statusCode: o.status });
+    // Every row this writer wrote: its own requests' rows, and the counts of many clients (no request id).
+    const written = async (prefix: string) => (await owner.query("SELECT event_type, repeats, subject, sealed_ip, sealed_agent, request_id FROM app.security_events WHERE occurred_at >= $1 AND (request_id LIKE $2 OR request_id IS NULL) ORDER BY occurred_at",
+      [at, `${prefix}%`])).rows as { event_type: string; repeats: number; subject: Buffer | null; sealed_ip: Buffer | null; sealed_agent: Buffer | null; request_id: string | null }[];
+    const total = (rows: { event_type: string; repeats: number }[], type: string) => rows.filter((r) => r.event_type === type).reduce((a, r) => a + r.repeats, 0);
+    return { hooks, logs, log, kms, respond, written, total, release: () => open(), warned: (f: (m: string) => void) => { onWarn = f; } };
+  };
+  const SIGN_IN = { method: 'POST', url: '/v1/auth/passkey/login/verify', status: 400 };
+
+  it('30 server errors with the queue held at 10: every one is a row of its own or counted as lost, none refused (the reviewer\'s repro)', async () => {
+    const w = await writer({ queueMax: 10 });
+    for (let i = 0; i < 30; i++) await w.respond(`h1a-${i}`, { url: '/v1/feed', status: 500, ip: `198.51.100.${i}` });
+    w.release(); await w.log.idle();
+    const rows = await w.written('h1a-');
+    // WRITERS in flight and 10 waiting are written; the other 16 could not be folded, so they are dropped and counted.
+    expect(rows.map((r) => [r.event_type, r.repeats])).toEqual(Array.from({ length: WRITERS + 10 }, () => ['SERVER_ERROR', 1]));
+    expect(w.log.stats()).toEqual({ shed: 0, lost: 30 - WRITERS - 10, lostBy: { SERVER_ERROR: 30 - WRITERS - 10 } });
+    expect(rows.length + w.log.stats().lost).toBe(30);
+    expect(w.logs.filter((l) => l.level === 'error').map((l) => l.o)).toEqual([{ event: 'SERVER_ERROR', why: 'the queue is full of events that cannot be folded' }]); // once, not 16 times
+  });
+
+  it('a full queue sheds refusals first: sign-in failures take their places, and only past that is an event dropped, counted by type', async () => {
+    const w = await writer({ queueMax: 10 });
+    for (let i = 0; i < 20; i++) await w.respond(`h1b-r${i}`, { url: '/v1/feed', status: 401, ip: `203.0.113.${i}` }); // 20 clients refused
+    for (let i = 0; i < 10; i++) await w.respond(`h1b-s${i}`, { ...SIGN_IN, ip: `192.0.2.${i}` });
+    for (let i = 0; i < 5; i++) await w.respond(`h1b-e${i}`, { url: '/v1/feed', status: 500, ip: `192.0.2.${100 + i}` });
+    w.release(); await w.log.idle();
+    const rows = await w.written('h1b-');
+    // Every sign-in failure is a row of its own; the refusals they displaced are one count that names no one.
+    expect(rows.filter((r) => r.event_type === 'SIGN_IN_FAILED').map((r) => r.repeats)).toEqual(Array(10).fill(1));
+    expect(w.total(rows, 'UNAUTHENTICATED')).toBe(20);
+    const counts = rows.filter((r) => r.repeats > 1);
+    expect(counts.map((r) => [r.event_type, r.repeats, r.subject, r.sealed_ip, r.sealed_agent, r.request_id])).toEqual([['UNAUTHENTICATED', 20 - WRITERS, null, null, null, null]]);
+    // The queue held only events that cannot be folded when the server errors came, so those were dropped and counted.
+    expect(w.log.stats()).toEqual({ shed: 20 - WRITERS, lost: 5, lostBy: { SERVER_ERROR: 5 } });
+    for (const type of ['UNAUTHENTICATED', 'SIGN_IN_FAILED', 'SERVER_ERROR']) expect(w.total(rows, type) + (w.log.stats().lostBy[type] ?? 0)).toBe({ UNAUTHENTICATED: 20, SIGN_IN_FAILED: 10, SERVER_ERROR: 5 }[type]);
+  });
+
+  it('a shutdown past its deadline folds only the refusals; every sign-in failure and server error is still one row each', async () => {
+    const w = await writer({ closeDeadlineMs: 200 });
+    for (let i = 0; i < 6; i++) await w.respond(`h1c-s${i}`, { ...SIGN_IN, ip: `192.0.2.${i}` });
+    for (let i = 0; i < 20; i++) await w.respond(`h1c-r${i}`, { url: '/v1/feed', status: 401, ip: `203.0.113.${i}` });
+    for (let i = 0; i < 4; i++) await w.respond(`h1c-e${i}`, { url: '/v1/feed', status: 500, ip: `192.0.2.${50 + i}` });
+    // The database comes back only after the first deadline (the warning), never by a timer race.
+    w.warned((m) => { if (/folding the queue/.test(m)) w.release(); });
+    await w.hooks.onClose!();
+    const rows = await w.written('h1c-');
+    expect(w.log.stats()).toEqual({ shed: 0, lost: 0, lostBy: {} });
+    expect(rows.filter((r) => r.event_type === 'SIGN_IN_FAILED').map((r) => r.repeats)).toEqual(Array(6).fill(1));
+    expect(rows.filter((r) => r.event_type === 'SERVER_ERROR').map((r) => r.repeats)).toEqual(Array(4).fill(1));
+    expect(w.total(rows, 'UNAUTHENTICATED')).toBe(20);
+    expect(w.logs.filter((l) => l.level === 'error')).toEqual([]); // the database refused nothing
+  });
+
+  it('a write the database refuses is counted as lost, by type, not only logged', async () => {
+    const w = await writer({});
+    w.release();
+    // The database refuses the writer's role for a moment (as a broken grant or a failover would): each write fails.
+    const fn = 'app.security_record(text, text, text, integer, bytea, date, bytea, bytea, integer)';
+    await owner.query(`REVOKE EXECUTE ON FUNCTION ${fn} FROM echo_api`);
+    try {
+      for (let i = 0; i < 3; i++) await w.respond(`h1d-${i}`, { ...SIGN_IN, ip: `192.0.2.${i}` });
+      await w.log.idle();
+    } finally { await owner.query(`GRANT EXECUTE ON FUNCTION ${fn} TO echo_api`); }
+    expect(await w.written('h1d-')).toEqual([]);
+    expect(w.log.stats()).toEqual({ shed: 0, lost: 3, lostBy: { SIGN_IN_FAILED: 3 } });
+    expect(w.logs.filter((l) => l.m === 'security log write failed').map((l) => l.o.event)).toEqual(['SIGN_IN_FAILED', 'SIGN_IN_FAILED', 'SIGN_IN_FAILED']);
+  });
+
+  it('signed-in refusals past the first-row budget keep their own person: no one is paged or exported for another\'s refusals, and a prober is still seen (S6-M1)', async () => {
+    const w = await writer({ firstRows: 3 });
+    w.release();
+    const users: number[] = [];
+    for (let i = 0; i < 12; i++) users.push(Number((await api.query("SELECT app.create_user($1,'IN','Asia/Kolkata',true,1) id", [`m1_${i}`])).rows[0].id));
+    const [prober, ...others] = users as [number, ...number[]];
+    // Ten people refused once each, then one more once: more than the budget of 3, all in one minute.
+    for (const [i, u] of others.entries()) await w.respond(`m1-o${i}`, { url: '/v1/feed', status: 403, user: u, ip: `203.0.113.${i}` });
+    // A prober refused 40 times, past the budget.
+    for (let i = 0; i < 40; i++) await w.respond(`m1-p${i}`, { url: '/v1/feed', status: 403, user: prober, ip: '198.51.100.66' });
+    // And 10 signed-out clients past the budget: their overflow count names none of them.
+    for (let i = 0; i < 10; i++) await w.respond(`m1-a${i}`, { url: '/v1/feed', status: 403, ip: `192.0.2.${200 + i}` });
+    w.log.flush(true); await w.log.idle();
+    const rows = await w.written('m1-');
+    const subjectOf = async (u: number) => (await w.kms.mac('security-subject', String(u))).toString('hex');
+    const by = new Map<string, number>();
+    for (const r of rows) if (r.subject) by.set(r.subject.toString('hex'), (by.get(r.subject.toString('hex')) ?? 0) + r.repeats);
+    for (const u of others) expect(by.get(await subjectOf(u))).toBe(1);
+    expect(by.get(await subjectOf(prober))).toBe(40);
+    // Detection over these rows pages the prober and no one else.
+    const counts = [...by].map(([subject, n]) => ({ type: 'FORBIDDEN', subject, n }));
+    expect(evaluate(counts).filter((f) => f.rule.id === 'PROBING').map((f) => f.subject)).toEqual([await subjectOf(prober)]);
+    // The signed-out clients: 3 first rows, and one count of 7 with no person, address, agent or request.
+    const anon = rows.filter((r) => !r.subject);
+    expect(anon.filter((r) => r.request_id === null).map((r) => [r.repeats, r.sealed_ip, r.sealed_agent])).toEqual([[7, null, null]]);
+    expect(anon.filter((r) => r.request_id !== null).map((r) => r.repeats)).toEqual([1, 1, 1]);
+    // Each person's export carries exactly their own refusals.
+    for (const [u, n] of [[others[9]!, 1], [prober, 40]] as const) {
+      const exported = await asUser(api, u, async (c) => {
+        await c.query("SELECT set_config('app.security_subject', $1, true)", [await subjectOf(u)]);
+        return (await c.query('SELECT app.export_me() e')).rows[0].e.security_events as { type: string; repeats: number }[];
+      });
+      expect(exported.filter((e) => e.type === 'FORBIDDEN').reduce((a, e) => a + e.repeats, 0)).toBe(n);
+    }
   });
 });

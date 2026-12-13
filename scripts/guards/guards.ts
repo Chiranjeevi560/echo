@@ -63,20 +63,43 @@ export function commands(line: string): string[][] {
     word += c; has = true;
   }
   flush();
-  // Open up sh -c / bash -c / zsh -c and eval, whose argument is itself a command line.
+  // Open up sh -c / bash -lc / zsh -xc and eval, whose argument is itself a command line, behind any prefix (env -i,
+  // sudo -u me), so a rule cannot be stepped round by wrapping (slice 6 review, S6-L1).
   return out.flatMap((w) => {
-    const shell = /(^|\/)(sh|bash|zsh|dash)$/.test(w[0] ?? '') ? w.indexOf('-c') : -1;
+    const at = afterPrefixes(w);
+    const shell = /(^|\/)(sh|bash|zsh|dash|ksh)$/.test(w[at] ?? '') ? w.findIndex((x, i) => i > at && /^-[a-zA-Z]*c[a-zA-Z]*$/.test(x)) : -1;
     if (shell > 0 && w[shell + 1]) return [w, ...commands(w[shell + 1]!)];
     if (w[0] === 'eval') return [w, ...commands(w.slice(1).join(' '))];
     return [w];
   });
 }
 
-const PREFIXES = new Set(['exec', 'command', 'nohup', 'time', 'env', 'sudo', 'builtin', 'xargs']);
+const PREFIXES = new Set(['exec', 'command', 'nohup', 'time', 'env', 'sudo', 'doas', 'builtin', 'xargs', 'nice', 'stdbuf']);
+/** Each prefix's options that take the next word as their value (env -u NAME, sudo -u USER, nice -n 5, …); any other
+ *  option of a prefix stands alone (time -p, env -i, sudo -E). */
+const VALUED: Record<string, ReadonlySet<string>> = {
+  env: new Set(['-u', '-C', '-S', '-P']), sudo: new Set(['-u', '-g', '-h', '-p', '-C', '-D', '-r', '-t', '-U']), doas: new Set(['-u', '-C']),
+  nice: new Set(['-n']), xargs: new Set(['-I', '-L', '-n', '-P', '-s', '-d', '-E', '-a']), stdbuf: new Set(['-i', '-o', '-e']),
+};
+/** The index of the first word after any assignments, prefixes and their options. */
+function afterPrefixes(words: string[]): number {
+  let i = 0, prefix: string | null = null;
+  while (i < words.length) {
+    const w = words[i]!;
+    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(w)) { i++; continue; }
+    if (PREFIXES.has(w)) { prefix = w; i++; continue; }
+    // A prefix's own options (env -i, sudo -u me, sudo --user=me, env --): never the command.
+    if (prefix !== null && w.startsWith('-')) { i += VALUED[prefix]?.has(w) ? 2 : 1; continue; }
+    break;
+  }
+  return i;
+}
+/** Environment variables that set git configuration from outside the command (git-config(1), ENVIRONMENT): with them
+ *  core.hooksPath can be moved, or an alias made, where no rule can see it (S6-L1). */
+const CONFIG_ENV = /^(GIT_CONFIG_(COUNT|KEY_\d+|VALUE_\d+|PARAMETERS|GLOBAL|SYSTEM|NOSYSTEM)|GIT_CONFIG)=/;
 /** A git invocation inside one simple command: its global options and its subcommand with arguments, or null. */
 export function gitCall(words: string[]): { global: string[]; sub: string; args: string[] } | null {
-  let i = 0;
-  while (i < words.length && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i]!) || PREFIXES.has(words[i]!))) i++;
+  let i = afterPrefixes(words);
   if (!/(^|\/)git$/.test(words[i] ?? '')) return null;
   const global: string[] = [];
   for (i++; i < words.length && words[i]!.startsWith('-'); i++) {
@@ -90,11 +113,16 @@ const SWEEPS = new Set(['-A', '--all', '-u', '--update', '.', ':/', ':/.', '*', 
 /** Why this command line is refused, or null when it may run. */
 export function refusal(line: string, ctx: Ctx): string | null {
   for (const w of commands(line)) {
+    // Git configuration set through the environment, wherever it is assigned (a prefix, export, env): refused whole.
+    if (w.some((x) => CONFIG_ENV.test(x))) return 'setting git configuration through GIT_CONFIG_* is refused: it can switch the hooks off or alias a refused command (ADR 0031)';
     const g = gitCall(w);
     if (!g) continue;
     const { global, sub, args } = g, opts = args.filter((a) => a.startsWith('-')), rest = (a: string[]) => a.filter((x) => !x.startsWith('-'));
     const hooks = global.findIndex((x, i) => global[i - 1] === '-c' && /^core\.hookspath=/i.test(x));
     if (hooks >= 0 && global[hooks] !== `core.hooksPath=${HOOKS_PATH}`) return `git -c core.hooksPath switches the hooks off; they stay at ${HOOKS_PATH} (ADR 0031)`;
+    // An alias made on the command line, or configuration read from the environment, hides the real command.
+    if (global.some((x, i) => global[i - 1] === '-c' && /^alias\./i.test(x))) return 'git -c alias.* is refused: it can run a refused command under another name (ADR 0031)';
+    if (global.some((x) => x.startsWith('--config-env'))) return 'git --config-env is refused: it sets configuration where no rule can see it (ADR 0031)';
     if (sub === 'stash' && !['list', 'show'].includes(args[0] ?? '')) {
       return 'git stash is refused (owner rule 2026-12-07: it swept uncommitted work away). Copy the file aside, and restore from the copy (ADR 0031)';
     }
@@ -103,6 +131,7 @@ export function refusal(line: string, ctx: Ctx): string | null {
     if ((sub === 'commit' || sub === 'push' || sub === 'merge' || sub === 'rebase') && opts.some((a) => a === '--no-verify' || (sub === 'commit' && /^-[a-zA-Z]*n/.test(a) && !a.startsWith('--')))) {
       return `git ${sub} --no-verify switches the hooks off (ADR 0031)`;
     }
+    if (sub === 'config' && rest(args).some((a) => /^alias\./i.test(a)) && rest(args).length > 1) return 'making a git alias is refused: it can run a refused command under another name (ADR 0031)';
     if (sub === 'config' && args.some((a) => /^core\.hookspath$/i.test(a))) {
       const v = rest(args).filter((a) => !/^core\.hookspath$/i.test(a));
       if (opts.some((o) => /^--(unset|unset-all|remove-section)$/.test(o)) || (v[0] !== undefined && v[0] !== HOOKS_PATH)) return `core.hooksPath stays ${HOOKS_PATH} (ADR 0031)`;
@@ -117,6 +146,11 @@ export function refusal(line: string, ctx: Ctx): string | null {
         if (lost.length) return `git ${sub} would overwrite uncommitted work in ${lost.slice(0, 5).join(', ')}. Copy the file aside first (ADR 0031)`;
       }
     }
+    // git switch -f / --discard-changes throws work away like git checkout -f (S6-L1).
+    if (sub === 'switch' && opts.some((o) => o === '--discard-changes' || o === '--force' || (/^-[a-zA-Z]*f/.test(o) && !o.startsWith('--')))) {
+      const lost = ctx.dirty([]);
+      if (lost.length) return `git switch --discard-changes would overwrite uncommitted work in ${lost.slice(0, 5).join(', ')}. Copy the file aside first (ADR 0031)`;
+    }
     if (sub === 'reset' && args.includes('--hard') && ctx.dirty([]).length) return `git reset --hard would throw away uncommitted work in ${ctx.dirty([]).slice(0, 5).join(', ')} (ADR 0031)`;
     if (sub === 'clean' && opts.some((o) => o === '--force' || /^-[a-zA-Z]*f/.test(o)) && !opts.some((o) => o === '--dry-run' || (/^-[a-zA-Z]*n/.test(o) && !o.startsWith('--')))) {
       const gone = ctx.untracked();
@@ -124,6 +158,8 @@ export function refusal(line: string, ctx: Ctx): string | null {
     }
     if (sub === 'push') {
       if (opts.some((o) => o === '--force' || o === '-f' || o.startsWith('--force-with-lease') || o === '--mirror' || o === '--delete' || o === '-d')) return 'a forced, mirror or delete push is refused (ADR 0031)';
+      // A refspec that starts with + forces, and one that starts with : deletes the remote branch (S6-L1).
+      if (rest(args).slice(1).some((r) => r.startsWith('+') || r.startsWith(':'))) return 'a forced, mirror or delete push is refused: a refspec with + forces and one with : deletes (ADR 0031)';
       let running: string | null;
       try { running = ctx.ciRunning(ctx.branch()); } catch (e) { return `cannot tell whether a CI run is in progress, so the push waits: ${(e as Error).message.split('\n')[0]} (ADR 0031)`; }
       if (running) return `a CI run on ${ctx.branch()} has not finished (${running}); a push now would cancel it (cancel-in-progress). Wait for it (ADR 0031)`;
@@ -138,7 +174,25 @@ export function secretFiles(staged: string[]): string[] {
   return staged.filter((f) => SECRET_FILE.test(f));
 }
 
-const sh = (cmd: string, args: string[]) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+/** Every call the guards make waits at most this long, so a hung git or gh can never hang a hook past its own limit
+ *  (Claude Code gives a hook 60 s); a call that times out throws, and the hook then refuses (S6-L2). */
+export const CALL_TIMEOUT_MS = 20_000;
+const sh = (cmd: string, args: string[]) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: CALL_TIMEOUT_MS });
+/** The Claude Code hook's verdict on one tool call: 2 refuses it (with the reason on stderr), 0 lets it run. It fails
+ *  closed (S6-L2): input that is not a tool call, and any error while judging (git or gh failing, hanging or answering
+ *  nonsense), refuse, because Claude Code runs the command on any exit but 2. */
+export function claudeHook(stdin: string, ctx: Ctx): { code: 0 | 2; why?: string } {
+  try {
+    const input = JSON.parse(stdin) as { tool_name?: unknown; tool_input?: { command?: unknown } };
+    if (typeof input !== 'object' || input === null) throw new Error('the hook input is not a tool call');
+    if (input.tool_name !== 'Bash') return { code: 0 };
+    if (typeof input.tool_input?.command !== 'string') throw new Error('a Bash call with no command');
+    const why = refusal(input.tool_input.command, ctx);
+    return why ? { code: 2, why } : { code: 0 };
+  } catch (e) {
+    return { code: 2, why: `the guard could not judge this command, so it is refused: ${(e as Error).message.split('\n')[0]} (ADR 0031)` };
+  }
+}
 /** The real checkout and GitHub. */
 export const realCtx: Ctx = {
   dirty: (paths) => sh('git', ['status', '--porcelain', '-z', '--untracked-files=no', '--', ...paths]).split('\0').filter(Boolean).map((l) => l.slice(3)),
@@ -151,16 +205,18 @@ export const realCtx: Ctx = {
   branch: () => sh('git', ['rev-parse', '--abbrev-ref', 'HEAD']).trim(),
 };
 
+/** Whether this process runs on a GitHub Actions runner, by the variables the runner sets (best effort, nit n3). */
+export const onActions = (env: NodeJS.ProcessEnv): boolean => env.GITHUB_ACTIONS === 'true' && !!env.RUNNER_OS && !!env.GITHUB_RUN_ID;
 /** Whether this checkout's git hooks are Echo's. */
 export const hooksOn = (): boolean => { try { return sh('git', ['config', '--get', 'core.hooksPath']).trim() === HOOKS_PATH; } catch { return false; } };
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const mode = process.argv[2];
   if (mode === 'claude') {
-    let input: { tool_name?: string; tool_input?: { command?: string } } = {};
-    try { input = JSON.parse(readFileSync(0, 'utf8')) as typeof input; } catch { /* not a tool call: nothing to judge */ }
-    const why = input.tool_name === 'Bash' && input.tool_input?.command ? refusal(input.tool_input.command, realCtx) : null;
-    if (why) { process.stderr.write(`Refused by Echo's guard: ${why}\n`); process.exit(2); }
+    let stdin = '';
+    try { stdin = readFileSync(0, 'utf8'); } catch { /* no input: claudeHook refuses it */ }
+    const v = claudeHook(stdin, realCtx);
+    if (v.code === 2) { process.stderr.write(`Refused by Echo's guard: ${v.why}\n`); process.exit(2); }
   } else if (mode === 'pre-commit') {
     const bad = secretFiles(sh('git', ['diff', '--cached', '--name-only', '-z', '--diff-filter=ACMR']).split('\0').filter(Boolean));
     if (bad.length) { console.error(`pre-commit: refused, these files hold secrets by their kind: ${bad.join(', ')} (ADR 0031)`); process.exit(1); }
@@ -179,8 +235,9 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   } else if (mode === 'status') {
     const on = hooksOn();
     console.log(on ? `git hooks: on (${HOOKS_PATH})` : `git hooks: OFF; run npm run hooks to turn them on (ADR 0031)`);
-    // CI checks out a fresh copy with no hooks; there the CI jobs themselves are the guard.
-    if (!on && process.argv[3] === '--strict' && process.env.CI !== 'true') process.exit(1);
+    // CI checks out a fresh copy with no hooks; there the CI jobs themselves are the guard. Only GitHub Actions' own
+    // variables count (nit n3: CI=true alone is a word anyone can type); this is best effort, not a proof of CI.
+    if (!on && process.argv[3] === '--strict' && !onActions(process.env)) process.exit(1);
   } else {
     console.error('usage: node scripts/guards/guards.ts claude | pre-commit | pre-push | install | status [--strict]');
     process.exit(2);

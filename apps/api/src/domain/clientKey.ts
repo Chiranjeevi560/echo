@@ -55,8 +55,18 @@ export function clientKey(ip: string): string {
   if (!g) return a;
   return embedded(g) ?? prefix(g, 64);
 }
-/** A signed-out client's /48 limit is this many times its /64 limit (N2-L1). */
+/** A signed-out client's /48 limit is this many times its /64 limit (N2-L1), unless ECHO_WIDE_FACTOR says otherwise. */
 export const WIDE_FACTOR = 16;
+/** Slice 6 review, S6-L3: the factor is not yet measured against how India's carriers share a /48 (a launch gate in
+    docs/BACKLOG.md), so it is a typed setting: a whole number from WIDE_MIN to WIDE_MAX, else the server does not start. */
+export const WIDE_MIN = 2, WIDE_MAX = 1_024;
+export function wideFactorDecision(env: Record<string, string | undefined>): number {
+  const raw = env.ECHO_WIDE_FACTOR;
+  if (raw === undefined || raw === '') return WIDE_FACTOR;
+  const n = Number(raw);
+  if (!/^\d+$/.test(raw) || n < WIDE_MIN || n > WIDE_MAX) throw new Error(`ECHO_WIDE_FACTOR must be a whole number from ${WIDE_MIN} to ${WIDE_MAX}`);
+  return n;
+}
 /** The wider bucket of an address: its /48 for native IPv6, else null (IPv4, an IPv4 inside IPv6, or not an address). */
 export function wideKey(ip: string): string | null {
   const a = ip.trim().toLowerCase().replace(/%.*$/, '');

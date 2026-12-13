@@ -3,6 +3,8 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import Fastify, { type FastifyReply } from 'fastify';
 import { clientKey, WIDE_FACTOR, wideKey } from '../../domain/clientKey.ts';
+/** At most this many /48s are remembered for the once-a-window log line; past it the memory starts again. */
+const WIDE_SEEN_MAX = 10_000;
 import { ERRORS, type ErrorCode } from '../../../../../packages/shared/src/contracts/errors.ts';
 import { authRoutes } from '../../modules/identity/auth.ts';
 import { identityRoutes } from '../../modules/identity/http.ts';
@@ -60,6 +62,11 @@ export function buildServer(opts: Options) {
   app.decorateRequest('securityOutcome', null);
   const kms = opts.kms ?? localKms();
   app.decorate('securityLog', securityLog(app, db, kms, () => (opts.now?.() ?? new Date()).getTime(), opts.securityRepeatsPerRow));
+  // The /48 tier's factor (S6-L3) and its own count of refusals.
+  const wideFactor = opts.wideFactor ?? WIDE_FACTOR;
+  let wideRefusals = 0;
+  const wideSeen = new Map<string, number>();
+  app.decorate('rateStats', () => ({ wideRefusals }));
   const routes = collectRoutes(app);
   app.decorate('routeTable', routes);
 
@@ -89,8 +96,22 @@ export function buildServer(opts: Options) {
     // A signed-out IPv6 client is also limited per /48, at WIDE_FACTOR times its own limit (N2-L1): one end site's
     // 65,536 /64s are not 65,536 fresh buckets.
     const wide = req.session ? null : wideKey(req.ip);
-    if (!(await db.query('SELECT app.rate_hit($1,$2,$3) ok', [`${cls}:${who}`, max, secs])).rows[0]!.ok
-      || (wide !== null && !(await db.query('SELECT app.rate_hit($1,$2,$3) ok', [`${cls}:w${hash(wide).toString('hex').slice(0, 24)}`, max * WIDE_FACTOR, secs])).rows[0]!.ok)) {
+    let refused = !(await db.query('SELECT app.rate_hit($1,$2,$3) ok', [`${cls}:${who}`, max, secs])).rows[0]!.ok;
+    if (!refused && wide !== null) {
+      const w = `${cls}:w${hash(wide).toString('hex').slice(0, 24)}`;
+      if (!(await db.query('SELECT app.rate_hit($1,$2,$3) ok', [w, max * wideFactor, secs])).rows[0]!.ok) {
+        // A refusal by the /48 tier alone is counted apart, and logged once per /48 and window, so a shared carrier
+        // prefix that reaches the tier shows up (slice 6 review, S6-L3). The prefix is logged as its hash only.
+        refused = true; wideRefusals++;
+        const window = Math.floor(Date.now() / (secs * 1000));
+        if (wideSeen.get(w) !== window) {
+          if (wideSeen.size >= WIDE_SEEN_MAX) wideSeen.clear();
+          wideSeen.set(w, window);
+          req.log.warn({ bucket: w, limit: max * wideFactor, secs }, 'rate limit: a /48 reached its shared limit');
+        }
+      }
+    }
+    if (refused) {
       rep.header('retry-after', String(secs));
       throw new HttpError(429, 'SLOW_DOWN');
     }
