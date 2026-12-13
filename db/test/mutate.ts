@@ -491,7 +491,7 @@ const M: ([string, string, string] | [string, string, string, string])[] = [
   [PGR, "if (!/^https:\\/\\//.test(url) && !/^http:\\/\\/(localhost|127\\.0\\.0\\.1)(:\\d+)?\\//.test(url)) throw", 'if (false) throw'],
   [WRK, "await c.query('ROLLBACK').catch((r: Error) => { broken = r; });\n    throw e;\n  } finally {\n    c.release(broken);\n  }\n}\n/** Pages DETECTION_LAG when", "await c.query('COMMIT').catch((r: Error) => { broken = r; });\n    throw e;\n  } finally {\n    c.release(broken);\n  }\n}\n/** Pages DETECTION_LAG when"],
   // Re-review of slice 5, N-M1: a client is an IPv4 address or an IPv6 /64, for the rate limiter and the log's counts.
-  [SLOG, '`i${clientKey(req.ip)}`', '`i${req.ip}`'], [S, 'hash(clientKey(req.ip))', 'hash(req.ip)'],
+  [SLOG, '`i${clientKey(req.ip)}`', '`i${req.ip}`'], [S, 'await bucket(clientKey(req.ip))', 'await bucket(req.ip)'],
   [CK, 'return embedded(g) ?? prefix(g, 64);', 'return embedded(g) ?? prefix(g, 128);'], [CK, 'if (zero(0, 5) && g[5] === 0xffff) return v4();', ''],
   [CK, ".replace(/%.*$/, '')", ''], [CK, 'if (p.some((x) => x > 255)) return null;', ''],
   [CK, "if (all.length !== 8 || !all.every((g) => HEXTET.test(g))) return null;", ''], [CK, 'if (halves.length > 2) return null;', ''],
@@ -527,12 +527,31 @@ const M: ([string, string, string] | [string, string, string, string])[] = [
   // and a drop, a refused write and anything left at a shutdown past its deadline are counted by type.
   [SLOG, 'if (AGGREGATED.has(type)) {\n      if (queued() >= queueMax)', 'if (true) {\n      if (queued() >= queueMax)'],
   [SLOG, 'for (const j of refusals.drain()) fold(j.type, j.repeats);', 'for (const j of [...urgent.drain(), ...refusals.drain()]) fold(j.type, j.repeats);'],
-  [SLOG, 'const r = refusals.newest(); shedOne(r.type, r.repeats);', ''],
+  [SLOG, 'const r = refusals.newest();\n        if (r.released) fold(r.type, r.repeats); else shedOne(r.type, r.repeats);', ''],
   [SLOG, "if (!refusals.length) { lose(type, repeats, log, 'the queue is full of events that cannot be folded'); return; }", 'if (!refusals.length) return;'],
   [SLOG, 'if (queued() >= queueMax) {\n        if (!refusals.length)', 'if (false) {\n        if (!refusals.length)'],
   [SLOG, 'const j = urgent.length ? urgent.take() : refusals.take();', 'const j = refusals.length ? refusals.take() : urgent.take();'],
   [SLOG, 'if (!closed) count(j.type, j.repeats);', ''], [SLOG, 'lost += n; lostBy[type]', 'lostBy[type]'],
   [SLOG, 'if (!lostBy[type]) log.error(', 'if (true) log.error('],
+  // Slice 6 recheck, S6R-M1: a rate bucket and the /48 log line hold keyed MACs (the tag under the UTC day's key), never
+  // the plain hash of an address; nit 5: the window is the server's clock.
+  [S, '`i${await bucket(clientKey(req.ip))}`', "`i${hash(clientKey(req.ip)).toString('hex').slice(0, 24)}`"],
+  [S, '`${cls}:w${await bucket(wide)}`', "`${cls}:w${hash(wide).toString('hex').slice(0, 24)}`"],
+  [S, '{ tag: await logTag(w, now), limit', '{ bucket: w, limit'], [S, 'kms.mac(`rate-log.${utcDay(new Date(at))}`, w)', 'kms.mac(`rate-log`, w)'],
+  [S, 'const now = clock(), window', 'const now = Date.now(), window'],
+  // S6R-L1: losses are read once a minute and page; a failing database logs once a type and minute; /48 refusals are read.
+  [SLOG, 'if (failLogged.get(j.type) !== m) {', 'if (true) {'], [SLOG, 'if (minute === last.minute) return;', ''],
+  [SLOG, 'if (n && lossTo) void', 'if (false && lossTo) void'], [SLOG, 'last = { minute, lostBy: { ...lostBy }, shed: shedTotal, failed };', 'last = { ...last, minute };'],
+  [SLOG, "if (n && lossTo) void Promise.resolve().then(() => lossTo!({ lost: n, lostBy: by, from, to }))\n      .catch((e: unknown) => app.log.error({ err: e }, 'security log: the loss alert could not be sent'));", 'if (n && lossTo) lossTo({ lost: n, lostBy: by, from, to });'],
+  [S, 'if (n) app.log.warn({ wideRefusals: n', 'if (false) app.log.warn({ wideRefusals: n'],
+  [DET, 'count: r.lost, from: r.from', 'count: 1, from: r.from'], [DET, "Object.keys(r.lostBy).sort().join(', ')", "Object.keys(r.lostBy).join(', ')"],
+  // Nit 2: a released count row shed again is not counted as shed twice.
+  [SLOG, 'if (r.released) fold(r.type, r.repeats); else', 'if (false) fold(r.type, r.repeats); else'],
+  [SLOG, 'if (r.released) fold(r.type, r.repeats); else', 'if (true) fold(r.type, r.repeats); else'],
+  // S6R-L2: .yaml workflows are read, and a job name with an expression this check cannot evaluate is refused.
+  [SUP, "const unread = (n: string) => (n.includes('${{') ? null : n);", 'const unread = (n: string) => n;'], [SUP, '...globSync(`${dir}/*.yaml`)', ''],
+  // Nit 1: env -S opens its string as a command line.
+  [GRD, "if (split.length && w.slice(0, at).includes('env'))", 'if (false)'],
   // S6-M1: a count of many clients names none of them, and a signed-in person's refusals are never put in one.
   [SLOG, 'if (user === null && used >= firstRows) {', 'if (used >= firstRows) {'], [SLOG, 'if (user === null) budget.set(', 'budget.set('],
   [SLOG, 'seen.set(ok, { type, minute, more: 1, last: NOBODY });', 'seen.set(ok, { type, minute, more: 1, last: f });'],

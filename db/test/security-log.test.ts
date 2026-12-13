@@ -453,7 +453,8 @@ describe('the writer under overload, against the real database (slice 6 review, 
     } finally { await owner.query(`GRANT EXECUTE ON FUNCTION ${fn} TO echo_api`); }
     expect(await w.written('h1d-')).toEqual([]);
     expect(w.log.stats()).toEqual({ shed: 0, lost: 3, lostBy: { SIGN_IN_FAILED: 3 } });
-    expect(w.logs.filter((l) => l.m === 'security log write failed').map((l) => l.o.event)).toEqual(['SIGN_IN_FAILED', 'SIGN_IN_FAILED', 'SIGN_IN_FAILED']);
+    // One error line a type and minute, not one per event (slice 6 recheck, S6R-L1); every event is still counted.
+    expect(w.logs.filter((l) => l.m === 'security log write failed').map((l) => l.o.event)).toEqual(['SIGN_IN_FAILED']);
   });
 
   it('signed-in refusals past the first-row budget keep their own person: no one is paged or exported for another\'s refusals, and a prober is still seen (S6-M1)', async () => {

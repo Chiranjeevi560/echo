@@ -23,7 +23,14 @@ export interface SecurityLog { dayKey(): Promise<{ day: string; key: Buffer }>; 
   /** Since start: refusals shed into counts because the queue was full (N2-L2), and events that were never written,
       by type (S6-H1): dropped past the bound, refused by the database, or still waiting at a shutdown past its deadline.
       Every event is a row (or part of a row's count) or is in `lost`. */
-  stats(): { shed: number; lost: number; lostBy: Record<string, number> } }
+  stats(): { shed: number; lost: number; lostBy: Record<string, number> };
+  /** The minute's summary (slice 6 recheck, S6R-L1): once a minute that is over, one log line with what was lost (by
+      type), shed and refused by the database in it, and, when anything was lost, `onLoss` (the page to the person on
+      call). The timer calls it; tests call it with their own clock. */
+  report(): void;
+  /** Where a minute with losses is sent: main.ts pages the person on call (D13). */
+  onLoss(fn: (r: LossReport) => unknown): void }
+export interface LossReport { lost: number; lostBy: Record<string, number>; from: Date; to: Date }
 interface Seen { type: SecurityEventType; minute: number; more: number; last: Fields }
 /** What one row says about who and where. A count of many clients' refusals (an overflow or shed count) carries none
     of it (S6-M1): no person, address, agent or request, so it is never pinned on someone who did not cause it. */
@@ -90,7 +97,8 @@ export function securityLog(app: FastifyInstance, db: DatabasePort, kms: KmsPort
   // Both queues together are bounded (N2-L2) and shed by criticality (S6-H1), as the SRE book's load shedding does:
   // refusals, which the database lets a row count, are folded into one count per type first; events that must be one
   // row each are written first and dropped last, and a drop is counted, as Meta's Scribe drops only with accounting.
-  interface Job { type: string; f: Fields; repeats: number; log: { error(o: object, m: string): void } }
+  // `released`: a count row made of events already counted as shed, so shedding it again does not count them twice (nit 2).
+  interface Job { type: string; f: Fields; repeats: number; log: { error(o: object, m: string): void }; released?: true }
   // A queue whose take is O(1) whatever its length (an array's shift() copies once it is large).
   const fifo = () => {
     let items: Job[] = [], head = 0;
@@ -106,7 +114,8 @@ export function securityLog(app: FastifyInstance, db: DatabasePort, kms: KmsPort
   const urgent = fifo(), refusals = fifo();
   const queued = () => urgent.length + refusals.length;
   const shed = new Map<string, number>();
-  let running = 0, shedTotal = 0, lost = 0, closed = false;
+  let running = 0, shedTotal = 0, lost = 0, closed = false, failed = 0;
+  const failLogged = new Map<string, number>();
   const writing = new Set<Job>();
   const lostBy: Record<string, number> = {};
   const drained: (() => void)[] = [];
@@ -119,7 +128,7 @@ export function securityLog(app: FastifyInstance, db: DatabasePort, kms: KmsPort
   // The shed counts go back into the queue once it has drained: a few rows, one per type (split at the row bound), each
   // a count of many clients, so it names none of them (S6-M1).
   const release = () => {
-    for (const [type, n] of shed) for (const r of countRows(n, perRow)) refusals.push({ type, f: NOBODY, repeats: r, log: app.log });
+    for (const [type, n] of shed) for (const r of countRows(n, perRow)) refusals.push({ type, f: NOBODY, repeats: r, log: app.log, released: true });
     shed.clear();
   };
   const pump = () => {
@@ -130,7 +139,11 @@ export function securityLog(app: FastifyInstance, db: DatabasePort, kms: KmsPort
       writing.add(j);
       void write(j.type, j.f, j.repeats).catch((e: Error) => {
         // A write the database refused is lost, and counted (S6-H1); after a shutdown that already counted it, not twice.
-        j.log.error({ err: e, event: j.type }, 'security log write failed');
+        // Logged once per type and minute, so a database failing fast cannot flood the server's log (S6R-L1); the rest
+        // are in the minute's summary.
+        const m = Math.floor(now() / 60_000);
+        if (failLogged.get(j.type) !== m) { failLogged.set(j.type, m); j.log.error({ err: e, event: j.type }, 'security log write failed'); }
+        failed += j.repeats;
         if (!closed) count(j.type, j.repeats);
       }).finally(() => { running--; writing.delete(j); pump(); if (!running && !queued()) for (const d of drained.splice(0)) d(); });
     }
@@ -148,7 +161,8 @@ export function securityLog(app: FastifyInstance, db: DatabasePort, kms: KmsPort
     } else {
       if (queued() >= queueMax) {
         if (!refusals.length) { lose(type, repeats, log, 'the queue is full of events that cannot be folded'); return; }
-        const r = refusals.newest(); shedOne(r.type, r.repeats);
+        const r = refusals.newest();
+        if (r.released) fold(r.type, r.repeats); else shedOne(r.type, r.repeats);
       }
       urgent.push({ type, f, repeats, log });
     }
@@ -181,7 +195,23 @@ export function securityLog(app: FastifyInstance, db: DatabasePort, kms: KmsPort
   // A count above the column's bound (1,000,000 a row) is written as several rows, so none is refused and lost.
   const settle = (k: string, s: Seen) => { seen.delete(k); for (const n of countRows(s.more, perRow)) send(s.type, s.last, n); };
   const flush = (all = false) => { const m = Math.floor(now() / 60_000); for (const [k, s] of seen) if (all || s.minute < m) settle(k, s); };
-  const timer = setInterval(() => flush(), 15_000);
+  // The minute's summary (S6R-L1): what changed since the last report, logged once and, with losses, sent to onLoss.
+  let lossTo: ((r: LossReport) => unknown) | null = null;
+  let last = { minute: Math.floor(now() / 60_000), lostBy: {} as Record<string, number>, shed: 0, failed: 0 };
+  const report = () => {
+    const minute = Math.floor(now() / 60_000);
+    if (minute === last.minute) return;
+    const by: Record<string, number> = {};
+    for (const [t, n] of Object.entries(lostBy)) if (n > (last.lostBy[t] ?? 0)) by[t] = n - (last.lostBy[t] ?? 0);
+    const n = Object.values(by).reduce((a, b) => a + b, 0), shedNew = shedTotal - last.shed, failedNew = failed - last.failed;
+    const from = new Date(last.minute * 60_000), to = new Date(minute * 60_000);
+    last = { minute, lostBy: { ...lostBy }, shed: shedTotal, failed };
+    if (!n && !shedNew && !failedNew) return;
+    (n ? app.log.error : app.log.warn).call(app.log, { lost: n, lostBy: by, shed: shedNew, failed: failedNew, from, to }, 'security log: summary of the last minutes');
+    if (n && lossTo) void Promise.resolve().then(() => lossTo!({ lost: n, lostBy: by, from, to }))
+      .catch((e: unknown) => app.log.error({ err: e }, 'security log: the loss alert could not be sent'));
+  };
+  const timer = setInterval(() => { flush(); report(); }, 15_000);
   timer.unref();
   app.addHook('onClose', async () => { clearInterval(timer); flush(true); await close(); });
   app.addHook('onResponse', async (req, rep) => {
@@ -193,8 +223,8 @@ export function securityLog(app: FastifyInstance, db: DatabasePort, kms: KmsPort
       const k = `${type}|${user !== null ? `u${user}` : `i${clientKey(req.ip)}`}`, minute = Math.floor(now() / 60_000), s = seen.get(k);
       if (s && s.minute === minute) { s.more++; s.last = f; return; }
       if (s) settle(k, s);
-      // The first-row budget bounds signed-out clients only (S6-M1): a signed-in person's refusals always get their own
-      // rows, so per-person detection (PROBING) sees every one, and they are already bounded by the number of accounts
+      // The first-row budget bounds signed-out clients only (S6-M1): a signed-in person's refusals get their own rows
+      // unless the queue is full (then they are shed into a count, like every refusal; nit 3), so per-person detection (PROBING) sees every one, and they are already bounded by the number of accounts
       // and each person's rate limits. Past the budget, a signed-out client's refusal joins its type's one overflow
       // count, which names no one: never the person or address that happened to come last.
       const b = budget.get(type), used = b && b.minute === minute ? b.used : 0;
@@ -211,5 +241,5 @@ export function securityLog(app: FastifyInstance, db: DatabasePort, kms: KmsPort
     }
     send(type, f, 1, req.log);
   });
-  return { dayKey, flush, idle, stats: () => ({ shed: shedTotal, lost, lostBy: { ...lostBy } }) };
+  return { dayKey, flush, idle, report, onLoss: (fn) => { lossTo = fn; }, stats: () => ({ shed: shedTotal, lost, lostBy: { ...lostBy } }) };
 }

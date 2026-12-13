@@ -57,7 +57,7 @@ describe('finding 3: --ci must name a run for this commit with every job', () =>
     // run 47918077573), in ten the slowest shard took 49.5 minutes (CI run 48965879104), and 748 do not fit fourteen
     // under the cap below. The minutes themselves are gated by shardMetric (S6-L5).
     const shards = jobs.filter((j) => j.startsWith('mutation'));
-    expect(shards).toEqual(Array.from({ length: 15 }, (_, i) => `mutation ${i + 1} of 15`));
+    expect(shards).toEqual(Array.from({ length: 16 }, (_, i) => `mutation ${i + 1} of 16`));
     // A budget, so the count cannot creep back to the limit: at most 52 planted bugs a shard (about 0.7 minutes each on
     // the slowest shard measured, so about 37 of the 50 minutes).
     const defined = Number(/(\d+) mutations defined/.exec(execFileSync('node', ['db/test/mutate.ts'], { env: { ...process.env, MUTATE_DRY: '1' }, encoding: 'utf8' }))![1]);

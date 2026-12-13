@@ -51,21 +51,22 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: mutation 1 of 15, run: npx playwright install --with-deps chromium && MUTATE_SHARD=1/15 npm run mutate }
-          - { name: mutation 2 of 15, run: npx playwright install --with-deps chromium && MUTATE_SHARD=2/15 npm run mutate }
-          - { name: mutation 3 of 15, run: npx playwright install --with-deps chromium && MUTATE_SHARD=3/15 npm run mutate }
-          - { name: mutation 4 of 15, run: npx playwright install --with-deps chromium && MUTATE_SHARD=4/15 npm run mutate }
-          - { name: mutation 5 of 15, run: npx playwright install --with-deps chromium && MUTATE_SHARD=5/15 npm run mutate }
-          - { name: mutation 6 of 15, run: npx playwright install --with-deps chromium && MUTATE_SHARD=6/15 npm run mutate }
-          - { name: mutation 7 of 15, run: npx playwright install --with-deps chromium && MUTATE_SHARD=7/15 npm run mutate }
-          - { name: mutation 8 of 15, run: npx playwright install --with-deps chromium && MUTATE_SHARD=8/15 npm run mutate }
-          - { name: mutation 9 of 15, run: npx playwright install --with-deps chromium && MUTATE_SHARD=9/15 npm run mutate }
-          - { name: mutation 10 of 15, run: npx playwright install --with-deps chromium && MUTATE_SHARD=10/15 npm run mutate }
-          - { name: mutation 11 of 15, run: npx playwright install --with-deps chromium && MUTATE_SHARD=11/15 npm run mutate }
-          - { name: mutation 12 of 15, run: npx playwright install --with-deps chromium && MUTATE_SHARD=12/15 npm run mutate }
-          - { name: mutation 13 of 15, run: npx playwright install --with-deps chromium && MUTATE_SHARD=13/15 npm run mutate }
-          - { name: mutation 14 of 15, run: npx playwright install --with-deps chromium && MUTATE_SHARD=14/15 npm run mutate }
-          - { name: mutation 15 of 15, run: npx playwright install --with-deps chromium && MUTATE_SHARD=15/15 npm run mutate }
+          - { name: mutation 1 of 16, run: npx playwright install --with-deps chromium && MUTATE_SHARD=1/16 npm run mutate }
+          - { name: mutation 2 of 16, run: npx playwright install --with-deps chromium && MUTATE_SHARD=2/16 npm run mutate }
+          - { name: mutation 3 of 16, run: npx playwright install --with-deps chromium && MUTATE_SHARD=3/16 npm run mutate }
+          - { name: mutation 4 of 16, run: npx playwright install --with-deps chromium && MUTATE_SHARD=4/16 npm run mutate }
+          - { name: mutation 5 of 16, run: npx playwright install --with-deps chromium && MUTATE_SHARD=5/16 npm run mutate }
+          - { name: mutation 6 of 16, run: npx playwright install --with-deps chromium && MUTATE_SHARD=6/16 npm run mutate }
+          - { name: mutation 7 of 16, run: npx playwright install --with-deps chromium && MUTATE_SHARD=7/16 npm run mutate }
+          - { name: mutation 8 of 16, run: npx playwright install --with-deps chromium && MUTATE_SHARD=8/16 npm run mutate }
+          - { name: mutation 9 of 16, run: npx playwright install --with-deps chromium && MUTATE_SHARD=9/16 npm run mutate }
+          - { name: mutation 10 of 16, run: npx playwright install --with-deps chromium && MUTATE_SHARD=10/16 npm run mutate }
+          - { name: mutation 11 of 16, run: npx playwright install --with-deps chromium && MUTATE_SHARD=11/16 npm run mutate }
+          - { name: mutation 12 of 16, run: npx playwright install --with-deps chromium && MUTATE_SHARD=12/16 npm run mutate }
+          - { name: mutation 13 of 16, run: npx playwright install --with-deps chromium && MUTATE_SHARD=13/16 npm run mutate }
+          - { name: mutation 14 of 16, run: npx playwright install --with-deps chromium && MUTATE_SHARD=14/16 npm run mutate }
+          - { name: mutation 15 of 16, run: npx playwright install --with-deps chromium && MUTATE_SHARD=15/16 npm run mutate }
+          - { name: mutation 16 of 16, run: npx playwright install --with-deps chromium && MUTATE_SHARD=16/16 npm run mutate }
           - { name: browser, run: npx playwright install --with-deps chromium firefox webkit && npm run e2e }
           # The database and API tests again with the machine and Postgres in India's time zone (review of slice 2, M3):
           # a test that judges a day must pass in both zones, not only in the UTC the other jobs run in.

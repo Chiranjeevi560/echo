@@ -56,3 +56,10 @@ export function onCall(rota: Rota, at: Date): { primary: string; secondary: stri
   const week = Math.floor((at.getTime() - start) / WEEK_MS), n = rota.people.length;
   return { primary: rota.people[week % n]!.id, secondary: n > 1 ? rota.people[(week + 1) % n]!.id : null };
 }
+
+/** The page for a minute in which security events could not be written (slice 6 recheck, S6R-L1; D13): those events
+ *  are missing from the log that detection reads, so no detection rule can see them. */
+export function lossPage(r: { lost: number; lostBy: Record<string, number>; from: Date; to: Date }, rota: Rota, runbook: string) {
+  return { rule: 'SECURITY_LOG_LOSS', severity: 'page' as const, count: r.lost, from: r.from, to: r.to, onCall: onCall(rota, r.to).primary, runbook,
+    summary: `${r.lost} security events could not be written to the security log (${Object.keys(r.lostBy).sort().join(', ')})` };
+}

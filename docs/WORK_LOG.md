@@ -2766,3 +2766,58 @@ Low and the six nits. Use new migrations only, change nothing else, and land thr
 - The /48 measurement before launch.
 - The rebases of Dependabot PRs 3 to 5.
 - A recheck by a fresh reviewer.
+
+## 2026-12-13 — Wave 5A, slice 6 round 2 fixes: S6R-M1, S6R-L1, S6R-L2 and the six nits
+
+**Asked** (advisor, from `docs/reviews/wave-5a-slice-6-recheck.md`, committed unchanged here): every round 1 finding
+was fixed and `d577aea` was green (24 of 24 jobs, 758 of 758 planted bugs), but gates 1 and 6 were at 93 because of a
+new Medium. Fix S6R-M1, judging the same unkeyed form in the `app.rate_hit` keys, then S6R-L1, S6R-L2 and the six nits.
+
+**Done**
+- **S6R-M1.** No plain hash of an address remains in a log line or a rate key.
+  - Rate buckets are HMAC-SHA-256 under a key the KMS derives (`kms.mac('rate-bucket', 'v1')`). This is the decision
+    on the `app.rate_hit` keys: they had the same flaw, since a dump or a superuser could reverse them. The key is
+    fixed, because a daily key would reset every limit at midnight.
+  - The /48 line holds a 16-hex `tag`, a MAC under that UTC day's KMS key, and no bucket.
+  - All recorded in ADR 0030's amendment.
+- **S6R-L1.**
+  - Once a minute that is over, the writer logs one summary of lost (by type), shed and failed writes.
+  - A minute with losses pages the person on call (`SECURITY_LOG_LOSS`, `lossPage` in `detection.ts`, wired in
+    `main.ts`).
+  - A refused write is logged once per type and minute, not per event.
+  - The /48 refusals get a summary line each minute (`reportRate`).
+- **S6R-L2.** The supply-chain checks read `.yaml` workflows as well as `.yml`, and refuse any job name that holds an
+  expression they cannot evaluate.
+- **Nits.**
+  - 1: the guard opens `env -S` / `--split-string` as a command line. ADR 0031 states the limit for other
+    interpreters' strings.
+  - 2: a released count row displaced again is not counted as shed twice.
+  - 3: the comment now says "unless the queue is full".
+  - 4: the full stop in D11-07, and "Accepted. Amended" in the ADR index.
+  - 5: the /48 window uses the server's clock.
+  - 6: CI runs 16 mutation shards (776 planted bugs).
+
+**Checked**
+- Red first, against the saved originals of `securityLog.ts` and `server.ts`: the S6R-M1 test (no tag), the S6R-L1
+  test (no reader) and the nit 2 test (shed 4, not 3) failed; all pass after the fix.
+  - The S6R-M1 test computes the plain SHA-256 of each address it used and finds it in no log line and no rate key. It
+    also checks that the tag stays the same within a day and changes on the next day.
+- `npm run check`: exit 0, with Vitest 717 passed and 2 skipped, and Jest 149.
+- Filtered `npm run mutate`, covering the writer, the supply-chain script, the guards, detection and the server's rate
+  code: 119 of 119 caught. In all, 776 are defined and 0 are stale.
+- `npm run matrix -- --write`: no change in score (101 verified, overall 36). Evidence was added to D13-12, D11-19 and
+  D11-07.
+
+**Went wrong**
+- The first filtered run stopped at its baseline. The db test "a write the database refuses is counted as lost"
+  expected one error line per event, which S6R-L1 changes on purpose. It now expects one line, and its count
+  assertion (`lost` 3 by type) is unchanged.
+- The `main.ts` line that wires the page has no test of its own. The page itself (`lossPage`) and the writer's
+  `onLoss` are tested.
+
+**Open**
+- CODEOWNERS (D11-19).
+- The owner's `.claude/settings.json` from ADR 0031.
+- The /48 factor measured against India's carriers before launch.
+- Dependabot PRs 3 to 5 (rebase asked).
+- A short recheck by a fresh reviewer.

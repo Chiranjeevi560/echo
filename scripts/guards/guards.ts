@@ -70,6 +70,9 @@ export function commands(line: string): string[][] {
     const shell = /(^|\/)(sh|bash|zsh|dash|ksh)$/.test(w[at] ?? '') ? w.findIndex((x, i) => i > at && /^-[a-zA-Z]*c[a-zA-Z]*$/.test(x)) : -1;
     if (shell > 0 && w[shell + 1]) return [w, ...commands(w[shell + 1]!)];
     if (w[0] === 'eval') return [w, ...commands(w.slice(1).join(' '))];
+    // env -S 'git stash' (also -S'…' and --split-string=…) splits its value into the command line (slice 6 recheck, nit 1).
+    const split = w.slice(0, at).flatMap((x, i) => (x === '-S' || x === '--split-string' ? [w[i + 1] ?? ''] : /^-S./.test(x) ? [x.slice(2)] : x.startsWith('--split-string=') ? [x.slice(15)] : []));
+    if (split.length && w.slice(0, at).includes('env')) return [w, ...commands([...split, ...w.slice(at)].join(' '))];
     return [w];
   });
 }
@@ -78,7 +81,7 @@ const PREFIXES = new Set(['exec', 'command', 'nohup', 'time', 'env', 'sudo', 'do
 /** Each prefix's options that take the next word as their value (env -u NAME, sudo -u USER, nice -n 5, …); any other
  *  option of a prefix stands alone (time -p, env -i, sudo -E). */
 const VALUED: Record<string, ReadonlySet<string>> = {
-  env: new Set(['-u', '-C', '-S', '-P']), sudo: new Set(['-u', '-g', '-h', '-p', '-C', '-D', '-r', '-t', '-U']), doas: new Set(['-u', '-C']),
+  env: new Set(['-u', '-C', '-S', '-P', '--split-string']), sudo: new Set(['-u', '-g', '-h', '-p', '-C', '-D', '-r', '-t', '-U']), doas: new Set(['-u', '-C']),
   nice: new Set(['-n']), xargs: new Set(['-I', '-L', '-n', '-P', '-s', '-d', '-E', '-a']), stdbuf: new Set(['-i', '-o', '-e']),
 };
 /** The index of the first word after any assignments, prefixes and their options. */

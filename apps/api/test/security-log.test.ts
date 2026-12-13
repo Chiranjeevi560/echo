@@ -1,6 +1,7 @@
 /* The security log of ADR 0019 (D13-12, D13-10; LR-01 to LR-03): what the server records, how it seals it, the KMS and
    pager contracts, the detection rules, the on-call rota, residency, and the person's own view. The database's own
    rules (retention, floors, the reader, races) are in db/test/security-log.test.ts. */
+import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import pg from 'pg';
@@ -12,7 +13,7 @@ import { detectAll, detectOnce, RUNBOOK, startWorker } from '../src/infrastructu
 import { AGGREGATE_KEYS, CLOSE_DEADLINE_MS, countRows, FIRST_ROWS, MAX_REPEATS, QUEUE_MAX, securityLog, subjectOf, WRITERS } from '../src/infrastructure/http/securityLog.ts';
 import { clientKey, WIDE_FACTOR, WIDE_MAX, WIDE_MIN, wideFactorDecision, wideKey } from '../src/domain/clientKey.ts';
 import { agentOf, seal, SECURITY_EVENT_TYPES, securityEvent, unseal, utcDay } from '../src/domain/securityEvents.ts';
-import { evaluate, onCall, RULES, type Rota } from '../src/domain/detection.ts';
+import { evaluate, lossPage, onCall, RULES, type Rota } from '../src/domain/detection.ts';
 import { residencyDecision } from '../src/domain/residency.ts';
 import { POOL_DEFAULT, POOL_LIMIT, poolDecision } from '../src/domain/pool.ts';
 import type { Page } from '../src/application/ports.ts';
@@ -360,6 +361,49 @@ describe('the server writes the log', () => {
     expect(lines.join('\n')).not.toContain('2001:db8:8'); // the prefix is logged as its hash only
     await tight.close();
   });
+  it('a rate bucket and the /48 log line hold keyed MACs, never a plain hash an address can be found from (slice 6 recheck, S6R-M1, nit 5)', async () => {
+    const t0 = Date.parse('2026-12-07T10:50:05Z'), lines: string[] = [];
+    let t = t0;
+    const s = buildServer({ pool, origin: ORIGIN, kms, trustProxy: true, now: () => new Date(t), limits: { read: [1, 3600] }, wideFactor: 2, log: { write: (l: string) => { lines.push(l); } } });
+    const sha = (x: string) => createHash('sha256').update(x).digest('hex');
+    // Three /64s of one /48: two pass the /48 tier (factor 2), the third is refused by it.
+    const burst = async () => { for (let i = 1; i <= 3; i++) await s.inject({ method: 'GET', url: '/v1/feed', headers: { 'x-forwarded-for': `2001:db8:9:${i}::1` } }); };
+    await owner.query('DELETE FROM app.rate_windows');
+    await burst();
+    await s.inject({ method: 'GET', url: '/v1/feed', headers: { 'x-forwarded-for': '198.51.100.9' } });
+    const keys = (await owner.query<{ key: string }>('SELECT key FROM app.rate_windows')).rows.map((r) => r.key);
+    expect(keys.length).toBeGreaterThanOrEqual(5);
+    const warned = () => lines.map((l) => JSON.parse(l) as { msg: string; tag?: string; bucket?: string; wideRefusals?: number }).filter((l) => l.msg === 'rate limit: a /48 reached its shared limit');
+    expect(warned()).toHaveLength(1);
+    expect(warned()[0]!.tag).toMatch(/^[0-9a-f]{16}$/);
+    expect(warned()[0]!.bucket).toBeUndefined();
+    // The plain SHA-256 of every address here, the way S6R-M1 reversed it, appears nowhere: not in the log, not in a key.
+    const text = lines.join('\n') + '\n' + keys.join('\n');
+    for (const a of ['2001:db8:9::/48', '2001:db8:9:1::/64', '2001:db8:9:2::/64', '2001:db8:9:3::/64', '198.51.100.9']) {
+      expect([a, text.includes(sha(a).slice(0, 16))]).toEqual([a, false]);
+      expect([a, text.includes(a)]).toEqual([a, false]);
+    }
+    // The window is the server's clock (nit 5): an hour on, the same /48 is logged again, with the same tag that day.
+    t = t0 + 3600_000;
+    await owner.query('DELETE FROM app.rate_windows');
+    await burst();
+    expect(warned()).toHaveLength(2);
+    expect(warned()[1]!.tag).toBe(warned()[0]!.tag);
+    // The next UTC day's key gives the same /48 another tag, so lines cannot be joined across days.
+    t = t0 + 86_400_000;
+    await owner.query('DELETE FROM app.rate_windows');
+    await burst();
+    expect(warned()).toHaveLength(3);
+    expect(warned()[2]!.tag).not.toBe(warned()[0]!.tag);
+    // The /48 refusals are read once a minute (S6R-L1): one line with their number, then nothing until there are more.
+    t += 60_000;
+    s.reportRate();
+    s.reportRate();
+    const summary = lines.map((l) => JSON.parse(l) as { msg: string; wideRefusals?: number }).filter((l) => l.msg === 'rate limit: /48 refusals in the last minutes');
+    expect(summary.map((l) => l.wideRefusals)).toEqual([3]);
+    await s.close();
+    await owner.query('DELETE FROM app.rate_windows');
+  });
   it('the client key: an IPv4 address as is, an IPv6 address as its /64, an IPv4-mapped address as IPv4, anything else whole', () => {
     expect(clientKey('198.51.100.7')).toBe('198.51.100.7');
     expect(clientKey('2001:db8:1:2::1')).toBe('2001:db8:1:2::/64');
@@ -613,6 +657,90 @@ describe('the security log writer (re-review of slice 5, N-L3)', () => {
     expect(rest.lastIndexOf('SERVER_ERROR')).toBeLessThan(rest.indexOf('UNAUTHENTICATED'));
     expect(log.stats()).toEqual({ shed: 0, lost: 0, lostBy: {} });
   }, 30_000);
+  it('losses are read once a minute and page the person on call; a failing database logs one error a type and minute (slice 6 recheck, S6R-L1)', async () => {
+    const hooks: Record<string, (...a: unknown[]) => Promise<void>> = {};
+    const logged: { level: string; o: Record<string, unknown>; m: string }[] = [];
+    const fakeLog = { error: (o: Record<string, unknown>, m: string) => { logged.push({ level: 'error', o, m }); }, warn: (o: Record<string, unknown>, m: string) => { logged.push({ level: 'warn', o, m }); } };
+    const fakeApp = { addHook: (n: string, f: (...a: unknown[]) => Promise<void>) => { hooks[n] = f; }, log: fakeLog };
+    const k = localKms(), wrapped = (await k.newDataKey()).wrapped;
+    const db = { async query(sql: string) {
+      if (sql.includes('security_day_key')) return { rows: [{ day: utcDay(new Date()), wrapped }] };
+      throw Object.assign(new Error('the database is down'), { code: '57P01' });
+    } };
+    let t = Date.parse('2026-12-07T12:00:05Z');
+    const log = securityLog(fakeApp as never, db as never, k, () => t, MAX_REPEATS, { firstRows: Infinity });
+    const pages: unknown[] = [];
+    log.onLoss((r) => { pages.push(r); });
+    const fail = async (n: number) => { for (let i = 0; i < n; i++) await hooks.onResponse!({ id: `f-${i}`, method: 'GET', routeOptions: { url: '/v1/feed' }, errorCode: null, plainHttp: false, securityOutcome: null, securityUser: null, session: null, ip: '10.0.0.1', headers: {}, log: fakeLog }, { statusCode: 500 }); };
+    await fail(50);
+    await log.idle();
+    expect(log.stats()).toEqual({ shed: 0, lost: 50, lostBy: { SERVER_ERROR: 50 } });
+    expect(logged.filter((l) => l.m === 'security log write failed')).toHaveLength(1); // not 50
+    log.report(); // the same minute: nothing yet
+    expect(logged.filter((l) => l.m === 'security log: summary of the last minutes')).toHaveLength(0);
+    t += 60_000;
+    log.report();
+    log.report();
+    await new Promise((r) => setImmediate(r));
+    const summaries = logged.filter((l) => l.m === 'security log: summary of the last minutes');
+    expect(summaries.map((l) => [l.level, l.o.lost, l.o.lostBy, l.o.failed])).toEqual([['error', 50, { SERVER_ERROR: 50 }, 50]]);
+    expect(pages).toEqual([{ lost: 50, lostBy: { SERVER_ERROR: 50 }, from: new Date('2026-12-07T12:00:00Z'), to: new Date('2026-12-07T12:01:00Z') }]);
+    // The next minute's failures log once more, and a quiet minute logs and pages nothing.
+    await fail(3);
+    await log.idle();
+    expect(logged.filter((l) => l.m === 'security log write failed')).toHaveLength(2);
+    t += 60_000;
+    log.report();
+    t += 60_000;
+    log.report();
+    await new Promise((r) => setImmediate(r));
+    expect(logged.filter((l) => l.m === 'security log: summary of the last minutes').map((l) => l.o.lost)).toEqual([50, 3]);
+    expect(pages).toHaveLength(2);
+    // The page the server sends: the rule, the count, the minute and the person on call.
+    const r = pages[0] as { lost: number; lostBy: Record<string, number>; from: Date; to: Date };
+    expect(lossPage({ ...r, lostBy: { SIGN_IN_FAILED: 1, SERVER_ERROR: 49 } }, ROTA, RUNBOOK)).toEqual({ rule: 'SECURITY_LOG_LOSS', severity: 'page', count: 50, from: r.from, to: r.to,
+      onCall: onCall(ROTA, r.to).primary, runbook: RUNBOOK, summary: '50 security events could not be written to the security log (SERVER_ERROR, SIGN_IN_FAILED)' });
+    // A loss page that fails is logged, never thrown into the writer.
+    log.onLoss(() => { throw new Error('pager down'); });
+    await fail(1);
+    await log.idle();
+    t += 60_000;
+    log.report();
+    await new Promise((r) => setImmediate(r));
+    expect(logged.filter((l) => l.m === 'security log: the loss alert could not be sent')).toHaveLength(1);
+  });
+  it('a released count row shed again is not counted as shed twice (slice 6 recheck, nit 2)', async () => {
+    const hooks: Record<string, (...a: unknown[]) => Promise<void>> = {};
+    const fakeApp = { addHook: (n: string, f: (...a: unknown[]) => Promise<void>) => { hooks[n] = f; }, log: { error() {}, warn() {} } };
+    const k = localKms(), wrapped = (await k.newDataKey()).wrapped;
+    const gates: (() => void)[] = [], rows: [string, number][] = [];
+    const db = { async query(sql: string, p: unknown[] = []) {
+      if (sql.includes('security_day_key')) return { rows: [{ day: utcDay(new Date()), wrapped }] };
+      await new Promise<void>((r) => gates.push(r));
+      rows.push([p[0] as string, p[8] as number]);
+      return { rows: [] };
+    } };
+    const log = securityLog(fakeApp as never, db as never, k, () => Date.parse('2026-12-07T12:00:05Z'), MAX_REPEATS, { firstRows: Infinity, queueMax: 2 });
+    const hit = async (status: number, ip: string, user: number | null = null) => hooks.onResponse!({ id: `n2-${ip}`, method: 'GET', routeOptions: { url: '/v1/feed' }, errorCode: null, plainHttp: false, securityOutcome: null,
+      securityUser: user, session: null, ip, headers: {}, log: fakeApp.log }, { statusCode: status });
+    const tick = () => new Promise((r) => setImmediate(r));
+    for (let i = 0; i < WRITERS; i++) await hit(500, `10.0.1.${i}`); // every writer busy
+    await hit(401, '10.0.2.1'); await hit(429, '10.0.2.2'); // the queue is full
+    await hit(401, '10.0.3.1'); await hit(429, '10.0.3.2'); await hit(403, '10.0.3.3', 7); // three types shed: 3
+    expect(log.stats().shed).toBe(3);
+    // Two writes end: the two queued refusals take their places. A third ends: the shed counts are released as three
+    // rows; one is written, two wait, filling the queue.
+    gates.shift()!(); await tick(); gates.shift()!(); await tick(); gates.shift()!(); await tick();
+    // A server error now displaces the newest released row: its event was already counted as shed.
+    await hit(500, '10.0.4.1');
+    expect(log.stats().shed).toBe(3);
+    while (gates.length || rows.length < 9) { for (const g of gates.splice(0)) g(); await tick(); }
+    await log.idle();
+    // Every event is in a row: 5 server errors, and 5 refusals (2 rows of their own, 3 in counts).
+    expect(rows.filter(([t]) => t === 'SERVER_ERROR')).toHaveLength(5);
+    expect(rows.filter(([t]) => t !== 'SERVER_ERROR').reduce((n, [, r]) => n + r, 0)).toBe(5);
+    expect(log.stats()).toEqual({ shed: 3, lost: 0, lostBy: {} });
+  });
   it('the database pool is sized on purpose, and the log writers never take more than half of it', () => {
     expect(poolDecision({}, WRITERS)).toBe(POOL_DEFAULT);
     expect(poolDecision({ DATABASE_POOL_MAX: '' }, WRITERS)).toBe(POOL_DEFAULT);

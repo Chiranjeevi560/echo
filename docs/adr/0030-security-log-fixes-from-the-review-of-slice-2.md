@@ -109,6 +109,31 @@ the documents state.
   `current_setting('transaction_timeout')` (0.0004 ms) and converts its unit, and treats a form it cannot read as no
   timeout (fail closed). `db/test/plans.test.ts` measures one write on every run.
 
+### Amendment: the recheck of slice 6 (2026-12-13)
+
+- **S6R-M1, Medium: no plain hash of an address, anywhere.** The /48 line logged `sha256(prefix)`. The /48s of a
+  carrier are few enough to hash every one, and the reviewer reversed a logged value in 80 ms. Two decisions follow:
+  - **Rate buckets** (`app.rate_windows` keys, `i…` and `w…`) are now HMAC-SHA-256 under a key the KMS derives
+    (`kms.mac('rate-bucket', 'v1')`), not plain SHA-256. The reviewer asked for this form to be judged in the same fix.
+    The rows live two windows at most (`PURGE_RATE`), but a database dump or a superuser could still reverse every
+    signed-out client's address from them, so the same rule applies.
+    - The key is fixed, not daily. A daily key would reset every limit at midnight UTC.
+    - Without the key there is nothing to try: the address space is small, but the key is not.
+  - **The /48 log line** carries no bucket. It carries a 16-hex `tag`, a MAC of the bucket under that UTC day's KMS
+    key (`rate-log.<day>`). Lines of one day can be matched with each other, never across days, and no line can be
+    matched to an address without the KMS. This is Google's and Meta's practice for network identifiers in logs:
+    keyed and rotating.
+  - The test computes the plain SHA-256 of every address it used and finds it in no log line and no rate key.
+- **S6R-L1: counters someone reads.**
+  - Once a minute that is over, the writer logs one summary of what it lost (by type), shed and failed to write.
+  - A minute with losses pages the person on call (`SECURITY_LOG_LOSS`, `lossPage` in `detection.ts`; wired in
+    `main.ts`). Those events are missing from the table that detection reads, so no detection rule could ever see them.
+  - A write the database refuses is logged once per type and minute, not once per event.
+  - The /48 tier's refusals have a summary line of their own each minute.
+- **Nit 2.** A count row that was already counted as shed, and is displaced again, is not counted twice.
+- **Nit 3.** A signed-in person's refusals get rows of their own unless the queue is full.
+- **Nit 5.** The /48 log window runs on the server's clock, the one tests can set.
+
 ## Consequences
 
 - Each decision has a test that failed before the fix and planted bugs in `db/test/mutate.ts`.
