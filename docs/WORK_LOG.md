@@ -2686,3 +2686,83 @@ causes, each fixed in `a303a6e` (ADR 0032 amendment), each red then green:
   The review thread got a reply and was resolved. PR 7 was merged through the ruleset with no bypass as `f0df17f`. The
   default-branch push runs on `f0df17f` were green: ci 49024852042 (23 jobs) and CodeQL 49024851952. Still open: the
   Dependabot rebases for D11-21, CODEOWNERS for D11-19, and the owner's `.claude/settings.json` from ADR 0031.
+
+## 2026-12-13 — Wave 5A, slice 6 fixes: S6-H1, S6-M1, S6-L1 to S6-L5 and the six nits
+
+**Asked** (advisor, from `docs/reviews/wave-5a-slice-6.md`, committed unchanged here): gates 1, 3, 4 and 6 were below
+95, so slice 7 waits. Fix S6-H1 and then S6-M1, each with a test that fails without the fix and planted bugs, then every
+Low and the six nits. Use new migrations only, change nothing else, and land through pull requests under the ruleset.
+
+**Done**
+- **S6-H1** (`securityLog.ts`). The writer now has two queues. Refusals, the five types the database lets a row count,
+  are folded into one count per type when the queue is full. Events that must be one row each (sign-ins, account
+  changes, SSRF blocks, server errors) take the place of the newest waiting refusal, are written first, and are dropped
+  only when the whole queue holds such events. Every event is a row or is counted in `stats().lost`, by type in
+  `lostBy`; that covers a drop, a write the database refuses, and anything left at a shutdown past its deadline.
+  Shutdown folds only refusals. A drop is logged once per type. The queue takes a job in O(1).
+- **S6-M1.** An overflow or shed count carries no person, address, agent, request, route or status. The first-row
+  budget applies only to signed-out clients, so a signed-in person's refusals always get their own rows.
+- **S6-L1** (`guards.ts`). The guard now also refuses:
+  - a shell flag that ends in `c` (`bash -lc`);
+  - each prefix's own options (`env -i`, `sudo -u me`, `time -p`, `xargs -n 1`), valued per prefix;
+  - `GIT_CONFIG_*` and `GIT_CONFIG_PARAMETERS` wherever assigned, and `--config-env`;
+  - `-c alias.*` and `git config alias.*`;
+  - `+` and `:` refspecs;
+  - `switch -f` and `--discard-changes` over uncommitted work.
+- **S6-L2.** `claudeHook()` fails closed: any error, or input that is not a tool call, exits 2 with the reason. Every
+  git and gh call has a 20 s deadline.
+- **S6-L3.** `ECHO_WIDE_FACTOR` (2 to 1,024, default 16) is a typed setting read by `main.ts` and listed in
+  `.env.example`. Refusals by the /48 tier are counted (`rateStats()`) and logged once per /48 and window, as a hash.
+  Measuring the factor against India's carriers is a launch gate in `docs/BACKLOG.md`.
+- **S6-L4.** `npm run check` fails unless each required check is posted by exactly one job across all workflows
+  (`requiredCheckErrors`; matrix names are expanded, and a name it cannot read is refused). This is a tripwire;
+  CODEOWNERS follows once there is a second reviewer.
+- **S6-L5.** The scorecard times every mutation shard from the CI run (`shardMetric`). It fails the gate past 80% of the
+  slow job's 50 minutes, or when a shard's times cannot be read. There are now 758 planted bugs, which no longer fit 14
+  shards under the cap of 52, so CI runs **15 shards**.
+- **Nits.**
+  - n1: D11-20's text now says "every pull request and every push to the default branch".
+  - n2: GitHub refuses to disable the dynamic default-setup workflow (`PUT …/workflows/442581098/disable` gives HTTP
+    422 "Unable to disable this workflow"). Default setup is `not-configured`, and the workflow has not run since
+    2026-12-07. Nothing in Echo uses `--workflow CodeQL`; name the file (`codeql.yml`) instead.
+  - n3: `status --strict` trusts only `GITHUB_ACTIONS`, `RUNNER_OS` and `GITHUB_RUN_ID`.
+  - n4: migration `0016` reads `current_setting('transaction_timeout')` and converts its units, failing closed on a
+    form it cannot read. One write costs 0.052 ms against 0.684 ms on 0015, the median of five in `plans.test.ts`.
+  - n5: Dependabot PRs 1 and 2 are recorded against D11-21, which is now VERIFIED_100. PRs 3 to 5 are rebased after
+    this lands.
+  - n6: `ruleset.ts --check` also compares `do_not_enforce_on_create` and `allowed_merge_methods`.
+- ADR 0030 and ADR 0031 have amendments, and the ADR index notes them.
+
+**Checked**
+- The real-Postgres overload tests (`db/test/security-log.test.ts`, "the writer under overload"):
+  - all five fail on the original writer, restored from a saved copy;
+  - the reviewer's case reproduces exactly: `{ shed: 16, lost: 0 }` before, 14 rows and 16 counted as lost after.
+- The fake-clock throughput test: 50,000 events drain in exactly ceil(50,000 / WRITERS) database round trips, with
+  every server error written before any refusal.
+- The n4 test: red on 0015 (0.684 ms), green on 0016.
+- Live `ruleset.ts --check`: exit 0.
+- `npm run check`: exit 0, with Vitest 713 passed and 2 skipped, and Jest 149.
+- Filtered `npm run mutate` over every changed or new planted bug, with 0 stale:
+  - SLOG: 38 of 38 caught;
+  - guards, ruleset, supply chain, score rules, 0015 and 0016, the client key and the /48 wiring: 119 of 119 caught.
+  - the guards again after the per-prefix fix below: 39 of 39 caught.
+- A final `npm run check` after that fix: exit 0, with Vitest 713 passed and 2 skipped, and Jest 149.
+- `npm run matrix -- --write`: 101 verified, overall 36.
+
+**Went wrong**
+- The first run of the real-database tests failed for a reason in the tests themselves. Each writer had its own KMS,
+  and earlier tests had stored today's key under another, so the writer could not open it. The tests now share one KMS
+  and serve the writer's own day key.
+- A wall-clock throughput assertion (5 ms a round) could not catch the slow step it claimed to, at 0.05 ms measured. It
+  was removed in favour of the exact count of round trips.
+- The first lint run failed on an unused name in a test.
+- My own diff review found that `time -p git stash` would slip through, because `-p` was treated as taking a value
+  for every prefix; fixed before the PR.
+- GitHub refused to disable the dynamic workflow (nit n2).
+
+**Open**
+- CODEOWNERS (D11-19, which needs a second reviewer).
+- The owner's `.claude/settings.json` from ADR 0031.
+- The /48 measurement before launch.
+- The rebases of Dependabot PRs 3 to 5.
+- A recheck by a fresh reviewer.

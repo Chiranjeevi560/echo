@@ -51,13 +51,61 @@ export function updateErrors(dependabot: string, workflows: Record<string, strin
   }
   return errors;
 }
+/** The check names a workflow's jobs post: each job's name, or its id when it has none, with a `${{ matrix.key }}` in
+ *  the name expanded from the job's own strategy block (flow or block style). A name whose matrix values cannot be read
+ *  comes back as null, so a caller can refuse what it cannot judge. */
+export function jobNames(src: string): (string | null)[] {
+  const lines = src.split('\n'), start = lines.indexOf('jobs:'), out: (string | null)[] = [];
+  if (start < 0) return out;
+  for (let i = start + 1; i < lines.length;) {
+    const id = /^ {2}([A-Za-z0-9_-]+):\s*(#.*)?$/.exec(lines[i]!);
+    if (!id) { if (/^\S/.test(lines[i]!)) break; i++; continue; }
+    let j = i + 1;
+    while (j < lines.length && !/^ {0,2}\S/.test(lines[j]!)) j++;
+    const block = lines.slice(i + 1, j), unquote = (v: string) => v.trim().replace(/^(['"])(.*)\1$/, '$2');
+    const raw = block.map((l) => /^ {4}name:\s*(.+?)\s*$/.exec(l)?.[1]).find((v) => v !== undefined);
+    const name = raw === undefined ? id[1]! : unquote(raw);
+    const t = /\$\{\{\s*matrix\.([A-Za-z0-9_-]+)\s*\}\}/.exec(name);
+    if (!t) out.push(name);
+    else {
+      const s0 = block.findIndex((l) => /^ {4}strategy:/.test(l));
+      let s1 = s0 + 1;
+      while (s0 >= 0 && s1 < block.length && !/^ {0,4}\S/.test(block[s1]!)) s1++;
+      const strategy = s0 >= 0 ? block.slice(s0, s1).join('\n') : '';
+      const values: string[] = [];
+      for (const m of strategy.matchAll(new RegExp(`(?:^|[{,\\s])${t[1]}:[ \\t]*(\\[[^\\]]*\\]|[^,}\\n]+)`, 'g')))
+        values.push(...(m[1]!.startsWith('[') ? m[1]!.slice(1, -1).split(',') : [m[1]!]).map(unquote).filter(Boolean));
+      if (!values.length) out.push(null);
+      for (const v of values) out.push(name.replace(t[0], v));
+    }
+    i = j;
+  }
+  return out;
+}
+/** Slice 6 review, S6-L4: a required check of the ruleset must be posted by exactly one job in all the workflows, so a
+ *  pull request cannot add a second workflow with a job of the same name that passes in the gate's place. A job whose
+ *  name this cannot read is refused, never assumed harmless. */
+export function requiredCheckErrors(required: string[], workflows: Record<string, string>): string[] {
+  const errors: string[] = [], where = new Map<string, string[]>();
+  for (const [f, src] of Object.entries(workflows)) for (const n of jobNames(src)) {
+    if (n === null) { errors.push(`${f}: a job's name comes from a matrix this check cannot read`); continue; }
+    where.set(n, [...(where.get(n) ?? []), f]);
+  }
+  for (const c of required) {
+    const at = where.get(c) ?? [];
+    if (at.length !== 1) errors.push(`required check "${c}" is posted by ${at.length} jobs (${at.join(', ') || 'none'}); it must be exactly one`);
+  }
+  return errors;
+}
 export const WORKFLOWS = (): Record<string, string> => Object.fromEntries(globSync('.github/workflows/*.yml').sort().map((f) => [f, readFileSync(f, 'utf8')]));
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const lock = JSON.parse(readFileSync('package-lock.json', 'utf8')), policy = JSON.parse(readFileSync('docs/supply-chain/policy.json', 'utf8')) as Policy;
   const workflows = WORKFLOWS();
-  const errors = [...supplyErrors(lock, policy), ...updateErrors(readFileSync('.github/dependabot.yml', 'utf8'), workflows)];
+  const required = (JSON.parse(readFileSync('.github/rulesets/default-branch.json', 'utf8')) as { rules: { type: string; parameters?: { required_status_checks?: { context: string }[] } }[] })
+    .rules.flatMap((r) => r.parameters?.required_status_checks ?? []).map((c) => c.context);
+  const errors = [...supplyErrors(lock, policy), ...updateErrors(readFileSync('.github/dependabot.yml', 'utf8'), workflows), ...requiredCheckErrors(required, workflows)];
   for (const e of errors) console.error(`supply chain: ${e}`);
   if (errors.length) process.exit(1);
-  console.log(`supply chain: ${Object.keys(lock.packages).length - 1} packages, every licence allowed, ${Object.keys(policy.installScripts).length} reviewed install scripts, ${Object.keys(workflows).length} workflow files pinned and never auto-merging`);
+  console.log(`supply chain: ${Object.keys(lock.packages).length - 1} packages, every licence allowed, ${Object.keys(policy.installScripts).length} reviewed install scripts, ${Object.keys(workflows).length} workflow files pinned and never auto-merging, ${required.length} required checks each posted by one job`);
 }

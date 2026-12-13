@@ -35,11 +35,16 @@ export function rulesetErrors(live: Ruleset | undefined, want: Ruleset): string[
         else if (c.integration_id !== undefined && g.integration_id !== c.integration_id) errors.push(`required check "${c.context}" may be posted by any app, not only GitHub Actions`);
       }
       if (w.parameters!.strict_required_status_checks_policy && !l.parameters?.strict_required_status_checks_policy) errors.push('a pull request need not be up to date with the base');
+      // Nit n6 of the slice 6 review: a branch created with commits must pass the checks too.
+      if (w.parameters!.do_not_enforce_on_create === false && l.parameters?.do_not_enforce_on_create !== false) errors.push('the checks are not enforced when a branch is created');
     }
     if (w.type === 'pull_request') {
       const n = (k: string) => Number(l.parameters?.[k] ?? 0) < Number(w.parameters?.[k] ?? 0);
       if (n('required_approving_review_count')) errors.push('fewer approving reviews than wanted');
       for (const k of ['dismiss_stale_reviews_on_push', 'required_review_thread_resolution']) if (w.parameters?.[k] && !l.parameters?.[k]) errors.push(`pull_request.${k} is off`);
+      // Nit n6: a merge method the file does not allow (GitHub allows all three when the list is absent).
+      const wanted = (w.parameters?.allowed_merge_methods as string[] | undefined) ?? ['merge', 'squash', 'rebase'];
+      for (const m of (l.parameters?.allowed_merge_methods as string[] | undefined) ?? ['merge', 'squash', 'rebase']) if (!wanted.includes(m)) errors.push(`merge method ${m} is allowed`);
     }
   }
   return errors;

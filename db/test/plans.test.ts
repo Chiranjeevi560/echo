@@ -122,6 +122,27 @@ describe('query plans at scale', () => {
       }
     }
   });
+  /* Slice 6 review, nit n4: one security-log write's cost, as the server's role makes it, on a table of 120,000 events
+     (the test above). 0015 read pg_catalog.pg_settings on every write (0.89 ms a call, measured 2026-12-13); 0016
+     reads current_setting(). Measured over 500 writes in one transaction, each a statement of its own as the server's
+     autocommitted calls are, so a per-call cost that grows shows here and in the plans report. */
+  it('one security-log write costs well under a millisecond (nit n4, migration 0016)', async () => {
+    const c = await api.connect();
+    try {
+      await c.query('BEGIN');
+      const n = 500, started = performance.now();
+      for (let i = 0; i < n; i++) await c.query("SELECT app.security_record('SSRF_BLOCKED',$1,NULL,400,NULL,NULL,NULL,NULL)", [`n4-${i}`]);
+      const perCall = (performance.now() - started) / n;
+      // The median of five, so one scheduling hiccup on a loaded CI machine is not read as the write's cost.
+      const times: number[] = [];
+      for (let i = 0; i < 5; i++) times.push((await c.query(`EXPLAIN (ANALYZE, FORMAT JSON) SELECT app.security_record('SSRF_BLOCKED','n4-x',NULL,400,NULL,NULL,NULL,NULL)`)).rows[0]['QUERY PLAN'][0]['Execution Time'] as number);
+      const inDb = times.sort((x, y) => x - y)[2]!;
+      measured.push({ query: 'security log: one write (app.security_record)', ms: Math.round(inDb * 1000) / 1000, largeSeqScans: [], jit: false, blocks: 0 });
+      // The database's own time for one write, and the round trip from here with it: 0015's settings read alone was 0.89 ms.
+      expect(inDb, `one write took ${inDb} ms in the database`).toBeLessThan(0.5);
+      expect(perCall, `500 writes took ${perCall.toFixed(3)} ms each, round trip included`).toBeLessThan(5);
+    } finally { await c.query('ROLLBACK'); c.release(); }
+  });
   it('the gate itself catches a sequential scan', async () => {
     const p = await plan("SELECT count(*) FROM app.cultural_entities WHERE canonical_url LIKE '%9%'");
     expect(scans(p.Plan)).toEqual(['cultural_entities:2000']);

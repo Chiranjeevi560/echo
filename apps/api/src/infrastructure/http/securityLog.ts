@@ -20,10 +20,15 @@ export const subjectOf = async (kms: KmsPort, userId: number): Promise<Buffer> =
 
 export interface SecurityLog { dayKey(): Promise<{ day: string; key: Buffer }>; idle(): Promise<void>;
   /** Writes the count of every minute that is over (or of all minutes, `all`), as the timer and shutdown do. */ flush(all?: boolean): void;
-  /** Events shed into counts since start because the queue was full (N2-L2), and events lost at a shutdown past its deadline. */
-  stats(): { shed: number; lost: number } }
+  /** Since start: refusals shed into counts because the queue was full (N2-L2), and events that were never written,
+      by type (S6-H1): dropped past the bound, refused by the database, or still waiting at a shutdown past its deadline.
+      Every event is a row (or part of a row's count) or is in `lost`. */
+  stats(): { shed: number; lost: number; lostBy: Record<string, number> } }
 interface Seen { type: SecurityEventType; minute: number; more: number; last: Fields }
-interface Fields { requestId: string; route: string | null; status: number; user: number | null; ip: string; agent: string }
+/** What one row says about who and where. A count of many clients' refusals (an overflow or shed count) carries none
+    of it (S6-M1): no person, address, agent or request, so it is never pinned on someone who did not cause it. */
+interface Fields { requestId: string | null; route: string | null; status: number | null; user: number | null; ip: string | null; agent: string | null }
+const NOBODY: Fields = { requestId: null, route: null, status: null, user: null, ip: null, agent: null };
 /** At most this many (client, type) pairs are held per server; past it, every count is written and the map starts again. */
 export const AGGREGATE_KEYS = 10_000;
 /** The most one row may count (the CHECK on app.security_events.repeats). */
@@ -34,11 +39,15 @@ export const WRITERS = 4;
     client's refusal joins one overflow count for the type, so the log's write rate is bounded whatever the number of
     addresses (a routed /48 is 65,536 /64s), and every refusal is still counted. */
 export const FIRST_ROWS = 1_000;
-/** At most this many writes wait (re-review round 2, N2-L2). Past it, an event is folded into one count per type, written
-    when the queue has drained, so memory is bounded and nothing is dropped without being counted. */
+/** At most this many writes wait (re-review round 2, N2-L2; slice 6 review, S6-H1). Past it, a refusal is folded into
+    one count per type, written when the queue has drained; a sign-in, account change, SSRF block, server error or other
+    event that must be one row each takes the place of the newest waiting refusal (which is folded), so refusals are
+    shed first and the events detection and CERT-In need last. Only when the whole queue holds such events is one
+    dropped, and then it is counted in `lost` and logged by type: memory is bounded, and nothing is lost uncounted. */
 export const QUEUE_MAX = 50_000;
-/** Shutdown waits at most this long for the queue, then folds what is left into one count row per type and waits once
-    more; whatever is still unwritten is logged with its number (N2-L2), so a rolling deploy never hangs on the log. */
+/** Shutdown waits at most this long for the queue, then folds the waiting refusals into one count row per type and
+    waits once more; whatever is still unwritten is counted in `lost` and logged by type (N2-L2, S6-H1), so a rolling
+    deploy never hangs on the log. */
 export const CLOSE_DEADLINE_MS = 10_000;
 /** The rows a count is written as: none for 0, and never one above MAX_REPEATS, so the database refuses none. */
 export function countRows(n: number, max = MAX_REPEATS): number[] {
@@ -65,7 +74,8 @@ export function securityLog(app: FastifyInstance, db: DatabasePort, kms: KmsPort
     for (let attempt = 0; ; attempt++) {
       const { day, key } = await dayKey();
       try {
-        await db.query('SELECT app.security_record($1,$2,$3,$4,$5,$6,$7,$8,$9)', [type, requestId, route, status, subject, day, seal(key, 'ip', ip), seal(key, 'agent', agent), repeats]);
+        await db.query('SELECT app.security_record($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+          [type, requestId, route, status, subject, day, ip === null ? null : seal(key, 'ip', ip), agent === null ? null : seal(key, 'agent', agent), repeats]);
         return;
       } catch (e) {
         // Midnight (UTC) passed between taking the key and writing: seal again under the new day's key, once.
@@ -74,58 +84,94 @@ export function securityLog(app: FastifyInstance, db: DatabasePort, kms: KmsPort
       }
     }
   };
-  // Writes wait in one queue and at most WRITERS run at once (re-review of slice 5, N-L3): a sweep, cap or shutdown
+  // Writes wait in two queues and at most WRITERS run at once (re-review of slice 5, N-L3): a sweep, cap or shutdown
   // flush of thousands of counts takes at most WRITERS of the pool's connections, never the pool, so serving goes on
   // (Google SRE book, handling overload: background work gets a bounded share and never starves serving).
-  // The queue is bounded too (re-review round 2, N2-L2): past QUEUE_MAX an event is shed into one count per type, as
-  // the SRE book's load shedding and Meta's Scribe do (drop with accounting, never grow without limit).
+  // Both queues together are bounded (N2-L2) and shed by criticality (S6-H1), as the SRE book's load shedding does:
+  // refusals, which the database lets a row count, are folded into one count per type first; events that must be one
+  // row each are written first and dropped last, and a drop is counted, as Meta's Scribe drops only with accounting.
   interface Job { type: string; f: Fields; repeats: number; log: { error(o: object, m: string): void } }
-  const queue: Job[] = [];
-  const shed = new Map<string, { f: Fields; n: number }>();
-  let running = 0, inFlight = 0, shedTotal = 0, lost = 0;
+  // A queue whose take is O(1) whatever its length (an array's shift() copies once it is large).
+  const fifo = () => {
+    let items: Job[] = [], head = 0;
+    return {
+      get length() { return items.length - head; },
+      push(j: Job) { items.push(j); },
+      take(): Job { const j = items[head++]!; if (head > 1024 && head * 2 > items.length) { items = items.slice(head); head = 0; } return j; },
+      newest(): Job { const j = items.pop()!; if (head >= items.length) { items = []; head = 0; } return j; },
+      drain(): Job[] { const out = items.slice(head); items = []; head = 0; return out; },
+      sum() { let n = 0; for (let i = head; i < items.length; i++) n += items[i]!.repeats; return n; },
+    };
+  };
+  const urgent = fifo(), refusals = fifo();
+  const queued = () => urgent.length + refusals.length;
+  const shed = new Map<string, number>();
+  let running = 0, shedTotal = 0, lost = 0, closed = false;
+  const writing = new Set<Job>();
+  const lostBy: Record<string, number> = {};
   const drained: (() => void)[] = [];
-  // The shed counts go back into the queue once it has drained: a few rows, one per type (split at MAX_REPEATS).
+  const count = (type: string, n: number) => { lost += n; lostBy[type] = (lostBy[type] ?? 0) + n; };
+  // A drop is logged once per type, not once per event, so a flood cannot flood the server's own log too.
+  const lose = (type: string, n: number, log: { error(o: object, m: string): void }, why: string) => {
+    if (!lostBy[type]) log.error({ event: type, why }, 'security log: events of this type lost');
+    count(type, n);
+  };
+  // The shed counts go back into the queue once it has drained: a few rows, one per type (split at the row bound), each
+  // a count of many clients, so it names none of them (S6-M1).
   const release = () => {
-    for (const [type, s] of shed) for (const n of countRows(s.n, perRow)) queue.push({ type, f: s.f, repeats: n, log: app.log });
+    for (const [type, n] of shed) for (const r of countRows(n, perRow)) refusals.push({ type, f: NOBODY, repeats: r, log: app.log });
     shed.clear();
   };
   const pump = () => {
-    if (!queue.length && shed.size) release();
-    while (running < WRITERS && queue.length) {
+    if (!queued() && shed.size) release();
+    while (running < WRITERS && queued()) {
       running++;
-      const j = queue.shift()!;
-      inFlight += j.repeats;
-      void write(j.type, j.f, j.repeats).catch((e: Error) => j.log.error({ err: e, event: j.type }, 'security log write failed'))
-        .finally(() => { running--; inFlight -= j.repeats; pump(); if (!running && !queue.length) for (const d of drained.splice(0)) d(); });
+      const j = urgent.length ? urgent.take() : refusals.take();
+      writing.add(j);
+      void write(j.type, j.f, j.repeats).catch((e: Error) => {
+        // A write the database refused is lost, and counted (S6-H1); after a shutdown that already counted it, not twice.
+        j.log.error({ err: e, event: j.type }, 'security log write failed');
+        if (!closed) count(j.type, j.repeats);
+      }).finally(() => { running--; writing.delete(j); pump(); if (!running && !queued()) for (const d of drained.splice(0)) d(); });
     }
   };
-  const idle = () => (running || queue.length ? new Promise<void>((r) => drained.push(r)) : Promise.resolve());
-  const fold = (type: string, f: Fields, repeats: number) => {
-    const s = shed.get(type);
-    if (s) { s.n += repeats; s.f = f; } else shed.set(type, { f, n: repeats });
+  const idle = () => (running || queued() ? new Promise<void>((r) => drained.push(r)) : Promise.resolve());
+  const fold = (type: string, repeats: number) => { shed.set(type, (shed.get(type) ?? 0) + repeats); };
+  const shedOne = (type: string, repeats: number) => {
+    if (!shed.size) app.log.warn({ queued: queued() }, 'security log queue full; shedding refusals into counts');
+    fold(type, repeats); shedTotal += repeats;
   };
-  const send = (type: string, f: Fields, repeats = 1, log: { error(o: object, m: string): void } = app.log) => {
-    if (queue.length >= queueMax) {
-      if (!shed.size) app.log.warn({ queued: queue.length }, 'security log queue full; shedding events into counts');
-      fold(type, f, repeats); shedTotal += repeats;
-      return;
+  const send = (type: SecurityEventType, f: Fields, repeats = 1, log: { error(o: object, m: string): void } = app.log) => {
+    if (AGGREGATED.has(type)) {
+      if (queued() >= queueMax) { shedOne(type, repeats); return; }
+      refusals.push({ type, f, repeats, log });
+    } else {
+      if (queued() >= queueMax) {
+        if (!refusals.length) { lose(type, repeats, log, 'the queue is full of events that cannot be folded'); return; }
+        const r = refusals.newest(); shedOne(r.type, r.repeats);
+      }
+      urgent.push({ type, f, repeats, log });
     }
-    queue.push({ type, f, repeats, log });
     pump();
   };
   const within = (p: Promise<void>) => new Promise<boolean>((r) => {
     const t = setTimeout(() => r(false), closeDeadlineMs); t.unref();
     void p.then(() => { clearTimeout(t); r(true); });
   });
-  // Shutdown (N2-L2): wait for the queue up to the deadline, then fold what is still waiting into one count per type
-  // and wait once more; whatever is still unwritten after that is logged with its number, never silently lost.
+  // Shutdown (N2-L2, S6-H1): wait for the queue up to the deadline, then fold the waiting refusals into one count per
+  // type and wait once more; whatever is still unwritten after that is counted in `lost` by type, never silently lost.
   const close = async () => {
     if (await within(idle())) return;
-    app.log.warn({ queued: queue.length }, 'security log: shutdown deadline passed; folding the queue into counts');
-    for (const j of queue.splice(0)) fold(j.type, j.f, j.repeats);
+    app.log.warn({ queued: queued() }, "security log: shutdown deadline passed; folding the queue's refusals into counts");
+    for (const j of refusals.drain()) fold(j.type, j.repeats);
     pump();
     if (await within(idle())) return;
-    lost = queue.reduce((a, j) => a + j.repeats, 0) + [...shed.values()].reduce((a, s) => a + s.n, 0) + inFlight;
+    closed = true;
+    for (const j of [...urgent.drain(), ...refusals.drain()]) lose(j.type, j.repeats, app.log, 'shutdown deadline passed');
+    for (const [type, n] of shed) lose(type, n, app.log, 'shutdown deadline passed');
+    shed.clear();
+    // A write still running past both deadlines is counted too; if it lands later, the count errs high, never low.
+    for (const j of writing) lose(j.type, j.repeats, app.log, 'shutdown deadline passed while writing');
     app.log.error({ lost }, 'security log: shutdown deadline passed; events not written');
   };
   // One entry per (client or person, refusal type): the minute of its first row and how many came after it.
@@ -147,20 +193,23 @@ export function securityLog(app: FastifyInstance, db: DatabasePort, kms: KmsPort
       const k = `${type}|${user !== null ? `u${user}` : `i${clientKey(req.ip)}`}`, minute = Math.floor(now() / 60_000), s = seen.get(k);
       if (s && s.minute === minute) { s.more++; s.last = f; return; }
       if (s) settle(k, s);
+      // The first-row budget bounds signed-out clients only (S6-M1): a signed-in person's refusals always get their own
+      // rows, so per-person detection (PROBING) sees every one, and they are already bounded by the number of accounts
+      // and each person's rate limits. Past the budget, a signed-out client's refusal joins its type's one overflow
+      // count, which names no one: never the person or address that happened to come last.
       const b = budget.get(type), used = b && b.minute === minute ? b.used : 0;
-      if (used >= firstRows) {
-        // Over the type's budget: no first row; the event joins the type's one overflow count, written like any count.
+      if (user === null && used >= firstRows) {
         const ok = `${type}|*`, o = seen.get(ok);
-        if (o && o.minute === minute) { o.more++; o.last = f; return; }
+        if (o && o.minute === minute) { o.more++; return; }
         if (o) settle(ok, o);
-        seen.set(ok, { type, minute, more: 1, last: f });
+        seen.set(ok, { type, minute, more: 1, last: NOBODY });
         return;
       }
-      budget.set(type, { minute, used: used + 1 });
+      if (user === null) budget.set(type, { minute, used: used + 1 });
       if (seen.size >= AGGREGATE_KEYS) flush(true);
       seen.set(k, { type, minute, more: 0, last: f });
     }
     send(type, f, 1, req.log);
   });
-  return { dayKey, flush, idle, stats: () => ({ shed: shedTotal, lost }) };
+  return { dayKey, flush, idle, stats: () => ({ shed: shedTotal, lost, lostBy: { ...lostBy } }) };
 }

@@ -72,6 +72,29 @@ land-blocking checks make a rule impossible to break rather than asking people t
    `scripts/guards/prove-precommit.sh` with the pinned gitleaks: a token made at run time is refused, then the same
    file without it is committed. Planted bugs in `db/test/mutate.ts` break each rule, the hooks and the ruleset check.
 
+## Amendment: the review of slice 6 (`docs/reviews/wave-5a-slice-6.md`)
+
+- **S6-L1.** The wrapped and indirect forms are refused too: a shell flag that ends in `c` (`bash -lc`, `sh -xc`),
+  the options of `env`, `sudo`, `nice` and the other prefixes (`env -i`, `sudo -u me`), git configuration set through
+  `GIT_CONFIG_*` or `GIT_CONFIG_PARAMETERS` (wherever it is assigned) or `--config-env`, an alias made with
+  `git -c alias.*` or `git config alias.*`, a push refspec that starts with `+` (forced) or `:` (delete), and
+  `git switch -f` or `--discard-changes` over uncommitted work.
+- **S6-L2.** The Claude Code hook fails closed: Claude Code runs a command on any exit but 2, so input that is not a
+  tool call and any error while judging (git or gh failing, or answering nonsense) now exit 2 with the reason. Every
+  git and gh call the guards make has a 20-second deadline (`CALL_TIMEOUT_MS`), inside the hook's 60 seconds.
+- **S6-L4.** `npm run check` (`scripts/supply-chain.ts`) fails unless each required check of the ruleset is posted by
+  exactly one job across all workflows (matrix names expanded; a name it cannot read is refused), so a pull request
+  cannot add a second job named like a gate. It runs inside the same pull request, so it is a tripwire, not a wall:
+  CODEOWNERS with owner review on `.github/**`, `scripts/guards/**`, `scripts/score-rules.ts` and `db/test/mutate.ts`
+  follows once a second reviewer exists (D11-19), and until then the advisor reads every diff under `.github/`.
+- **S6-L5.** The scorecard times each mutation shard from the CI run (`shardMetric`) and fails the gate when one takes
+  more than 80% of the slow job's `timeout-minutes` (40 of 50), or when its times cannot be read, as Google gives each
+  test size a time budget inside the hard limit.
+- **Nit n3.** `status --strict` excuses a checkout without hooks only on a GitHub Actions runner (`GITHUB_ACTIONS`,
+  `RUNNER_OS` and `GITHUB_RUN_ID` set), not on `CI=true`; it is best effort, not a proof of CI.
+- **Nit n6.** `ruleset.ts --check` also fails when the live ruleset skips the checks on branch creation
+  (`do_not_enforce_on_create`) or allows a merge method the file does not (`allowed_merge_methods`).
+
 ## Consequences
 
 - After the ruleset is applied, the builder, the advisor and Dependabot all land through pull requests; a direct push

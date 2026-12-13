@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { STEPS } from '../check-steps.ts';
-import { commands, HOOKS_PATH, refusal, secretFiles, type Ctx } from '../guards/guards.ts';
+import { CALL_TIMEOUT_MS, claudeHook, commands, HOOKS_PATH, onActions, refusal, secretFiles, type Ctx } from '../guards/guards.ts';
 
 const ctx = (o: Partial<Ctx> & { dirtyFiles?: string[] } = {}): Ctx => ({
   dirty: (paths) => (o.dirtyFiles ?? []).filter((f) => !paths.length || paths.some((p) => f === p || f.startsWith(`${p.replace(/\/$/, '')}/`))),
@@ -59,6 +59,25 @@ describe('the rules (ADR 0031)', () => {
     expect(refusal('git push origin HEAD', ctx())).toBeNull();
     expect(refusal('git pull --ff-only && git log -1', running)).toBeNull(); // only a push asks GitHub
   });
+  it('refuses the wrapped and indirect forms too: combined shell flags, env and sudo options, config from the environment, aliases, refspecs and switch --discard-changes (slice 6 review, S6-L1)', () => {
+    const c = ctx({ dirtyFiles: ['apps/a.ts'] });
+    const refused: [string, RegExp][] = [
+      ['bash -lc "git stash"', /^git stash is refused/], ['sh -xc \'git stash\'', /^git stash is refused/], ['zsh -l -c "git add -A"', /add files by name/],
+      ['env -i git stash', /^git stash is refused/], ['env -u HOME git stash', /^git stash is refused/], ['sudo -u me git stash', /^git stash is refused/],
+      ['sudo --user=me -E git stash', /^git stash is refused/], ['env -i bash -lc "git stash"', /^git stash is refused/], ['nice -n 5 git stash', /^git stash is refused/], ['time -p git stash', /^git stash is refused/], ['xargs -n 1 git stash', /^git stash is refused/],
+      ['GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null git commit -m x', /GIT_CONFIG_/],
+      ["GIT_CONFIG_PARAMETERS=\"'core.hooksPath'='/dev/null'\" git commit -m x", /GIT_CONFIG_/], ['export GIT_CONFIG_COUNT=1', /GIT_CONFIG_/],
+      ['git -c alias.s=stash s', /alias/], ['git config alias.s stash', /alias/], ['git --config-env=core.hooksPath=H commit -m x', /config-env/],
+      ['git push origin +HEAD:feat/x', /forced, mirror or delete push/], ['git push origin :feat/x', /forced, mirror or delete push/],
+      ['git switch --discard-changes main', /uncommitted work/], ['git switch -f main', /uncommitted work/], ['git switch --force main', /uncommitted work/],
+    ];
+    for (const [cmd, why] of refused) expect([cmd, refusal(cmd, c)]).toEqual([cmd, expect.stringMatching(why)]);
+    // What stays allowed: ordinary use of the same tools.
+    for (const cmd of ['bash -lc "git status"', 'env -i git log -1', 'sudo -u me ls', 'git switch main', 'git switch -c slice-7', 'git push origin HEAD:feat/x', 'git config --get alias.s',
+      'git -c color.ui=never log -1', 'echo GIT_CONFIG is a variable'])
+      expect([cmd, refusal(cmd, c)]).toEqual([cmd, null]);
+    expect(refusal('git switch --discard-changes main', ctx())).toBeNull(); // nothing to lose
+  });
   it('splits a command line into its simple commands, quotes honoured', () => {
     expect(commands(`a "b c" 'd;e' && f\\ g | h; i\n$(j k)`)).toEqual([['a', 'b c', 'd;e'], ['f g'], ['h'], ['i'], ['j', 'k']]);
     expect(commands("sh -c 'git add -A'")).toEqual([['sh', '-c', 'git add -A'], ['git', 'add', '-A']]);
@@ -69,6 +88,10 @@ describe('the rules (ADR 0031)', () => {
   });
   it('npm run check fails on a checkout whose hooks are off', () => {
     expect(STEPS).toContainEqual(['guards', 'node scripts/guards/guards.ts status --strict']);
+    // Only a GitHub Actions runner's own variables excuse a checkout without hooks; CI=true alone does not (nit n3).
+    expect(onActions({ CI: 'true' })).toBe(false);
+    expect(onActions({ GITHUB_ACTIONS: 'true' })).toBe(false);
+    expect(onActions({ GITHUB_ACTIONS: 'true', RUNNER_OS: 'Linux', GITHUB_RUN_ID: '1' })).toBe(true);
   });
 });
 
@@ -80,7 +103,24 @@ describe('the Claude Code hook', () => {
     expect(hook({ tool_name: 'Bash', tool_input: { command: 'git add -A' } }).status).toBe(2);
     expect(hook({ tool_name: 'Bash', tool_input: { command: 'git status --short' } }).status).toBe(0);
     expect(hook({ tool_name: 'Read', tool_input: { file_path: 'x' } }).status).toBe(0);
-    expect(spawnSync(process.execPath, ['scripts/guards/guards.ts', 'claude'], { input: 'not json', encoding: 'utf8' }).status).toBe(0);
+    // Fails closed (S6-L2): input that is not a tool call is refused, never waved through.
+    expect(spawnSync(process.execPath, ['scripts/guards/guards.ts', 'claude'], { input: 'not json', encoding: 'utf8' }).status).toBe(2);
+  });
+  it('fails closed: an error while judging (git or gh failing or hanging) refuses the command, with the reason (slice 6 review, S6-L2)', () => {
+    const broken = ctx({ ciRunning: () => { throw new Error('gh: unexpected token < in JSON'); } });
+    const call = (command: string, c: Ctx) => claudeHook(JSON.stringify({ tool_name: 'Bash', tool_input: { command } }), c);
+    // A push asks GitHub; that refusal is the rule's own. A checkout asks git, and git throwing is caught by the hook.
+    expect(call('git push', broken)).toEqual({ code: 2, why: expect.stringMatching(/cannot tell whether a CI run is in progress/) });
+    const throwing: Ctx = { ...ctx(), dirty: () => { throw new Error('fatal: not a git repository'); } };
+    expect(call('git reset --hard', throwing)).toEqual({ code: 2, why: expect.stringMatching(/^the guard could not judge this command, so it is refused: fatal: not a git repository/) });
+    expect(call('git status', throwing)).toEqual({ code: 0 }); // a command no rule asks about never touches the context
+    expect(claudeHook('', ctx())).toEqual({ code: 2, why: expect.stringMatching(/could not judge/) });
+    expect(claudeHook('null', ctx())).toEqual({ code: 2, why: expect.stringMatching(/not a tool call/) });
+    expect(claudeHook(JSON.stringify({ tool_name: 'Bash', tool_input: {} }), ctx())).toEqual({ code: 2, why: expect.stringMatching(/no command/) });
+    expect(claudeHook(JSON.stringify({ tool_name: 'Read', tool_input: { file_path: 'x' } }), ctx())).toEqual({ code: 0 });
+    // Every git and gh call has a deadline well inside Claude Code's 60 s for a hook.
+    expect(CALL_TIMEOUT_MS).toBeLessThanOrEqual(20_000);
+    expect(readFileSync('scripts/guards/guards.ts', 'utf8')).toMatch(/execFileSync\(cmd, args, \{[^}]*timeout: CALL_TIMEOUT_MS/);
   });
 });
 
@@ -99,9 +139,9 @@ describe('the git hooks, run in a scratch repository', () => {
     cpSync(resolve('scripts/guards/guards.ts'), join(dir, 'scripts/guards/guards.ts'));
     writeFileSync(join(dir, '.gitignore'), '.bin/\n');
     git(['remote', 'add', 'origin', remote]);
-    expect(spawnSync(process.execPath, ['scripts/guards/guards.ts', 'status', '--strict'], { cwd: dir, encoding: 'utf8', env: env({ CI: '' }) }).status).toBe(1);
+    expect(spawnSync(process.execPath, ['scripts/guards/guards.ts', 'status', '--strict'], { cwd: dir, encoding: 'utf8', env: env({ CI: 'true', GITHUB_ACTIONS: '', RUNNER_OS: '', GITHUB_RUN_ID: '' }) }).status).toBe(1); // off, and not on a runner: CI=true alone excuses nothing (nit n3)
     expect(spawnSync(process.execPath, ['scripts/guards/guards.ts', 'install'], { cwd: dir, encoding: 'utf8' }).stdout).toBe(`git hooks: ${HOOKS_PATH}\n`);
-    expect(spawnSync(process.execPath, ['scripts/guards/guards.ts', 'status', '--strict'], { cwd: dir, encoding: 'utf8', env: env({ CI: '' }) }).status).toBe(0);
+    expect(spawnSync(process.execPath, ['scripts/guards/guards.ts', 'status', '--strict'], { cwd: dir, encoding: 'utf8', env: env({ GITHUB_ACTIONS: '', RUNNER_OS: '', GITHUB_RUN_ID: '' }) }).status).toBe(0);
     // Stand-ins: gitleaks writes its arguments and exits as FAKE_LEAKS says; gh answers FAKE_GH; npm exits FAKE_NPM.
     fake('gitleaks', `echo "$@" > "${join(bin, 'gitleaks.args')}"\n[ -z "\${GITLEAKS_CONFIG:-}" ] || { echo "gitleaks given a config" >&2; exit 3; }\nexit "\${FAKE_LEAKS:-0}"`);
     fake('gh', 'if [ "$FAKE_GH" = down ]; then echo "HTTP 503" >&2; exit 1; fi\necho "${FAKE_GH:-[]}"');
@@ -168,6 +208,15 @@ describe('the default branch ruleset as code (ADR 0031)', async () => {
     expect(rulesetErrors(loose, want)).toEqual(['a pull request need not be up to date with the base']);
     const stale = copy(); stale.rules.find((r) => r.type === 'pull_request')!.parameters!.dismiss_stale_reviews_on_push = false;
     expect(rulesetErrors(stale, want)).toEqual(['pull_request.dismiss_stale_reviews_on_push is off']);
+    // Nit n6 of the slice 6 review: checks skipped when a branch is created, and a merge method the file does not allow.
+    const onCreate = copy(); onCreate.rules.find((r) => r.type === 'required_status_checks')!.parameters!.do_not_enforce_on_create = true;
+    expect(rulesetErrors(onCreate, want)).toEqual(['the checks are not enforced when a branch is created']);
+    const unset = copy(); delete unset.rules.find((r) => r.type === 'required_status_checks')!.parameters!.do_not_enforce_on_create;
+    expect(rulesetErrors(unset, want)).toEqual(['the checks are not enforced when a branch is created']);
+    const squash = copy(); squash.rules.find((r) => r.type === 'pull_request')!.parameters!.allowed_merge_methods = ['merge', 'squash'];
+    expect(rulesetErrors(squash, want)).toEqual(['merge method squash is allowed']);
+    const any = copy(); delete any.rules.find((r) => r.type === 'pull_request')!.parameters!.allowed_merge_methods;
+    expect(rulesetErrors(any, want)).toEqual(['merge method squash is allowed', 'merge method rebase is allowed']);
     const stricter = copy(); stricter.rules.find((r) => r.type === 'pull_request')!.parameters!.required_approving_review_count = 1; checks(stricter).push({ context: 'extra' });
     expect(rulesetErrors(stricter, want)).toEqual([]);
   });

@@ -87,6 +87,29 @@ export function ciMetric(id: string, r: Json, head: string, jobs: string[], merg
   return { cat: 'Reliability', name: `GitHub Actions run ${id}`, value, target: 'all green, same commit', score: pass ? score : Math.min(score, 99.9), gate: true, pass, source: 'gh run view' };
 }
 
+/** Slice 6 review, S6-L5: the shard cap bounds planted bugs, not minutes, so the run itself is timed. Every mutation
+    shard must finish within SHARD_BUDGET of its job's timeout, as Google gives each test size a time budget well inside
+    the hard limit: a shard nearing the limit fails the gate before a timeout turns a run red. A shard whose minutes
+    cannot be read counts as over (fail closed). */
+export const SHARD_BUDGET = 0.8;
+/** The slow job's timeout-minutes in ci.yml (the mutation shards run in it). */
+export function slowTimeout(yml: string): number {
+  const job = yml.slice(yml.indexOf('\n  slow:'));
+  const m = /^ {4}timeout-minutes: (\d+)\s*$/m.exec(job.slice(0, nextJob(job, 'slow')));
+  if (!m) throw new Error('ci.yml: the slow job has no timeout-minutes');
+  return Number(m[1]);
+}
+export function shardMetric(id: string, r: Json, timeoutMin: number): M {
+  const budget = timeoutMin * SHARD_BUDGET;
+  const shards = (r.jobs as Json[]).filter((j) => /^mutation \d+ of \d+$/.test(String(j.name)))
+    .map((j) => ({ name: String(j.name), min: (Date.parse(String(j.completedAt)) - Date.parse(String(j.startedAt))) / 60_000 }));
+  const over = shards.filter((s) => !(s.min >= 0 && s.min <= budget));
+  const slowest = shards.reduce((a, s) => (Number.isFinite(s.min) && s.min > a.min ? s : a), { name: 'none', min: 0 });
+  const pass = shards.length > 0 && !over.length;
+  const value = `${shards.length} shards; slowest ${slowest.name}, ${slowest.min.toFixed(1)} min${over.length ? `; over the budget or unreadable: ${over.map((s) => `${s.name} (${Number.isFinite(s.min) ? `${s.min.toFixed(1)} min` : 'no times'})`).join(', ')}` : ''}`;
+  return { cat: 'Reliability', name: `Mutation shard time budget, run ${id}`, value, target: `every shard within ${budget} minutes (${SHARD_BUDGET * 100}% of its ${timeoutMin})`, score: pass ? 100 : 0, gate: true, pass, source: 'gh run view' };
+}
+
 /** For a pull_request run: the pull request head that HEAD merges, if HEAD is exactly the clean merge of its two
     parents (its tree is what git merge-tree makes of them, so nothing was edited in the merge). Else undefined. */
 export function mergeOf(cwd = '.'): string | undefined {

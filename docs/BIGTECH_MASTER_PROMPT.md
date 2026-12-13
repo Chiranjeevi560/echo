@@ -93,7 +93,7 @@ thing within 72 hours their cards stack into a **Friend Collision**.
 
 ## Part 2. Where Echo stands today (from the repository, 2026-12-04)
 
-<!-- score:start -->Matrix score **36 / 100** over 338 controls (100 verified, 35 partial, 188 not started, 15 external), computed by `npm run matrix -- --write`<!-- score:end -->. It was 46 over 227 until the crosswalk (Part 13) added 19 controls for brief items
+<!-- score:start -->Matrix score **36 / 100** over 338 controls (101 verified, 34 partial, 188 not started, 15 external), computed by `npm run matrix -- --write`<!-- score:end -->. It was 46 over 227 until the crosswalk (Part 13) added 19 controls for brief items
 nothing tracked, 44 over 247 until ADR 0017 and the standards register added 41 more, 39 after the Wave 2C review
 moved D03-15 back to partial, 37 once ADR 0018 (the daily loop and the wallets) added 7, 38 when Wave 5A slice 3 verified D03-15 again, and 35 once ADRs
 0020 and 0021 (the habit loop, age assurance, card styles) and the world law map added 24, and 34 once ADR 0022 (capture sources) added 9 ADR 0023 (ads between drafts) 3, and still 34 once ADR 0024 (the model system) added 7; each drop from new controls is the
@@ -755,6 +755,6 @@ the right `docs/standards/` file and a test, in the same commit. Owner-found ite
 reel) are added the same way, but the goal is that the standards found them first.
 
 **CI additions (from the owner's CI/CD research, 2026-12-04):** matrix rows, Wave 5A:
-- D11-20 Static security analysis: CodeQL (or Semgrep) on every push, failing on high findings.
+- D11-20 Static security analysis: CodeQL (or Semgrep) on every pull request and every push to the default branch, failing on high findings.
 - D11-21 Automated dependency updates: Dependabot or Renovate pull requests, each passing full CI before merge.
 - D11-22 Flaky-test policy: no automatic retries that hide failures; a crash or flake is tracked and fixed at its cause, and a test is quarantined only under ADR 0016 (tag, bug link, 90-day expiry, non-blocking job that still reports).
