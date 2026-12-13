@@ -66,7 +66,10 @@ export function jobNames(src: string): (string | null)[] {
     const raw = block.map((l) => /^ {4}name:\s*(.+?)\s*$/.exec(l)?.[1]).find((v) => v !== undefined);
     const name = raw === undefined ? id[1]! : unquote(raw);
     const t = /\$\{\{\s*matrix\.([A-Za-z0-9_-]+)\s*\}\}/.exec(name);
-    if (!t) out.push(name);
+    // Any other expression in a name (`${{ format(...) }}`, a second matrix key) is evaluated by GitHub, not here, so
+    // its check name is unknown: null, refused by the caller (slice 6 recheck, S6R-L2).
+    const unread = (n: string) => (n.includes('${{') ? null : n);
+    if (!t) out.push(unread(name));
     else {
       const s0 = block.findIndex((l) => /^ {4}strategy:/.test(l));
       let s1 = s0 + 1;
@@ -76,7 +79,7 @@ export function jobNames(src: string): (string | null)[] {
       for (const m of strategy.matchAll(new RegExp(`(?:^|[{,\\s])${t[1]}:[ \\t]*(\\[[^\\]]*\\]|[^,}\\n]+)`, 'g')))
         values.push(...(m[1]!.startsWith('[') ? m[1]!.slice(1, -1).split(',') : [m[1]!]).map(unquote).filter(Boolean));
       if (!values.length) out.push(null);
-      for (const v of values) out.push(name.replace(t[0], v));
+      for (const v of values) out.push(unread(name.replace(t[0], v)));
     }
     i = j;
   }
@@ -88,7 +91,7 @@ export function jobNames(src: string): (string | null)[] {
 export function requiredCheckErrors(required: string[], workflows: Record<string, string>): string[] {
   const errors: string[] = [], where = new Map<string, string[]>();
   for (const [f, src] of Object.entries(workflows)) for (const n of jobNames(src)) {
-    if (n === null) { errors.push(`${f}: a job's name comes from a matrix this check cannot read`); continue; }
+    if (n === null) { errors.push(`${f}: a job's name holds an expression this check cannot read`); continue; }
     where.set(n, [...(where.get(n) ?? []), f]);
   }
   for (const c of required) {
@@ -97,7 +100,10 @@ export function requiredCheckErrors(required: string[], workflows: Record<string
   }
   return errors;
 }
-export const WORKFLOWS = (): Record<string, string> => Object.fromEntries(globSync('.github/workflows/*.yml').sort().map((f) => [f, readFileSync(f, 'utf8')]));
+/** Every workflow file GitHub runs: `.yml` and `.yaml` alike (slice 6 recheck, S6R-L2), for the pin, auto-merge and
+ *  required-check rules. */
+export const WORKFLOWS = (dir = '.github/workflows'): Record<string, string> =>
+  Object.fromEntries([...globSync(`${dir}/*.yml`), ...globSync(`${dir}/*.yaml`)].sort().map((f) => [f, readFileSync(f, 'utf8')]));
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const lock = JSON.parse(readFileSync('package-lock.json', 'utf8')), policy = JSON.parse(readFileSync('docs/supply-chain/policy.json', 'utf8')) as Policy;

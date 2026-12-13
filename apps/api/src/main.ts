@@ -10,11 +10,11 @@ import { poolDecision } from './domain/pool.ts';
 import { wideFactorDecision } from './domain/clientKey.ts';
 import { WRITERS } from './infrastructure/http/securityLog.ts';
 import { buildServer } from './infrastructure/http/server.ts';
-import { startWorker } from './infrastructure/adapters/postgres/worker.ts';
+import { RUNBOOK, startWorker } from './infrastructure/adapters/postgres/worker.ts';
 import { expoPush } from './infrastructure/adapters/push/expoPush.ts';
 import { kmsDecision } from './infrastructure/adapters/kms/localKms.ts';
 import { localPager, webhookPager } from './infrastructure/adapters/pager/pagers.ts';
-import type { Rota } from './domain/detection.ts';
+import { lossPage, type Rota } from './domain/detection.ts';
 
 const env = (k: string): string => {
   const v = process.env[k];
@@ -57,6 +57,8 @@ const push = expoPush({ ...(process.env.EXPO_PUSH_URL ? { url: process.env.EXPO_
 // Detection pages the person on call (LR-03): through PAGER_WEBHOOK_URL when set, else to the log.
 const pager = process.env.PAGER_WEBHOOK_URL ? webhookPager(process.env.PAGER_WEBHOOK_URL, env('PAGER_WEBHOOK_TOKEN')) : localPager(app.log);
 const rota = JSON.parse(readFileSync(process.env.ECHO_ONCALL_ROTA ?? fileURLToPath(new URL('../../../docs/runbooks/on-call.json', import.meta.url)), 'utf8')) as Rota;
+// A minute in which security events were lost pages the person on call (slice 6 recheck, S6R-L1; D13).
+app.securityLog.onLoss((r) => pager.page(lossPage(r, rota, RUNBOOK)));
 const worker = process.env.ECHO_WORKER === '0' ? null : startWorker(pool, app.log, 60_000, push, { pager, rota });
 // On SIGTERM: stop taking work, let in-flight requests finish, then close the database pool (ADR 0005).
 let closing = false;

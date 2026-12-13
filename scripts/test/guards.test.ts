@@ -64,7 +64,7 @@ describe('the rules (ADR 0031)', () => {
     const refused: [string, RegExp][] = [
       ['bash -lc "git stash"', /^git stash is refused/], ['sh -xc \'git stash\'', /^git stash is refused/], ['zsh -l -c "git add -A"', /add files by name/],
       ['env -i git stash', /^git stash is refused/], ['env -u HOME git stash', /^git stash is refused/], ['sudo -u me git stash', /^git stash is refused/],
-      ['sudo --user=me -E git stash', /^git stash is refused/], ['env -i bash -lc "git stash"', /^git stash is refused/], ['nice -n 5 git stash', /^git stash is refused/], ['time -p git stash', /^git stash is refused/], ['xargs -n 1 git stash', /^git stash is refused/],
+      ['sudo --user=me -E git stash', /^git stash is refused/], ['env -i bash -lc "git stash"', /^git stash is refused/], ['nice -n 5 git stash', /^git stash is refused/], ['env -S "git stash"', /^git stash is refused/], ["env -S'git stash'", /^git stash is refused/], ['env --split-string="git stash"', /^git stash is refused/], ['time -p git stash', /^git stash is refused/], ['xargs -n 1 git stash', /^git stash is refused/],
       ['GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null git commit -m x', /GIT_CONFIG_/],
       ["GIT_CONFIG_PARAMETERS=\"'core.hooksPath'='/dev/null'\" git commit -m x", /GIT_CONFIG_/], ['export GIT_CONFIG_COUNT=1', /GIT_CONFIG_/],
       ['git -c alias.s=stash s', /alias/], ['git config alias.s stash', /alias/], ['git --config-env=core.hooksPath=H commit -m x', /config-env/],
@@ -74,7 +74,7 @@ describe('the rules (ADR 0031)', () => {
     for (const [cmd, why] of refused) expect([cmd, refusal(cmd, c)]).toEqual([cmd, expect.stringMatching(why)]);
     // What stays allowed: ordinary use of the same tools.
     for (const cmd of ['bash -lc "git status"', 'env -i git log -1', 'sudo -u me ls', 'git switch main', 'git switch -c slice-7', 'git push origin HEAD:feat/x', 'git config --get alias.s',
-      'git -c color.ui=never log -1', 'echo GIT_CONFIG is a variable'])
+      'git -c color.ui=never log -1', 'echo GIT_CONFIG is a variable', 'env -S "git status"', 'echo -S git stash'])
       expect([cmd, refusal(cmd, c)]).toEqual([cmd, null]);
     expect(refusal('git switch --discard-changes main', ctx())).toBeNull(); // nothing to lose
   });

@@ -95,6 +95,16 @@ land-blocking checks make a rule impossible to break rather than asking people t
 - **Nit n6.** `ruleset.ts --check` also fails when the live ruleset skips the checks on branch creation
   (`do_not_enforce_on_create`) or allows a merge method the file does not (`allowed_merge_methods`).
 
+### Amendment: the recheck of slice 6 (2026-12-13)
+
+- **S6R-L2.**
+  - The supply-chain checks read `.github/workflows/*.yaml` as well as `*.yml`, because GitHub runs both. That covers
+    action pins, no auto-merge, and one job per required check.
+  - A job name that holds an expression the check cannot evaluate (`${{ format(...) }}`, or any expression other than
+    one matrix value it expands) is refused, not taken literally.
+- **Nit 6.** CI runs 16 mutation shards, not 15. The slowest shard took 35.5 of its 40-minute budget, and this round
+  adds 18 planted bugs.
+
 ## Consequences
 
 - After the ruleset is applied, the builder, the advisor and Dependabot all land through pull requests; a direct push
@@ -102,5 +112,8 @@ land-blocking checks make a rule impossible to break rather than asking people t
 - A push now takes as long as `npm run check` (minutes). That is the presubmit's cost, as at Google.
 - A guard is a parser of shell text, not a sandbox: it errs towards finding git, so a command that merely mentions
   `git stash` in a quoted argument passes, and one that starts a heredoc line with it is refused.
+- It opens what a shell would run as a command line: `sh -c`, `bash -lc`, `eval`, and `env -S` / `--split-string`
+  (slice 6 recheck, nit 1). It cannot see into another interpreter's string (`python3 -c "os.system('git stash')"`,
+  `node -e`). That is the limit of any guard that reads text, and the ruleset and review are the line behind it.
 - Git has no hook for `stash`, `checkout` or `add`, so for people outside Claude Code those three rules rest on the
   ruleset and review, not on a local hook.

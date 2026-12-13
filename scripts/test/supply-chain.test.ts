@@ -1,5 +1,7 @@
 /* Licence allowlist (D11-14) and reviewed install scripts (D11-21) on the lockfile. */
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { jobNames, licenceAllowed, requiredCheckErrors, supplyErrors, updateErrors, WORKFLOWS, type Policy } from '../supply-chain.ts';
 import { STEPS } from '../check-steps.ts';
@@ -50,7 +52,7 @@ describe('each required check is posted by exactly one job (slice 6 review, S6-L
     const w = WORKFLOWS();
     expect(requiredCheckErrors(required, w)).toEqual([]);
     expect(jobNames(w['.github/workflows/codeql.yml']!)).toEqual(['Analyze (actions)', 'Analyze (javascript-typescript)']);
-    expect(jobNames(w['.github/workflows/ci.yml']!)).toEqual(expect.arrayContaining(['check', 'mutation 15 of 15', 'database in IST', 'codeql-gate', 'scorecard']));
+    expect(jobNames(w['.github/workflows/ci.yml']!)).toEqual(expect.arrayContaining(['check', 'mutation 16 of 16', 'database in IST', 'codeql-gate', 'scorecard']));
   });
   it('refuses a second workflow that posts a required check, by job id, by name, or through a matrix; and a job name it cannot read', () => {
     const w = WORKFLOWS(), extra = (src: string) => requiredCheckErrors(required, { ...w, '.github/workflows/extra.yml': `on: pull_request\njobs:\n${src}` });
@@ -58,10 +60,28 @@ describe('each required check is posted by exactly one job (slice 6 review, S6-L
     expect(extra('  fast:\n    name: dependency-review\n    runs-on: x\n')).toEqual([expect.stringMatching(/^required check "dependency-review" is posted by 2 jobs/)]);
     expect(extra("  fast:\n    name: 'Analyze (${{ matrix.l }})'\n    strategy:\n      matrix:\n        l: [actions]\n    runs-on: x\n")).toEqual([expect.stringMatching(/^required check "Analyze \(actions\)" is posted by 2 jobs/)]);
     expect(extra('  fast:\n    strategy:\n      matrix: { include: [{ n: scorecard }] }\n    name: ${{ matrix.n }}\n')).toEqual([expect.stringMatching(/^required check "scorecard" is posted by 2 jobs/)]);
-    expect(extra('  fast:\n    name: ${{ matrix.n }}\n    strategy:\n      matrix: ${{ fromJSON(needs.a.outputs.m) }}\n')).toEqual(['.github/workflows/extra.yml: a job\'s name comes from a matrix this check cannot read']);
+    expect(extra('  fast:\n    name: ${{ matrix.n }}\n    strategy:\n      matrix: ${{ fromJSON(needs.a.outputs.m) }}\n')).toEqual(['.github/workflows/extra.yml: a job\'s name holds an expression this check cannot read']);
     const without = Object.fromEntries(Object.entries(w).filter(([f]) => f !== '.github/workflows/dependency-review.yml'));
     expect(requiredCheckErrors(required, without)).toEqual(['required check "dependency-review" is posted by 0 jobs (none); it must be exactly one']);
     expect(extra('  other:\n    name: lint\n    runs-on: x\n')).toEqual([]);
+  });
+  it('reads .yaml workflows too, and refuses any job name built from an expression it does not expand (slice 6 recheck, S6R-L2)', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'wf-'));
+    writeFileSync(join(dir, 'a.yml'), 'on: push\njobs:\n  a:\n    runs-on: x\n');
+    writeFileSync(join(dir, 'b.yaml'), 'on: pull_request\njobs:\n  scorecard:\n    runs-on: x\n');
+    writeFileSync(join(dir, 'c.txt'), 'not a workflow');
+    expect(Object.keys(WORKFLOWS(dir))).toEqual([join(dir, 'a.yml'), join(dir, 'b.yaml')]);
+    rmSync(dir, { recursive: true });
+    expect(Object.keys(WORKFLOWS()).every((f) => /\.ya?ml$/.test(f))).toBe(true);
+    const w = WORKFLOWS(), extra = (src: string) => requiredCheckErrors(required, { ...w, '.github/workflows/extra.yaml': `on: pull_request\njobs:\n${src}` });
+    expect(extra('  scorecard:\n    runs-on: x\n')).toEqual([expect.stringMatching(/^required check "scorecard" is posted by 2 jobs \(.*extra\.yaml\)/)]);
+    // GitHub posts `scorecard` for this job; this check cannot evaluate format(), so it refuses the name.
+    const fmt = "  fast:\n    name: ${{ format('score{0}', 'card') }}\n    runs-on: x\n";
+    expect(jobNames(`jobs:\n${fmt}`)).toEqual([null]);
+    expect(extra(fmt)).toEqual(['.github/workflows/extra.yaml: a job\'s name holds an expression this check cannot read']);
+    // A matrix name with a second expression is refused too; a matrix name alone is still expanded.
+    expect(jobNames("jobs:\n  m:\n    name: '${{ matrix.l }} ${{ github.ref }}'\n    strategy:\n      matrix:\n        l: [a]\n")).toEqual([null]);
+    expect(jobNames("jobs:\n  m:\n    name: 'x ${{ matrix.l }}'\n    strategy:\n      matrix:\n        l: [a, b]\n")).toEqual(['x a', 'x b']);
   });
 });
 

@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import Fastify, { type FastifyReply } from 'fastify';
@@ -27,6 +27,7 @@ import { plainHttp } from '../../domain/transport.ts';
 import { securityTxt } from '../../domain/disclosure.ts';
 import { localKms } from '../adapters/kms/localKms.ts';
 import { securityLog } from './securityLog.ts';
+import { utcDay } from '../../domain/securityEvents.ts';
 
 const DB_ERRORS: Record<string, [number, ErrorCode]> = {
   EC001: [404, 'DRAFT_NOT_FOUND'], EC002: [409, 'GHOST_MODE'], EC004: [404, 'NO_SUCH_PERSON'], EC005: [409, 'CIRCLE_FULL'], EC006: [404, 'NOT_FOUND'],
@@ -67,6 +68,32 @@ export function buildServer(opts: Options) {
   let wideRefusals = 0;
   const wideSeen = new Map<string, number>();
   app.decorate('rateStats', () => ({ wideRefusals }));
+  const clock = () => (opts.now?.() ?? new Date()).getTime();
+  // The /48 tier's refusals are read, not only counted (slice 6 recheck, S6R-L1): once a minute that is over, one line
+  // with how many there were, on the server's clock.
+  let wideLast = { minute: Math.floor(clock() / 60_000), n: 0 };
+  const reportRate = () => {
+    const minute = Math.floor(clock() / 60_000);
+    if (minute === wideLast.minute) return;
+    const n = wideRefusals - wideLast.n, from = new Date(wideLast.minute * 60_000), to = new Date(minute * 60_000);
+    wideLast = { minute, n: wideRefusals };
+    if (n) app.log.warn({ wideRefusals: n, from, to }, 'rate limit: /48 refusals in the last minutes');
+  };
+  app.decorate('reportRate', reportRate);
+  const rateTimer = setInterval(reportRate, 15_000);
+  rateTimer.unref();
+  app.addHook('onClose', async () => { clearInterval(rateTimer); });
+  /* Slice 6 recheck, S6R-M1: a rate bucket names an address (an IPv4 address, an IPv6 /64 or /48) only as a keyed MAC,
+     never a plain hash, since the address space is small enough to hash every value (a carrier's /48s in 80 ms).
+     Bucket names: HMAC-SHA-256 under a key derived once from the KMS (rows live two windows; PURGE_RATE). The /48 log
+     line's tag: a MAC under that UTC day's KMS key, so a line can be matched with others of the same day only, and
+     with no key nothing at all (Google's and Meta's logging practice: keyed, rotating network identifiers). */
+  let bucketKey: Promise<Buffer> | null = null;
+  const bucket = async (value: string): Promise<string> => {
+    bucketKey ??= kms.mac('rate-bucket', 'v1').catch((e: unknown) => { bucketKey = null; throw e; });
+    return createHmac('sha256', await bucketKey).update(value).digest('hex').slice(0, 24);
+  };
+  const logTag = async (w: string, at: number): Promise<string> => (await kms.mac(`rate-log.${utcDay(new Date(at))}`, w)).toString('hex').slice(0, 16);
   const routes = collectRoutes(app);
   app.decorate('routeTable', routes);
 
@@ -92,22 +119,23 @@ export function buildServer(opts: Options) {
     const write = req.method !== 'GET' && req.method !== 'HEAD';
     const cls: RateClass = cfg.rate ?? (write ? 'write' : 'read');
     const [max, secs] = limits[cls] ?? LIMITS[cls];
-    const who = req.session ? `u${req.session.userId}` : `i${hash(clientKey(req.ip)).toString('hex').slice(0, 24)}`;
+    const who = req.session ? `u${req.session.userId}` : `i${await bucket(clientKey(req.ip))}`;
     // A signed-out IPv6 client is also limited per /48, at WIDE_FACTOR times its own limit (N2-L1): one end site's
     // 65,536 /64s are not 65,536 fresh buckets.
     const wide = req.session ? null : wideKey(req.ip);
     let refused = !(await db.query('SELECT app.rate_hit($1,$2,$3) ok', [`${cls}:${who}`, max, secs])).rows[0]!.ok;
     if (!refused && wide !== null) {
-      const w = `${cls}:w${hash(wide).toString('hex').slice(0, 24)}`;
+      const w = `${cls}:w${await bucket(wide)}`;
       if (!(await db.query('SELECT app.rate_hit($1,$2,$3) ok', [w, max * wideFactor, secs])).rows[0]!.ok) {
         // A refusal by the /48 tier alone is counted apart, and logged once per /48 and window, so a shared carrier
-        // prefix that reaches the tier shows up (slice 6 review, S6-L3). The prefix is logged as its hash only.
+        // prefix that reaches the tier shows up (slice 6 review, S6-L3). The line carries a day-keyed tag, never the
+        // prefix or its bucket name (S6R-M1); the window is the server's clock, the one tests can set (nit 5).
         refused = true; wideRefusals++;
-        const window = Math.floor(Date.now() / (secs * 1000));
+        const now = clock(), window = Math.floor(now / (secs * 1000));
         if (wideSeen.get(w) !== window) {
           if (wideSeen.size >= WIDE_SEEN_MAX) wideSeen.clear();
           wideSeen.set(w, window);
-          req.log.warn({ bucket: w, limit: max * wideFactor, secs }, 'rate limit: a /48 reached its shared limit');
+          req.log.warn({ tag: await logTag(w, now), limit: max * wideFactor, secs }, 'rate limit: a /48 reached its shared limit');
         }
       }
     }
