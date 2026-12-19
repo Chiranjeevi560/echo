@@ -29,5 +29,5 @@ describe('the server of a build', () => {
 });
 it('the hosts whose plays may be marked as captured automatically are the ones the extension watches', () => {
   const m = JSON.parse(SRC) as { content_scripts: { matches: string[] }[] };
-  expect(m.content_scripts.flatMap((c) => c.matches).map((x) => new URL(x.replace('*', '')).hostname.replace(/^www\./, ''))).toEqual([...WATCHED_HOSTS]);
+  expect(m.content_scripts.flatMap((c) => c.matches).map((x) => new URL(x.replaceAll('*', '')).hostname.replace(/^www\./, ''))).toEqual([...WATCHED_HOSTS]);
 });

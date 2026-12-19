@@ -105,7 +105,7 @@ describe('6, 7, 10, 28 and 33: what the security log says happened', () => {
   it('7: a HEAD request is logged as the GET it runs, and cannot run the sign-in callback', async () => {
     expect(securityEvent('HEAD', '/v1/export', 200)).toBe('EXPORT');
     const s = server({ oauth: { issuer: 'http://localhost:1', clientId: 'c', authorizationEndpoint: 'http://localhost:1/a', tokenEndpoint: 'http://localhost:1/t', jwksUri: 'http://localhost:1/j' } });
-    for (const p of ['start', 'callback']) expect((await s.inject({ method: 'HEAD', url: `/v1/auth/oauth/${p}` })).statusCode).toBe(404);
+    expect((await s.inject({ method: 'HEAD', url: '/v1/auth/oauth/callback' })).statusCode).toBe(404); // start signs no one in
     expect((await s.inject({ method: 'GET', url: '/v1/auth/oauth/start' })).statusCode).toBe(303);
     await s.close();
   });
@@ -239,12 +239,13 @@ describe('9, 12, 20 and 31: live threads', () => {
   });
   it('20: a client that never reads is cut off, and cannot make the server hold an unbounded backlog for it', async () => {
     const t = await thread(), { s, port } = await live({});
-    await owner.query("INSERT INTO app.thread_messages (entity_id, user_id, body) SELECT $1, $2, repeat('x', 300) FROM generate_series(1, 12000)", [t.id, t.b.id]);
+    await owner.query("INSERT INTO app.thread_messages (entity_id, user_id, body) SELECT $1, $2, repeat(chr(1), 300) FROM generate_series(1, 12000)", [t.id, t.b.id]);
+    // 22 MB (a control character is six bytes of JSON), sent until the cut: the system's own socket buffers hold some of it first, over 5 MB on Linux (CI run 50520826621).
     let closed = false;
     s.server.on('connection', (c) => c.on('close', () => { closed = true; }));
     const slow = connect(port, '127.0.0.1', () => { slow.write(`GET /v1/threads/${t.id}/stream HTTP/1.1\r\nhost: x\r\ncookie: ${S}=${t.a.ck}\r\nlast-event-id: 0\r\n\r\n`); });
     slow.pause(); slow.on('error', () => undefined);
-    for (let i = 0; i < 60 && !closed; i++) { await owner.query("SELECT pg_notify('thread_messages', $1) FROM generate_series(1, 5)", [JSON.stringify({ entity_id: t.id, message_id: 1 })]); await pause(40); }
+    for (const end = Date.now() + 15_000; Date.now() < end && !closed;) { await owner.query("SELECT pg_notify('thread_messages', $1) FROM generate_series(1, 5)", [JSON.stringify({ entity_id: t.id, message_id: 1 })]); await pause(20); }
     expect(closed).toBe(true);
     slow.destroy(); await s.close();
   }, 20_000);

@@ -117,7 +117,7 @@ export function authRoutes(app: FastifyInstance, { db, passkeys, oidc, origin, d
   if (oidc) {
     const redirect = `${origin}/v1/auth/oauth/callback`;
     interface Flow { state: string; nonce: string; verifier: string; stepUp: number | null }
-    app.get<{ Querystring: { stepup?: string } }>('/v1/auth/oauth/start', { config: pub, exposeHeadRoute: false }, async (req, rep) => {
+    app.get<{ Querystring: { stepup?: string } }>('/v1/auth/oauth/start', { config: pub }, async (req, rep) => {
       const stepUp = req.query.stepup === '1' ? session(req).userId : null;
       const f: Flow = { state: secret(), nonce: secret(), verifier: secret(), stepUp };
       await begin(rep, 'OAUTH', f);

@@ -2860,6 +2860,14 @@ candidates one verdict, the Mediums first, with a failing test before each fix.
   the failing event by its author.
 - Two mutation runs side by side, with a benchmark and test runs, starved each other: both stopped at their baseline on
   timeouts. No timeout was raised; one run at a time passed.
+- The first CI run of PR 14 (50520826621) failed `codeql-gate` on two alerts, both from this change:
+  - #14, a test that replaced only the first `*`: fixed.
+  - #13, rate limiting on `/v1/auth/oauth/start`: the same finding as #6, which was reviewed and dismissed with its test
+    ("limits every sign-in route"); editing the line made it new. The edit (no HEAD route) was not needed there, because
+    only the callback signs anyone in, so the line is back as it was. No alert was dismissed and the gate is unchanged.
+- The same run failed the `check` and `database in IST` jobs on one test of mine (a client that never reads is cut off). It
+  passed on macOS, whose socket buffers are small; Linux held the whole 5 MB, so the server's 256 KB bound was never
+  reached. The test now sends up to 22 MB. The bound itself is unchanged.
 - The self-audit found a fault in this change: the daily cap was charged before the request was judged, so a phone that
   kept trying could use up its next day too. It is now charged in the transaction that stores the row (`app.spend_day`).
 
