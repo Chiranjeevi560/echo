@@ -52,15 +52,15 @@ describe('test Postgres cleanup', () => {
     const root = newRoot(), file = join(root, 'pid');
     let pid = 0;
     try {
-      const left = `process.on('SIGTERM', () => {}); require('fs').writeFileSync(${JSON.stringify(file)}, String(process.pid)); setInterval(() => {}, 1000)`;
-      const { status } = await run('sh', ['-c', `node -e "$LEFT" & while [ ! -s ${file} ]; do sleep 0.05; done; exit 3`], { env: { ...process.env, LEFT: left } });
+      const left = "process.on('SIGTERM', () => {}); require('fs').writeFileSync(process.env.PID_FILE, String(process.pid)); setInterval(() => {}, 1000)";
+      const { status } = await run('sh', ['-c', 'node -e "$LEFT" & while [ ! -s "$PID_FILE" ]; do sleep 0.05; done; exit 3'], { env: { ...process.env, LEFT: left, PID_FILE: file } });
       pid = Number(readFileSync(file, 'utf8'));
       expect([status, alive(pid)]).toEqual([3, false]);
     } finally { kill(pid); rmSync(root, { recursive: true, force: true }); }
   }, 30_000);
   it('reap stops the children an inner runner left before it deletes their folder, and no process that only has a child\'s old number', async () => {
     const outer = newRoot(), inner = newRoot(), other = spawn('sleep', ['30'], { detached: true });
-    const c = spawn('sh', ['-c', `while :; do mkdir -p ${inner}/echopg-x/d; date > ${inner}/echopg-x/d/f$RANDOM; done`], { detached: true, stdio: 'ignore' });
+    const c = spawn('sh', ['-c', 'while :; do mkdir -p "$INNER/echopg-x/d"; date > "$INNER/echopg-x/d/f$(date +%s)$$"; rm -f "$INNER/echopg-x/d/"*; date > "$INNER/echopg-x/d/f"; done'], { detached: true, stdio: 'ignore', env: { ...process.env, INNER: inner } });
     try {
       const started = spawnSync('ps', ['-o', 'lstart=', '-p', String(c.pid)], { encoding: 'utf8' }).stdout.trim();
       writeFileSync(join(inner, 'children.json'), JSON.stringify([{ pid: c.pid, started }, { pid: other.pid, started: 'another time' }]));

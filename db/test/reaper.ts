@@ -62,7 +62,12 @@ export function newRoot(prefix = 'er-'): string {
 }
 
 /** Stops a whole process group and returns once it is gone: SIGTERM, two seconds, then SIGKILL. */
-const groupAlive = (pid: number) => { try { process.kill(-pid, 0); return true; } catch { return false; } };
+/** A process that has ended but whose parent has not collected it yet (state Z) is over, though Linux still lets it be
+ *  signalled. When `ps` gives no answer the group counts as running. */
+const groupAlive = (pid: number) => {
+  const all = spawnSync('ps', ['-A', '-o', 'pgid=,stat='], { encoding: 'utf8' }).stdout;
+  return !all || all.split('\n').some((l) => { const [group, state] = l.trim().split(/\s+/); return Number(group) === pid && !state!.startsWith('Z'); });
+};
 function stopGroup(pid: number): void {
   for (const [signal, waits] of [['SIGTERM', 40], ['SIGKILL', 100]] as const) {
     try { process.kill(-pid, signal); } catch { return; } // no such group: it is over
