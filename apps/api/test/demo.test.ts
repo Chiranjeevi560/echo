@@ -56,6 +56,13 @@ describe('the demo clock', () => {
     expect(await c.during(-1, 12, 0, async () => c.now().toISOString())).toBe('2026-12-04T06:30:00.000Z');
     expect(c.now().toISOString()).toBe('2026-12-05T15:01:00.000Z');
   });
+  it('counts the seed\'s days from its own clock, so midnight passing in India does not move yesterday (CI run 50523717600)', async () => {
+    let t = Date.parse('2026-12-19T18:29:50Z'); // ten seconds before midnight there
+    const c = demoClock(() => new Date(t));
+    t += 20_000;
+    expect(c.now().toISOString()).toBe('2026-12-19T15:35:20.000Z');
+    expect(await c.during(-1, 12, 0, async () => c.now().toISOString())).toBe('2026-12-18T06:30:00.000Z');
+  });
   it('holds the past only for the seed: a request at the same moment sees the live clock (L6)', async () => {
     const c = demoClock(() => real);
     let release!: () => void;

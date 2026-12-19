@@ -2836,7 +2836,7 @@ candidates one verdict, the Mediums first, with a failing test before each fix.
 - **The triage** (`docs/reviews/claude-security-triage.md`): 39 real, 5 duplicates, 1 false alarm, 3 owned by slice 9.
   ADR 0033 holds the decisions; ADRs 0019, 0030 and 0031 are amended.
 - Migration `0017_scan_findings.sql`.
-- CI runs 20 mutation shards, up from 16. 877 planted bugs are defined.
+- CI runs 20 mutation shards, up from 16. 879 planted bugs are defined.
 
 **Checked**
 - Red first, on a clean copy of the old code: 16 of 17 database tests, 21 of 22 API tests, and the hook, sweep and phone
@@ -2877,6 +2877,15 @@ candidates one verdict, the Mediums first, with a failing test before each fix.
   scratch repositories acted on the real one: `core.bare=true`, a junk commit on the local `slice7/findings` and a branch
   `pr`. The push was refused, so nothing reached GitHub, and no work was lost. The three were put back from the reflog
   and a copy of the config. The pre-push hook now clears git's variables before the check, with a test that failed first.
+- The third CI run (50523717600) failed in every job that runs the tests, for two reasons, and in the CodeQL gate.
+  1. My cleanup fix waited out its full 7 seconds on Linux, where a process that has ended but is not yet collected still
+     answers a signal; one test passed its 5 second limit. The runner now reads the process state, and a planted bug
+     shows the same wait on macOS. The limit was not raised.
+  2. An older fault in the demo clock: its seed took "yesterday" from the real day and its live clock from the day it
+     started, so a run that crossed midnight in India lost the collision card. Both now use the demo's own day. The test
+     failed first, with the time set ten seconds before midnight.
+  3. CodeQL alert 15: the new cleanup test built a script from a path. It now passes the path in the environment.
+  Filtered mutation run after these fixes: 7 of 7.
 - The self-audit found a fault in this change: the daily cap was charged before the request was judged, so a phone that
   kept trying could use up its next day too. It is now charged in the transaction that stores the row (`app.spend_day`).
 
