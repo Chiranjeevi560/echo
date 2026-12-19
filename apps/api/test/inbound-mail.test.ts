@@ -221,17 +221,19 @@ describe('the ports: the real ones and the fakes keep one contract', () => {
     expect((await keys.txt('known.zomato.com')).map((r) => r.join(''))).toEqual(['v=DKIM1; p=abc']);
     expect(await miss('unknown.zomato.com')).toBe(true);
     expect(await miss('slow.zomato.com')).toBe(false);
+    // A name DNS cannot hold never will be there: were it a passing fault, anyone could make a mail wait a day.
+    for (const n of [`${'a'.repeat(64)}.zomato.com`, 'a..zomato.com']) expect(await miss(n)).toBe(true);
   }, 20_000);
   it.each([['memory', () => memoryInbox()], ['object storage', () => storedInbox(memoryStorage())], ['files', () => storedInbox(fsStorage(join(dir, 'a')))]] as [string, () => InboundMailPort][])('inbox: %s', async (_n, make) => {
     const box = make(), b = (s: string) => Buffer.from(s);
     await box.deliver(b('second'), new Date(2000)); await box.deliver(b('first'), new Date(1000)); await box.deliver(b('third'), new Date(3000));
-    const w = await box.waiting(2);
-    expect(w.map((x) => x.at.getTime())).toEqual([1000, 2000]);
+    const w = await box.waiting();
+    expect(w.map((x) => x.at.getTime())).toEqual([1000, 2000, 3000]);
     expect(Buffer.from((await box.read(w[0]!.id))!).toString()).toBe('first');
     await box.discard(w[0]!.id); await box.discard(w[0]!.id);
-    expect([await box.read(w[0]!.id), (await box.waiting(9)).length]).toEqual([null, 2]);
+    expect([await box.read(w[0]!.id), (await box.waiting()).length]).toEqual([null, 2]);
     await expect(box.deliver(new Uint8Array(MAX_MAIL + 1), NOW)).rejects.toThrow('mail too large');
-    expect((await box.waiting(9)).length).toBe(2);
+    expect((await box.waiting()).length).toBe(2);
   });
   it('a stored mail is named only by the inbox: no other object can be read or deleted through it', async () => {
     const s = memoryStorage(); await s.put('exports/1.json', Buffer.from('x'), 'application/json');
@@ -245,15 +247,31 @@ describe('reading what waits', () => {
     const box = memoryInbox(), got: ProvenMail[] = [];
     for (const m of [await sign(mail()), await sign(mail(), { domain: 'evil.example', key: K.evil.pem }), 'rubbish']) await box.deliver(Buffer.from(m), NOW);
     expect(await readWaiting(box, mailProof(memoryMailKeys(records())), async (m) => { got.push(m); }, at(0))).toEqual({ ACCEPTED: 1, UNALIGNED: 1, MALFORMED: 1 });
-    expect([got.map((m) => m.sender), await box.waiting(9)]).toEqual([['zomato.com'], []]);
+    expect([got.map((m) => m.sender), await box.waiting()]).toEqual([['zomato.com'], []]);
+  });
+  it('mail that waits holds up no other: a run goes on past it, to as many as it may settle', async () => {
+    const box = memoryInbox(), keys = mailProof(memoryMailKeys(records(), new Set(['slow._domainkey.zomato.com']))), got: ProvenMail[] = [];
+    const slow = Buffer.from(await sign(mail(), { selector: 'slow' })), good = Buffer.from(await sign(mail()));
+    for (let i = 0; i < 3; i++) await box.deliver(slow, new Date(NOW.getTime() - 1000));
+    for (let i = 0; i < 3; i++) await box.deliver(good, NOW);
+    expect(await readWaiting(box, keys, async (m) => { got.push(m); }, at(0), 2)).toEqual({ WAITING: 3, ACCEPTED: 2 });
+    expect(got.length).toBe(2);
+  });
+  it('a mail that cannot be deleted is given again under the same id, so the reader can tell, and stops no other', async () => {
+    const box = memoryInbox(), ids: string[] = [], keys = mailProof(memoryMailKeys(records())), good = Buffer.from(await sign(mail()));
+    await box.deliver(good, NOW); await box.deliver(good, NOW);
+    const first = (await box.waiting())[0]!.id, stuck = { ...box, discard: async (id: string) => { if (id === first) throw new Error('storage down'); await box.discard(id); } };
+    expect(await readWaiting(stuck, keys, async (_m, id) => { ids.push(id); }, at(0))).toEqual({ WAITING: 1, ACCEPTED: 1 });
+    expect(await readWaiting(box, keys, async (_m, id) => { ids.push(id); }, at(1))).toEqual({ ACCEPTED: 1 });
+    expect([ids.length, ids[2], new Set(ids).size]).toEqual([3, first, 2]);
   });
   it('keeps a mail whose key cannot be had, or whose reader failed, for a day and no longer', async () => {
     const box = memoryInbox(), down = mailProof(memoryMailKeys(records(), new Set(['s1._domainkey.zomato.com']))), up = mailProof(memoryMailKeys(records()));
     await box.deliver(Buffer.from(await sign(mail())), NOW);
     expect(await readWaiting(box, down, async () => undefined, at(0))).toEqual({ WAITING: 1 });
     expect(await readWaiting(box, up, async () => { throw new Error('no'); }, at(KEEP_MS - 1))).toEqual({ WAITING: 1 });
-    expect((await box.waiting(9)).length).toBe(1);
+    expect((await box.waiting()).length).toBe(1);
     expect(await readWaiting(box, down, async () => undefined, at(KEEP_MS))).toEqual({ EXPIRED: 1 });
-    expect(await box.waiting(9)).toEqual([]);
+    expect(await box.waiting()).toEqual([]);
   });
 });

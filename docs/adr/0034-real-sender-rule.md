@@ -29,7 +29,8 @@ know the sender, and must read the mail without being attacked by it.
    Hand-written checks of this kind are where others have failed.
 8. **Live mail is behind ports:** `MailKeysPort` (DNS, or keys in memory) and `InboundMailPort` (object storage, or
    memory), each with one set of contract tests. A mail is deleted as soon as it is judged. One whose key cannot be had, or
-   whose reader failed, waits at most a day.
+   whose reader failed, waits at most a day and holds up no other mail. A name DNS cannot hold counts as a missing key,
+   not a passing fault. A reader may be given a mail twice, under the same id, so it must do its work once for an id.
 
 ## Consequences
 

@@ -80,7 +80,7 @@ export function memoryInbox(): InboundMailPort {
   let n = 0;
   return {
     async deliver(raw, at) { if (raw.length > MAX_MAIL) throw new Error('mail too large'); mail.set(String(++n), { raw: Uint8Array.from(raw), at }); },
-    async waiting(limit) { return [...mail].map(([id, m]) => ({ id, at: m.at })).sort((a, b) => a.at.getTime() - b.at.getTime()).slice(0, limit); },
+    async waiting() { return [...mail].map(([id, m]) => ({ id, at: m.at })).sort((a, b) => a.at.getTime() - b.at.getTime()); },
     async read(id) { const m = mail.get(id); return m ? Uint8Array.from(m.raw) : null; },
     async discard(id) { mail.delete(id); },
   };

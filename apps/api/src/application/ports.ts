@@ -79,7 +79,7 @@ export interface MailProofPort { prove(raw: Uint8Array, at: Date): Promise<MailP
 /** Mail that arrived and was not read yet. Whatever receives live mail (external: a mail provider) calls deliver. */
 export interface InboundMailPort {
   deliver(raw: Uint8Array, at: Date): Promise<void>;
-  /** The oldest first. */ waiting(limit: number): Promise<{ id: string; at: Date }[]>;
+  /** All of it, the oldest first. */ waiting(): Promise<{ id: string; at: Date }[]>;
   read(id: string): Promise<Uint8Array | null>;
   discard(id: string): Promise<void>;
 }

@@ -11,7 +11,7 @@ export function storedInbox(storage: ObjectStoragePort): InboundMailPort {
       if (raw.length > MAX_MAIL) throw new Error('mail too large');
       await storage.put(`inbound/${String(at.getTime()).padStart(13, '0')}-${randomUUID()}.eml`, raw, 'message/rfc822');
     },
-    async waiting(limit) { return (await storage.list('inbound/')).filter((k) => KEY.test(k)).sort().slice(0, limit).map((id) => ({ id, at: new Date(Number(KEY.exec(id)![1])) })); },
+    async waiting() { return (await storage.list('inbound/')).filter((k) => KEY.test(k)).sort().map((id) => ({ id, at: new Date(Number(KEY.exec(id)![1])) })); },
     async read(id) { return (await storage.get(checked(id)))?.bytes ?? null; },
     async discard(id) { await storage.delete(checked(id)); },
   };

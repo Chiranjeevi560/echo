@@ -2908,16 +2908,22 @@ candidates one verdict, the Mediums first, with a failing test before each fix.
 - D05-22 moves from NOT_STARTED to PARTIAL. Its remainder is in the matrix row.
 
 **Checked**
-- `apps/api/test/inbound-mail.test.ts`: 33 tests, with mail signed by keys made in the test. They cover a spoofed
+- `apps/api/test/inbound-mail.test.ts`: 35 tests, with mail signed by keys made in the test. They cover a spoofed
   `zomato.com` mail signed by another domain, SPF alone, a forged results line, an untrusted or forged ARC seal, a hand
   forward, a changed mail, partial, expired, SHA-1, short-key and test-key signatures, and each parser limit.
-- Filtered `npm run mutate`: 49 of 49 planted bugs caught. 926 are defined, 0 stale.
+- Filtered `npm run mutate`: 49 of 49 planted bugs caught. 932 are defined, 0 stale.
+- After the self-audit's fixes: `npm run check` exit 0 (Vitest 825 passed, 2 skipped; Jest 158) and the inbox's 12 planted
+  bugs caught again. The browser tests were not run again here; nothing they load changed, and CI runs them.
 - On the merged code (`b5bf2bf`): `npm run check` exit 0 (Vitest 822 passed, 2 skipped; Jest 158 of 158) and
   `npm run e2e` 54 of 54. The 2 skipped tests need pgvector and run in CI.
 
 **Went wrong**
 - One test failed at first because its fixture replaced the `@` in the address, not the one in the body. One assertion
   accepted either answer, so it proved nothing; it was removed.
+- The self-audit (security, concurrency, performance, continuity) found two Medium faults in `readWaiting`, each fixed
+  after a test failed. Mail naming an impossible key waited a day, and a run looked only at the oldest 50, so fifty such
+  mails would have held up every receipt. And a mail accepted just before the server stopped came back with nothing to
+  tell it by; the reader now gets its id, and one mail that cannot be deleted no longer stops the run.
 
 **Open**
 - Nothing calls this in production yet (see the D05-22 row).

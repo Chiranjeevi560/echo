@@ -19,20 +19,24 @@ export async function judgeMail(raw: Uint8Array, proofs: MailProofPort, at: Date
 export const KEEP_MS = 24 * 3_600_000;
 export type Outcome = 'ACCEPTED' | 'WAITING' | 'EXPIRED' | MailRefusal | SenderRefusal;
 /** Reads the waiting mail, oldest first. A mail is deleted as soon as it is accepted or refused; one whose key cannot be
- *  had just now, or whose reader failed, waits for the next run, a day at most. It counts outcomes and names no one. */
-export async function readWaiting(inbox: InboundMailPort, proofs: MailProofPort, accept: (m: ProvenMail) => Promise<void>, now: () => Date = () => new Date(), limit = 50): Promise<Partial<Record<Outcome, number>>> {
+ *  had just now, or whose reader failed, waits for the next run, a day at most, and holds up no other: a run goes on past
+ *  it until `limit` mails are settled. `accept` may be given the same id twice (the server stopped before the delete), so
+ *  it must do its work once for an id. It counts outcomes and names no one. */
+export async function readWaiting(inbox: InboundMailPort, proofs: MailProofPort, accept: (m: ProvenMail, id: string) => Promise<void>, now: () => Date = () => new Date(), limit = 50): Promise<Partial<Record<Outcome, number>>> {
   const seen: Partial<Record<Outcome, number>> = {};
-  for (const { id, at } of await inbox.waiting(limit)) {
+  let settled = 0;
+  for (const { id, at } of await inbox.waiting()) {
+    if (settled >= limit) break;
     const late = now().getTime() - at.getTime() >= KEEP_MS;
     let out: Outcome;
     try {
       const raw = await inbox.read(id);
       if (!raw) continue; // another server read it
       const v = await judgeMail(raw, proofs, now());
-      if (v.ok) await accept(v.mail);
+      if (v.ok) await accept(v.mail, id);
       out = v.ok ? 'ACCEPTED' : v.reason === 'TRY_AGAIN' ? (late ? 'EXPIRED' : 'WAITING') : v.reason;
     } catch { out = late ? 'EXPIRED' : 'WAITING'; }
-    if (out !== 'WAITING') await inbox.discard(id);
+    if (out !== 'WAITING') try { await inbox.discard(id); settled++; } catch { out = 'WAITING'; }
     seen[out] = (seen[out] ?? 0) + 1;
   }
   return seen;
