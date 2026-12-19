@@ -71,12 +71,20 @@ export function commands(line: string): string[][] {
     if (shell > 0 && w[shell + 1]) return [w, ...commands(w[shell + 1]!)];
     if (w[0] === 'eval') return [w, ...commands(w.slice(1).join(' '))];
     // env -S 'git stash' (also -S'…' and --split-string=…) splits its value into the command line (slice 6 recheck, nit 1).
-    const split = w.slice(0, at).flatMap((x, i) => (x === '-S' || x === '--split-string' ? [w[i + 1] ?? ''] : /^-S./.test(x) ? [x.slice(2)] : x.startsWith('--split-string=') ? [x.slice(15)] : []));
-    if (split.length && w.slice(0, at).includes('env')) return [w, ...commands([...split, ...w.slice(at)].join(' '))];
+    // -S may close a cluster of short flags (-vS, -iS; slice 6 recheck 2, nit 1).
+    const split = w.slice(0, at).flatMap((x, i) => {
+      if (x === '--split-string') return [w[i + 1] ?? ''];
+      if (x.startsWith('--split-string=')) return [x.slice(15)];
+      const s = /^-[a-zA-Z0]*?S(.*)$/s.exec(x);
+      return s ? [s[1] || (w[i + 1] ?? '')] : [];
+    });
+    if (split.length && w.slice(0, at).some((x) => base(x) === 'env')) return [w, ...commands([...split, ...w.slice(at)].join(' '))];
     return [w];
   });
 }
 
+/** The command a word names, written as a path or not (/usr/bin/env). */
+const base = (w: string) => w.slice(w.lastIndexOf('/') + 1);
 const PREFIXES = new Set(['exec', 'command', 'nohup', 'time', 'env', 'sudo', 'doas', 'builtin', 'xargs', 'nice', 'stdbuf']);
 /** Each prefix's options that take the next word as their value (env -u NAME, sudo -u USER, nice -n 5, …); any other
  *  option of a prefix stands alone (time -p, env -i, sudo -E). */
@@ -90,9 +98,9 @@ function afterPrefixes(words: string[]): number {
   while (i < words.length) {
     const w = words[i]!;
     if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(w)) { i++; continue; }
-    if (PREFIXES.has(w)) { prefix = w; i++; continue; }
+    if (PREFIXES.has(base(w))) { prefix = base(w); i++; continue; }
     // A prefix's own options (env -i, sudo -u me, sudo --user=me, env --): never the command.
-    if (prefix !== null && w.startsWith('-')) { i += VALUED[prefix]?.has(w) ? 2 : 1; continue; }
+    if (prefix !== null && w.startsWith('-')) { i += VALUED[prefix]?.has(w) || (prefix === 'env' && /^-[a-zA-Z0]+S$/.test(w)) ? 2 : 1; continue; }
     break;
   }
   return i;

@@ -78,6 +78,12 @@ describe('the rules (ADR 0031)', () => {
       expect([cmd, refusal(cmd, c)]).toEqual([cmd, null]);
     expect(refusal('git switch --discard-changes main', ctx())).toBeNull(); // nothing to lose
   });
+  it('refuses a prefix written as a path, and env -S inside a cluster of flags (slice 6 recheck 2, nit 1)', () => {
+    for (const cmd of ['/usr/bin/env git stash', "/usr/bin/env -S 'git stash'", "env -vS 'git stash'", "env -iS 'git stash'", "env -iS'git stash'", "/usr/bin/sudo -u me /usr/bin/env -i git stash"])
+      expect([cmd, refusal(cmd, ctx())]).toEqual([cmd, expect.stringMatching(/^git stash is refused/)]);
+    for (const cmd of ['/usr/bin/env git status', "env -vS 'git status'", '/usr/bin/env node scripts/check.ts'])
+      expect([cmd, refusal(cmd, ctx())]).toEqual([cmd, null]);
+  });
   it('splits a command line into its simple commands, quotes honoured', () => {
     expect(commands(`a "b c" 'd;e' && f\\ g | h; i\n$(j k)`)).toEqual([['a', 'b c', 'd;e'], ['f g'], ['h'], ['i'], ['j', 'k']]);
     expect(commands("sh -c 'git add -A'")).toEqual([['sh', '-c', 'git add -A'], ['git', 'add', '-A']]);

@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node
 import { join } from 'node:path';
 import { guardRoot, reap, run as sh, tryMutant } from './reaper.ts';
 import { fingerprint, REPORTS, writeReport } from '../../scripts/report.ts';
+import { COSTS, costGroup, costKey, deal } from '../../scripts/mutation-shards.ts';
 import { shadowedBy } from '../../scripts/mutation-targets.ts';
 const A = 'packages/shared/src/math/anomalyCusumEwma.ts', C = 'packages/shared/src/math/collisionStacker.ts', G = 'packages/shared/src/privacy/sensitiveCategoryGuard.ts',
   Q = 'db/migrations/0001_core.sql', T = 'db/migrations/0002_identity_telemetry.sql', S = 'apps/api/src/infrastructure/http/server.ts', H = 'apps/api/src/modules/identity/auth.ts', O = 'ROUTES', R = 'apps/api/src/infrastructure/adapters/postgres/database.ts', P = 'apps/extension/src/plays.ts',
@@ -14,7 +15,7 @@ const A = 'packages/shared/src/math/anomalyCusumEwma.ts', C = 'packages/shared/s
   OB = 'apps/mobile/src/offline/outbox.ts', CI_ = 'apps/mobile/src/offline/cipher.ts', SI = 'apps/mobile/src/shareInbox.ts', SC = 'apps/mobile/src/screens.tsx',
   NO = 'apps/mobile/src/notifications.ts', AC = 'apps/mobile/app.config.ts', WS = 'apps/mobile/plugins/withShare.ts', UI = 'apps/mobile/src/ui.tsx', BIO = 'apps/mobile/src/biometric.ts', APPX = 'apps/mobile/App.tsx',
   PS = 'db/migrations/0008_push_session.sql', LDB = 'apps/mobile/src/offline/db.ts', SE = 'apps/mobile/src/session.ts',
-  SSRF = 'apps/api/src/infrastructure/adapters/http/safeFetch.ts', SR = 'scripts/score-rules.ts', WSC = 'scripts/wave-score.ts', RP = 'scripts/report.ts', GS = 'e2e/global-setup.ts', CS = 'scripts/check-steps.ts', V9 = 'db/migrations/0009_deleted_sessions.sql', CWC = 'scripts/crosswalk-check.ts', MT = 'scripts/mutation-targets.ts', QR = 'scripts/quarantine.ts', PWC = 'playwright.config.ts', V10 = 'db/migrations/0010_flags_default_on.sql', V11 = 'db/migrations/0011_definer_owner.sql', ML = 'scripts/migration-lock.ts', STD = 'scripts/standards.ts', TRN = 'apps/api/src/domain/transport.ts', SEC = 'e2e/secrets.ts', SKP = 'scripts/skips.ts', SUP = 'scripts/supply-chain.ts', SG = 'scripts/security-gates.ts', V12 = 'db/migrations/0012_security_log.sql', V13 = 'db/migrations/0013_security_log_fixes.sql', V14 = 'db/migrations/0014_detection_hold_back.sql', V15 = 'db/migrations/0015_record_commit_bound.sql', V16 = 'db/migrations/0016_record_timeout_cheap.sql', CIY = '.github/workflows/ci.yml', PCH = 'scripts/hooks/pre-commit', PPH = 'scripts/hooks/pre-push', GRD = 'scripts/guards/guards.ts', RS = 'scripts/guards/ruleset.ts', RSJ = '.github/rulesets/default-branch.json', CQL = '.github/workflows/codeql.yml', DRV = '.github/workflows/dependency-review.yml', SEV = 'apps/api/src/domain/securityEvents.ts', DET = 'apps/api/src/domain/detection.ts', RES = 'apps/api/src/domain/residency.ts', KMS = 'apps/api/src/infrastructure/adapters/kms/localKms.ts', PGR = 'apps/api/src/infrastructure/adapters/pager/pagers.ts', SLOG = 'apps/api/src/infrastructure/http/securityLog.ts', POOLD = 'apps/api/src/domain/pool.ts', CK = 'apps/api/src/domain/clientKey.ts', SIG = 'scripts/secrets-ignore.ts', WRK = 'apps/api/src/infrastructure/adapters/postgres/worker.ts', ING = 'apps/api/src/modules/ingestion/http.ts',
+  SSRF = 'apps/api/src/infrastructure/adapters/http/safeFetch.ts', SHM = 'scripts/mutation-shards.ts', V17 = 'db/migrations/0017_scan_findings.sql', SR = 'scripts/score-rules.ts', WSC = 'scripts/wave-score.ts', RP = 'scripts/report.ts', GS = 'e2e/global-setup.ts', CS = 'scripts/check-steps.ts', V9 = 'db/migrations/0009_deleted_sessions.sql', CWC = 'scripts/crosswalk-check.ts', MT = 'scripts/mutation-targets.ts', QR = 'scripts/quarantine.ts', PWC = 'playwright.config.ts', V10 = 'db/migrations/0010_flags_default_on.sql', V11 = 'db/migrations/0011_definer_owner.sql', ML = 'scripts/migration-lock.ts', STD = 'scripts/standards.ts', TRN = 'apps/api/src/domain/transport.ts', SEC = 'e2e/secrets.ts', SKP = 'scripts/skips.ts', SUP = 'scripts/supply-chain.ts', SG = 'scripts/security-gates.ts', V12 = 'db/migrations/0012_security_log.sql', V13 = 'db/migrations/0013_security_log_fixes.sql', V14 = 'db/migrations/0014_detection_hold_back.sql', V15 = 'db/migrations/0015_record_commit_bound.sql', V16 = 'db/migrations/0016_record_timeout_cheap.sql', CIY = '.github/workflows/ci.yml', PCH = 'scripts/hooks/pre-commit', PPH = 'scripts/hooks/pre-push', GRD = 'scripts/guards/guards.ts', RS = 'scripts/guards/ruleset.ts', RSJ = '.github/rulesets/default-branch.json', CQL = '.github/workflows/codeql.yml', DRV = '.github/workflows/dependency-review.yml', SEV = 'apps/api/src/domain/securityEvents.ts', DET = 'apps/api/src/domain/detection.ts', RES = 'apps/api/src/domain/residency.ts', KMS = 'apps/api/src/infrastructure/adapters/kms/localKms.ts', PGR = 'apps/api/src/infrastructure/adapters/pager/pagers.ts', SLOG = 'apps/api/src/infrastructure/http/securityLog.ts', POOLD = 'apps/api/src/domain/pool.ts', CK = 'apps/api/src/domain/clientKey.ts', SIG = 'scripts/secrets-ignore.ts', WRK = 'apps/api/src/infrastructure/adapters/postgres/worker.ts', ING = 'apps/api/src/modules/ingestion/http.ts',
   RAP = 'db/test/reaper.ts', MS = 'scripts/matrix-score.ts', PGT = 'db/test/pg.ts', DEMO = 'apps/api/src/domain/demo.ts', DEMOH = 'apps/api/src/modules/demo/http.ts', DSEED = 'db/demo.ts', IDH = 'apps/api/src/modules/identity/http.ts', DBAR = 'apps/mobile/src/DemoBar.tsx', FID = 'e2e/fidelity.ts',
   CT = 'packages/shared/src/contracts/api.ts', LK = 'apps/mobile/src/look.tsx', TH = 'apps/mobile/src/theme.ts', WEB = 'apps/web/src/app.ts', CSS = 'apps/web/src/app.css', SWF = 'apps/web/src/sw.ts', BLD = 'apps/web/build.ts';
 /* An entry is [file, text, replacement] and, for code only a browser test can reach (the web app), a fourth item:
@@ -395,7 +396,12 @@ const M: ([string, string, string] | [string, string, string, string])[] = [
   // Slice 6 review, S6-L4: each required check is posted by exactly one job, matrix names expanded; an unreadable name is refused.
   [SUP, 'if (at.length !== 1) errors.push(', 'if (at.length > 1) errors.push('], [SUP, 'if (at.length !== 1) errors.push(', 'if (false) errors.push('],
   [SUP, "if (n === null) { errors.push(`${f}: a job's name", "if (n === null) { continue; errors.push(`${f}: a job's name"],
-  [SUP, 'if (!values.length) out.push(null);', ''], [SUP, "const name = raw === undefined ? id[1]! : unquote(raw);", "const name = raw ?? id[1]!;"],
+  [SUP, 'if (!values.length || (listed', 'if ((listed'],
+  // Slice 6 recheck 2, S6R2-L2: read by a YAML parser; a file, a job or a name it cannot read is refused, not skipped.
+  [SUP, "if (!isMap(doc) || !isMap(doc.jobs)) throw new Error('jobs is not a map');", 'if (!isMap(doc) || !isMap(doc.jobs)) return [];'],
+  [SUP, 'if (!isMap(job)) return [null];', 'if (!isMap(job)) return [];'], [SUP, "if (typeof name !== 'string') return [null];", "if (typeof name !== 'string') return [String(name)];"],
+  [SUP, 'if (!t || !isMap(matrix)) return [null];', 'if (!t || !isMap(matrix)) return [unread(name)];'],
+  [SUP, 'errors.push(`${f}: not a workflow this check can read', 'void (`${f}: not a workflow this check can read'],
   [SUP, 'v = v && r;', 'v = v || r;'], [SUP, 'return v && i === tokens.length;', 'return v;'],
   [SUP, "if (p.hasInstallScript && !(name in policy.installScripts))", 'if (false)'], [SUP, "if (!lic) errors.push", 'if (false) errors.push'],
   // D11-21: Dependabot covers both ecosystems, nothing auto-merges, every action is pinned.
@@ -537,12 +543,18 @@ const M: ([string, string, string] | [string, string, string, string])[] = [
   // the plain hash of an address; nit 5: the window is the server's clock.
   [S, '`i${await bucket(clientKey(req.ip))}`', "`i${hash(clientKey(req.ip)).toString('hex').slice(0, 24)}`"],
   [S, '`${cls}:w${await bucket(wide)}`', "`${cls}:w${hash(wide).toString('hex').slice(0, 24)}`"],
-  [S, '{ tag: await logTag(w, now), limit', '{ bucket: w, limit'], [S, 'kms.mac(`rate-log.${utcDay(new Date(at))}`, w)', 'kms.mac(`rate-log`, w)'],
-  [S, 'const now = clock(), window', 'const now = Date.now(), window'],
+  [S, '{ tag: await logTag(w).catch(() => null), limit', '{ bucket: w, limit'],
+  [S, 'const window = Math.floor(clock() / (secs * 1000));', 'const window = Math.floor(Date.now() / (secs * 1000));'],
+  // Slice 6 recheck 2, S6R2-L1: the tag is made with the log's own day key, which is destroyed; with no key the 429 still goes out.
+  [S, "createHmac('sha256', (await app.securityLog.dayKey()).key).update(`rate-log|${w}`).digest('hex')", "(await kms.mac('rate-log', w)).toString('hex')"],
+  [S, '{ tag: await logTag(w).catch(() => null), limit', '{ tag: await logTag(w), limit'],
   // S6R-L1: losses are read once a minute and page; a failing database logs once a type and minute; /48 refusals are read.
-  [SLOG, 'if (failLogged.get(j.type) !== m) {', 'if (true) {'], [SLOG, 'if (minute === last.minute) return;', ''],
-  [SLOG, 'if (n && lossTo) void', 'if (false && lossTo) void'], [SLOG, 'last = { minute, lostBy: { ...lostBy }, shed: shedTotal, failed };', 'last = { ...last, minute };'],
-  [SLOG, "if (n && lossTo) void Promise.resolve().then(() => lossTo!({ lost: n, lostBy: by, from, to }))\n      .catch((e: unknown) => app.log.error({ err: e }, 'security log: the loss alert could not be sent'));", 'if (n && lossTo) lossTo({ lost: n, lostBy: by, from, to });'],
+  [SLOG, 'if (failLogged.get(j.type) !== m) {', 'if (true) {'], [SLOG, 'if (!final && minute === last.minute) return;', ''],
+  [SLOG, 'last = { minute, lostBy: { ...lostBy }, shed: shedTotal, failed };', 'last = { ...last, minute };'],
+// Slice 6 recheck 2, S6R2-L3: one page an outage, not one a minute; what shutdown lost is paged; a failed page is kept.
+  [SLOG, '(!final && at - pagedAt < LOSS_PAGE_EVERY_MS)', 'false'], [SLOG, '(!final && at - pagedAt < LOSS_PAGE_EVERY_MS)', 'at - pagedAt < LOSS_PAGE_EVERY_MS'],
+  [SLOG, 'await close(); await within(report(true)); });', 'await close(); });'], [SLOG, 'unpaged = unpaged ? merge(page, unpaged) : page; pagedAt = before;', ''],
+  [SLOG, 'if (n) unpaged = merge(unpaged, { lost: n,', 'if (n) unpaged = merge(null, { lost: n,'], [DET, 'dedup: `SECURITY_LOG_LOSS:${host}`', "dedup: 'SECURITY_LOG_LOSS'"],
   [S, 'if (n) app.log.warn({ wideRefusals: n', 'if (false) app.log.warn({ wideRefusals: n'],
   [DET, 'count: r.lost, from: r.from', 'count: 1, from: r.from'], [DET, "Object.keys(r.lostBy).sort().join(', ')", "Object.keys(r.lostBy).join(', ')"],
   // Nit 2: a released count row shed again is not counted as shed twice.
@@ -551,7 +563,13 @@ const M: ([string, string, string] | [string, string, string, string])[] = [
   // S6R-L2: .yaml workflows are read, and a job name with an expression this check cannot evaluate is refused.
   [SUP, "const unread = (n: string) => (n.includes('${{') ? null : n);", 'const unread = (n: string) => n;'], [SUP, '...globSync(`${dir}/*.yaml`)', ''],
   // Nit 1: env -S opens its string as a command line.
-  [GRD, "if (split.length && w.slice(0, at).includes('env'))", 'if (false)'],
+  [GRD, "if (split.length && w.slice(0, at).some((x) => base(x) === 'env'))", 'if (false)'],
+  // Slice 6 recheck 2, nit 1: a prefix named by its path, and -S inside a cluster of env's short flags.
+  [GRD, "w.slice(0, at).some((x) => base(x) === 'env')", "w.slice(0, at).includes('env')"], [GRD, 'if (PREFIXES.has(base(w))) {', 'if (PREFIXES.has(w)) {'],
+  [GRD, '/^-[a-zA-Z0]*?S(.*)$/s.exec(x)', '/^-S(.*)$/s.exec(x)'], [GRD, "|| (prefix === 'env' && /^-[a-zA-Z0]+S$/.test(w))", ''],
+  // Slice 6 recheck 2, nit 2: the planted bugs dealt by measured cost, the costliest first, each in exactly one shard.
+  [SHM, 'sort((a, b) => b.cost - a.cost || a.i - b.i)', 'sort((a, b) => a.i - b.i)'], [SHM, 'least.load += cost;', 'least.load += 1;'],
+  [SHM, 'return group?.[costKey(m)] ?? mean(', 'return mean('],
   // S6-M1: a count of many clients names none of them, and a signed-in person's refusals are never put in one.
   [SLOG, 'if (user === null && used >= firstRows) {', 'if (used >= firstRows) {'], [SLOG, 'if (user === null) budget.set(', 'budget.set('],
   [SLOG, 'seen.set(ok, { type, minute, more: 1, last: NOBODY });', 'seen.set(ok, { type, minute, more: 1, last: f });'],
@@ -577,7 +595,7 @@ const M: ([string, string, string] | [string, string, string, string])[] = [
   [GRD, " && !opts.includes('--worktree') && !opts.includes('-W');", ';'], [GRD, "if (sub === 'reset' && args.includes('--hard') && ctx.dirty([]).length)", 'if (false)'],
   [GRD, 'const gone = ctx.untracked();\n      if (gone.length)', 'const gone = ctx.untracked();\n      if (false)'], [GRD, "if (opts.some((o) => o === '--force' || o === '-f'", "if (opts.some((o) => o === '-f'"],
   [GRD, 'if (running) return', 'if (false) return'], [GRD, 'catch (e) { return `cannot tell whether a CI run is in progress', 'catch (e) { running = null; void `cannot tell whether a CI run is in progress'],
-  [GRD, 'if (shell > 0 && w[shell + 1]) return [w, ...commands(w[shell + 1]!)];', ''], [GRD, 'if (PREFIXES.has(w)) { prefix = w;', 'if (false) { prefix = w;'],
+  [GRD, 'if (shell > 0 && w[shell + 1]) return [w, ...commands(w[shell + 1]!)];', ''], [GRD, 'if (PREFIXES.has(base(w))) { prefix = base(w);', 'if (false) { prefix = base(w);'],
   [GRD, '\\.env(\\.(?!example$)[^/]+)?', '\\.env(\\.[^/]+)?'], [GRD, 'if (bad.length) { console.error(`pre-commit: refused', 'if (false) { console.error(`pre-commit: refused'],
   [GRD, 'if (running) { console.error(`pre-push: refused, a CI run', 'if (false) { console.error(`pre-push: refused, a CI run'],
   [GRD, "if (r.status !== 0) { console.error('pre-push: refused, npm run check failed", "if (false) { console.error('pre-push: refused, npm run check failed"],
@@ -586,7 +604,7 @@ const M: ([string, string, string] | [string, string, string, string])[] = [
   [GRD, "if (v.code === 2) { process.stderr.write(`Refused by Echo's guard: ${v.why}\\n`); process.exit(2); }", ''],
   // Slice 6 review, S6-L1: wrapped and indirect forms are refused too. S6-L2: the hook fails closed, and every call has a deadline.
   [GRD, '/^-[a-zA-Z]*c[a-zA-Z]*$/.test(x)', "x === '-c'"], [GRD, "if (prefix !== null && w.startsWith('-')) {", 'if (false) {'],
-  [GRD, 'i += VALUED[prefix]?.has(w) ? 2 : 1;', 'i += 1;'], [GRD, 'i += VALUED[prefix]?.has(w) ? 2 : 1;', 'i += 2;'], [GRD, 'if (w.some((x) => CONFIG_ENV.test(x))) return', 'if (false) return'],
+  [GRD, 'i += VALUED[prefix]?.has(w) ||', 'i += false ||'], [GRD, 'i += VALUED[prefix]?.has(w) ||', 'i += true ||'], [GRD, 'if (w.some((x) => CONFIG_ENV.test(x))) return', 'if (false) return'],
   [GRD, "if (global.some((x, i) => global[i - 1] === '-c' && /^alias\\./i.test(x))) return", 'if (false) return'],
   [GRD, "if (global.some((x) => x.startsWith('--config-env'))) return", 'if (false) return'],
   [GRD, "if (sub === 'config' && rest(args).some((a) => /^alias\\./i.test(a)) && rest(args).length > 1) return", 'if (false) return'],
@@ -625,6 +643,8 @@ const M: ([string, string, string] | [string, string, string, string])[] = [
 ];
 // Vitest leaves apps/mobile out (vitest.config.ts) and no Vitest test imports it, so a mutation inside the phone app
 // can only be caught by the phone's Jest suite; skipping Vitest for those saves minutes without losing a catch.
+// A mutation is caught by its first failing test, so a run on mutated code stops there (--bail, as Stryker does by
+// default); the baseline below runs every test on the unmodified code, with no bail.
 /* Every child runs under one private root (db/test/reaper.ts): after each child the root is reaped, so a test
    process that a mutation crashed or hung cannot leave a Postgres server or a temp folder behind, and every way the
    runner ends (done, thrown, SIGINT, SIGTERM, SIGHUP) restores the file being mutated, stops the children and
@@ -632,18 +652,18 @@ const M: ([string, string, string] | [string, string, string, string])[] = [
    OOM killer) the next runner's start puts the file back (sweepStale, review of Wave 5A slices 1 to 3, M4). */
 const ROOT = guardRoot();
 const child = async (cmd: string, args: string[], opts: Parameters<typeof sh>[2] = {}) => { try { return await sh(cmd, args, opts); } finally { reap(ROOT); } };
-const vitest = async () => (await child('npx', ['vitest', 'run'])).status === 0;
-const jest = async () => (await child('npx', ['jest', '--ci'], { cwd: 'apps/mobile' })).status === 0;
+const vitest = async () => (await child('npx', ['vitest', 'run', '--bail=1'])).status === 0;
+const jest = async () => (await child('npx', ['jest', '--ci', '--bail'], { cwd: 'apps/mobile' })).status === 0;
 const passes = async (file = '') => (file.startsWith('apps/mobile/') || await vitest()) && await jest();
 /* Browser-caught mutations: rebuild the web app from the mutated source, then run the named tests. A grep that starts
    with "phone:" rebuilds the phone app's web build instead and runs the phone tests. Their reports go to a scratch
    folder and the reporter is the console only, so nothing measured on mutated code reaches reports/. */
 const PHONE = 'phone:';
-const browser = async (grep: string) => {
+const browser = async (grep: string, bail = true) => {
   const phone = grep.startsWith(PHONE), g = phone ? grep.slice(PHONE.length) : grep;
   const cmd = phone ? `npm run -w @echo/mobile export:web >/dev/null 2>&1 && npx playwright test e2e/mobile.spec.ts` : `npm run build >/dev/null 2>&1 && npx playwright test e2e/web.spec.ts`;
   // The scratch reports folder sits in the root, so the reap after this child removes it.
-  return (await child('sh', ['-c', `${cmd} --project=chromium --reporter=line -g ${JSON.stringify(g)}`], { env: { ...process.env, ECHO_REPORTS_DIR: mkdtempSync(join(ROOT, 'mutate-e2e-')) } })).status === 0;
+  return (await child('sh', ['-c', `${cmd} --project=chromium --reporter=line${bail ? ' -x' : ''} -g ${JSON.stringify(g)}`], { env: { ...process.env, ECHO_REPORTS_DIR: mkdtempSync(join(ROOT, 'mutate-e2e-')) } })).status === 0;
 };
 // MUTATE_DRY=1 lists the defined count and any mutation whose text is no longer in its file, without running tests.
 if (process.env.MUTATE_DRY === '1') {
@@ -671,24 +691,30 @@ if (process.env.MUTATE_DRY === '1') {
 fingerprint(); // of the unmodified code, before any mutation is written
 // MUTATE_FILTER=<regex> re-checks only matching mutations (file and text), e.g. after retargeting some.
 const only = process.env.MUTATE_FILTER ? new RegExp(process.env.MUTATE_FILTER) : null;
-// MUTATE_SHARD=i/n runs every n-th mutation starting at i (1-based), so CI can split the run across machines.
+// MUTATE_SHARD=i/n runs shard i of n (1-based), dealt by measured cost (scripts/mutation-shards.ts), so CI can split the
+// run across machines that finish together.
 const shard = /^(\d+)\/(\d+)$/.exec(process.env.MUTATE_SHARD ?? '');
-const run = (only ? M.filter(([f, from]) => only.test(`${f} ${from}`)) : M).filter((_, i) => !shard || i % Number(shard[2]) === Number(shard[1]) - 1);
+const wanted = only ? M.filter(([f, from]) => only.test(`${f} ${from}`)) : M;
+const run = shard ? deal(wanted, Number(shard[2]), JSON.parse(readFileSync(COSTS, 'utf8')))[Number(shard[1]) - 1] ?? [] : wanted;
 // The browser tests this run relies on must pass on the unmodified code first, like the unit suites above.
 const greps = [...new Set(run.map((m) => m[3]).filter((g): g is string => !!g))];
 for (const [kind, gs] of [['web', greps.filter((g) => !g.startsWith(PHONE))], ['phone', greps.filter((g) => g.startsWith(PHONE)).map((g) => g.slice(PHONE.length))]] as const) {
-  if (gs.length && !await browser(`${kind === 'phone' ? PHONE : ''}${gs.join('|')}`)) throw new Error(`the unmodified code must pass the ${kind} browser tests first: ${gs.join(' | ')}`);
+  if (gs.length && !await browser(`${kind === 'phone' ? PHONE : ''}${gs.join('|')}`, false)) throw new Error(`the unmodified code must pass the ${kind} browser tests first: ${gs.join(' | ')}`);
 }
 let survived = 0;
 const survivors: string[] = [];
+/** What each planted bug took, for the next deal of the shards. */
+const seconds: { group: string; key: string; s: number }[] = [];
 // O ("ROUTES") means whichever HTTP module holds the text; the routes were split into modules in Wave 2A.
 const MODULES = ['identity/http', 'identity/auth', 'privacy/http', 'ingestion/http', 'feed/http', 'safety/http', 'taste-graph/http', 'release/http'].map((m) => `apps/api/src/modules/${m}.ts`)
   .filter((m) => { try { readFileSync(m); return true; } catch { return false; } });
-for (const [where, from, to, grep] of run) {
+for (const planted of run) {
+  const [where, from, to, grep] = planted, began = performance.now();
   const f = where === O ? (MODULES.find((m) => readFileSync(m, 'utf8').includes(from)) ?? MODULES[0]!) : where;
   const src = readFileSync(f, 'utf8');
   if (!src.includes(from)) { console.log('STALE   ', f, from); survived++; survivors.push(`STALE ${f} :: ${from.slice(0, 90)}`); continue; }
   if (await tryMutant(ROOT, f, src, src.replace(from, () => to), () => grep ? browser(grep) : passes(f))) { survived++; survivors.push(`${f} :: ${from.slice(0, 90)}`); console.log('SURVIVED', f, '::', from.slice(0, 90)); }
+  seconds.push({ group: costGroup(planted), key: costKey(planted), s: (performance.now() - began) / 1000 });
 }
 // Builds back to the unmodified code.
 if (greps.some((g) => !g.startsWith(PHONE))) await child('npm', ['run', 'build']);
@@ -698,5 +724,5 @@ console.log(`${run.length - survived}/${run.length} mutations caught${only ? ' (
 const keep = shard ? new RegExp(`^mutation-\\d+-of-${shard[2]}\\.json$`) : /^mutation\.json$/;
 if (!only && existsSync(REPORTS)) for (const f of readdirSync(REPORTS)) if (/^mutation(-\d+-of-\d+)?\.json$/.test(f) && !keep.test(f)) rmSync(`${REPORTS}/${f}`);
 // The fingerprint was taken before the first mutation, so it names the unmodified code.
-writeReport(shard ? `mutation-${shard[1]}-of-${shard[2]}` : 'mutation', { total: run.length, caught: run.length - survived, survivors, filtered: Boolean(only), shard: shard ? [Number(shard[1]), Number(shard[2])] : null, defined: M.length });
+writeReport(shard ? `mutation-${shard[1]}-of-${shard[2]}` : 'mutation', { total: run.length, caught: run.length - survived, survivors, filtered: Boolean(only), shard: shard ? [Number(shard[1]), Number(shard[2])] : null, defined: M.length, seconds });
 if (survived) process.exitCode = 1;

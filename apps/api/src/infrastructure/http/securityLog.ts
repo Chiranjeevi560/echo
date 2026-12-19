@@ -26,9 +26,11 @@ export interface SecurityLog { dayKey(): Promise<{ day: string; key: Buffer }>; 
   stats(): { shed: number; lost: number; lostBy: Record<string, number> };
   /** The minute's summary (slice 6 recheck, S6R-L1): once a minute that is over, one log line with what was lost (by
       type), shed and refused by the database in it, and, when anything was lost, `onLoss` (the page to the person on
-      call). The timer calls it; tests call it with their own clock. */
-  report(): void;
-  /** Where a minute with losses is sent: main.ts pages the person on call (D13). */
+      call). One outage is one page, not one a minute (slice 6 recheck 2, S6R2-L3): the first loss pages at once, then at
+      most one page every LOSS_PAGE_EVERY_MS, with everything lost since the last. The timer calls it; tests call it
+      with their own clock. `final`, at shutdown: whatever has not been paged is paged now. */
+  report(final?: boolean): Promise<void>;
+  /** Where losses are sent: main.ts pages the person on call (D13). */
   onLoss(fn: (r: LossReport) => unknown): void }
 export interface LossReport { lost: number; lostBy: Record<string, number>; from: Date; to: Date }
 interface Seen { type: SecurityEventType; minute: number; more: number; last: Fields }
@@ -56,6 +58,9 @@ export const QUEUE_MAX = 50_000;
     waits once more; whatever is still unwritten is counted in `lost` and logged by type (N2-L2, S6-H1), so a rolling
     deploy never hangs on the log. */
 export const CLOSE_DEADLINE_MS = 10_000;
+/** At most one loss page in this time per server, as detection's lag page (N-L4). Kept in this process, because the
+    database that would hold a shared claim is what is down. */
+export const LOSS_PAGE_EVERY_MS = 15 * 60_000;
 /** The rows a count is written as: none for 0, and never one above MAX_REPEATS, so the database refuses none. */
 export function countRows(n: number, max = MAX_REPEATS): number[] {
   const out: number[] = [];
@@ -198,22 +203,37 @@ export function securityLog(app: FastifyInstance, db: DatabasePort, kms: KmsPort
   // The minute's summary (S6R-L1): what changed since the last report, logged once and, with losses, sent to onLoss.
   let lossTo: ((r: LossReport) => unknown) | null = null;
   let last = { minute: Math.floor(now() / 60_000), lostBy: {} as Record<string, number>, shed: 0, failed: 0 };
-  const report = () => {
-    const minute = Math.floor(now() / 60_000);
-    if (minute === last.minute) return;
+  // What was lost and not yet paged, and when the last page went out.
+  let unpaged: LossReport | null = null, pagedAt = -Infinity;
+  const merge = (a: LossReport | null, b: LossReport): LossReport => {
+    if (!a) return b;
+    const by = { ...a.lostBy };
+    for (const [t, n] of Object.entries(b.lostBy)) by[t] = (by[t] ?? 0) + n;
+    return { lost: a.lost + b.lost, lostBy: by, from: a.from, to: b.to };
+  };
+  const report = async (final = false): Promise<void> => {
+    const at = now(), minute = Math.floor(at / 60_000);
+    if (!final && minute === last.minute) return;
     const by: Record<string, number> = {};
     for (const [t, n] of Object.entries(lostBy)) if (n > (last.lostBy[t] ?? 0)) by[t] = n - (last.lostBy[t] ?? 0);
     const n = Object.values(by).reduce((a, b) => a + b, 0), shedNew = shedTotal - last.shed, failedNew = failed - last.failed;
-    const from = new Date(last.minute * 60_000), to = new Date(minute * 60_000);
+    const from = new Date(last.minute * 60_000), to = new Date(final ? at : minute * 60_000);
     last = { minute, lostBy: { ...lostBy }, shed: shedTotal, failed };
-    if (!n && !shedNew && !failedNew) return;
-    (n ? app.log.error : app.log.warn).call(app.log, { lost: n, lostBy: by, shed: shedNew, failed: failedNew, from, to }, 'security log: summary of the last minutes');
-    if (n && lossTo) void Promise.resolve().then(() => lossTo!({ lost: n, lostBy: by, from, to }))
-      .catch((e: unknown) => app.log.error({ err: e }, 'security log: the loss alert could not be sent'));
+    if (n || shedNew || failedNew) (n ? app.log.error : app.log.warn).call(app.log, { lost: n, lostBy: by, shed: shedNew, failed: failedNew, from, to }, 'security log: summary of the last minutes');
+    if (n) unpaged = merge(unpaged, { lost: n, lostBy: by, from, to });
+    if (!unpaged || !lossTo || (!final && at - pagedAt < LOSS_PAGE_EVERY_MS)) return;
+    const page = unpaged, before = pagedAt;
+    unpaged = null; pagedAt = at;
+    // A page that fails is kept and tried again at the next report, with whatever was lost since.
+    try { await lossTo(page); } catch (e) {
+      unpaged = unpaged ? merge(page, unpaged) : page; pagedAt = before;
+      app.log.error({ err: e }, 'security log: the loss alert could not be sent');
+    }
   };
-  const timer = setInterval(() => { flush(); report(); }, 15_000);
+  const timer = setInterval(() => { flush(); void report(); }, 15_000);
   timer.unref();
-  app.addHook('onClose', async () => { clearInterval(timer); flush(true); await close(); });
+  // What shutdown itself lost is paged too, within the same deadline (S6R2-L3): a deploy is when it happens.
+  app.addHook('onClose', async () => { clearInterval(timer); flush(true); await close(); await within(report(true)); });
   app.addHook('onResponse', async (req, rep) => {
     const type = securityEvent(req.method, req.routeOptions.url, rep.statusCode, req.errorCode, req.plainHttp, req.securityOutcome);
     if (!type) return;

@@ -1,7 +1,7 @@
 /* The security log of ADR 0019 (D13-12, D13-10; LR-01 to LR-03): what the server records, how it seals it, the KMS and
    pager contracts, the detection rules, the on-call rota, residency, and the person's own view. The database's own
    rules (retention, floors, the reader, races) are in db/test/security-log.test.ts. */
-import { createHash } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import { createServer } from 'node:http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import pg from 'pg';
@@ -10,7 +10,7 @@ import { buildServer } from '../src/infrastructure/http/server.ts';
 import { kmsDecision, localKms } from '../src/infrastructure/adapters/kms/localKms.ts';
 import { localPager, webhookPager } from '../src/infrastructure/adapters/pager/pagers.ts';
 import { detectAll, detectOnce, RUNBOOK, startWorker } from '../src/infrastructure/adapters/postgres/worker.ts';
-import { AGGREGATE_KEYS, CLOSE_DEADLINE_MS, countRows, FIRST_ROWS, MAX_REPEATS, QUEUE_MAX, securityLog, subjectOf, WRITERS } from '../src/infrastructure/http/securityLog.ts';
+import { AGGREGATE_KEYS, CLOSE_DEADLINE_MS, countRows, FIRST_ROWS, LOSS_PAGE_EVERY_MS, type LossReport, MAX_REPEATS, QUEUE_MAX, securityLog, subjectOf, WRITERS } from '../src/infrastructure/http/securityLog.ts';
 import { clientKey, WIDE_FACTOR, WIDE_MAX, WIDE_MIN, wideFactorDecision, wideKey } from '../src/domain/clientKey.ts';
 import { agentOf, seal, SECURITY_EVENT_TYPES, securityEvent, unseal, utcDay } from '../src/domain/securityEvents.ts';
 import { evaluate, lossPage, onCall, RULES, type Rota } from '../src/domain/detection.ts';
@@ -389,20 +389,40 @@ describe('the server writes the log', () => {
     await burst();
     expect(warned()).toHaveLength(2);
     expect(warned()[1]!.tag).toBe(warned()[0]!.tag);
-    // The next UTC day's key gives the same /48 another tag, so lines cannot be joined across days.
-    t = t0 + 86_400_000;
+    // The tag is keyed with the security log's own day key, which the database destroys with the day's addresses (slice
+    // 6 recheck 2, S6R2-L1), never with a KMS key anyone could derive again later.
+    const { day, key } = await s.securityLog.dayKey();
+    const bucket = createHmac('sha256', await kms.mac('rate-bucket', 'v1')).update('2001:db8:9::/48').digest('hex').slice(0, 24);
+    expect(warned()[0]!.tag).toBe(createHmac('sha256', key).update(`rate-log|read:w${bucket}`).digest('hex').slice(0, 16));
+    expect((await owner.query('SELECT wrapped_key IS NOT NULL AS kept FROM app.security_log_keys WHERE day = $1', [day])).rows).toEqual([{ kept: true }]);
+    // A key that cannot be had costs the line its tag, never the client its 429.
+    const bad = buildServer({ pool, origin: ORIGIN, kms: { ...kms, mac: (p, d) => kms.mac(p, d), unwrap: async () => { throw new Error('kms down'); } }, trustProxy: true, now: () => new Date(t), limits: { read: [1, 3600] }, wideFactor: 2, log: { write: (l: string) => { lines.push(l); } } });
     await owner.query('DELETE FROM app.rate_windows');
-    await burst();
-    expect(warned()).toHaveLength(3);
-    expect(warned()[2]!.tag).not.toBe(warned()[0]!.tag);
-    // The /48 refusals are read once a minute (S6R-L1): one line with their number, then nothing until there are more.
-    t += 60_000;
+    const codes: number[] = [];
+    for (let i = 1; i <= 3; i++) codes.push((await bad.inject({ method: 'GET', url: '/v1/feed', headers: { 'x-forwarded-for': `2001:db8:9:${i}::1` } })).statusCode);
+    expect(codes).toEqual([401, 401, 429]);
+    expect(warned().at(-1)!.tag).toBeNull();
+    await bad.close();
+    // The /48 refusals are read once a minute (S6R-L1): in the same minute nothing, then one line with their number,
+    // then nothing until there are more.
+    const summary = () => lines.map((l) => JSON.parse(l) as { msg: string; wideRefusals?: number }).filter((l) => l.msg === 'rate limit: /48 refusals in the last minutes');
+    t = t0;
+    s.reportRate();
+    expect(summary()).toHaveLength(0);
+    t = t0 + 3660_000;
     s.reportRate();
     s.reportRate();
-    const summary = lines.map((l) => JSON.parse(l) as { msg: string; wideRefusals?: number }).filter((l) => l.msg === 'rate limit: /48 refusals in the last minutes');
-    expect(summary.map((l) => l.wideRefusals)).toEqual([3]);
+    expect(summary().map((l) => l.wideRefusals)).toEqual([2]);
     await s.close();
     await owner.query('DELETE FROM app.rate_windows');
+  });
+  it('a KMS that fails once is asked again: the next signed-out request gets its bucket (slice 6 recheck 2, nit 3)', async () => {
+    let down = true;
+    const flaky = { ...kms, mac: async (p: string, d: string) => { if (p === 'rate-bucket' && down) { down = false; throw new Error('kms blip'); } return kms.mac(p, d); } };
+    const s = buildServer({ pool, origin: ORIGIN, kms: flaky });
+    const get = async () => (await s.inject({ method: 'GET', url: '/v1/feed' })).statusCode;
+    expect([await get(), await get()]).toEqual([500, 401]); // refused without its limit, then served
+    await s.close();
   });
   it('the client key: an IPv4 address as is, an IPv6 address as its /64, an IPv4-mapped address as IPv4, anything else whole', () => {
     expect(clientKey('198.51.100.7')).toBe('198.51.100.7');
@@ -676,12 +696,11 @@ describe('the security log writer (re-review of slice 5, N-L3)', () => {
     await log.idle();
     expect(log.stats()).toEqual({ shed: 0, lost: 50, lostBy: { SERVER_ERROR: 50 } });
     expect(logged.filter((l) => l.m === 'security log write failed')).toHaveLength(1); // not 50
-    log.report(); // the same minute: nothing yet
+    await log.report(); // the same minute: nothing yet
     expect(logged.filter((l) => l.m === 'security log: summary of the last minutes')).toHaveLength(0);
     t += 60_000;
-    log.report();
-    log.report();
-    await new Promise((r) => setImmediate(r));
+    await log.report();
+    await log.report();
     const summaries = logged.filter((l) => l.m === 'security log: summary of the last minutes');
     expect(summaries.map((l) => [l.level, l.o.lost, l.o.lostBy, l.o.failed])).toEqual([['error', 50, { SERVER_ERROR: 50 }, 50]]);
     expect(pages).toEqual([{ lost: 50, lostBy: { SERVER_ERROR: 50 }, from: new Date('2026-12-07T12:00:00Z'), to: new Date('2026-12-07T12:01:00Z') }]);
@@ -690,24 +709,53 @@ describe('the security log writer (re-review of slice 5, N-L3)', () => {
     await log.idle();
     expect(logged.filter((l) => l.m === 'security log write failed')).toHaveLength(2);
     t += 60_000;
-    log.report();
+    await log.report();
     t += 60_000;
-    log.report();
-    await new Promise((r) => setImmediate(r));
-    expect(logged.filter((l) => l.m === 'security log: summary of the last minutes').map((l) => l.o.lost)).toEqual([50, 3]);
-    expect(pages).toHaveLength(2);
+    await log.report();
+    expect(logged.filter((l) => l.m === 'security log: summary of the last minutes').map((l) => [l.o.lost, l.o.failed])).toEqual([[50, 50], [3, 3]]);
+    expect(pages).toHaveLength(1); // the same outage: paged once, and again only after 15 minutes (S6R2-L3)
     // The page the server sends: the rule, the count, the minute and the person on call.
     const r = pages[0] as { lost: number; lostBy: Record<string, number>; from: Date; to: Date };
-    expect(lossPage({ ...r, lostBy: { SIGN_IN_FAILED: 1, SERVER_ERROR: 49 } }, ROTA, RUNBOOK)).toEqual({ rule: 'SECURITY_LOG_LOSS', severity: 'page', count: 50, from: r.from, to: r.to,
+    expect(lossPage({ ...r, lostBy: { SIGN_IN_FAILED: 1, SERVER_ERROR: 49 } }, ROTA, RUNBOOK, 'api-1')).toEqual({ rule: 'SECURITY_LOG_LOSS', dedup: 'SECURITY_LOG_LOSS:api-1', severity: 'page', count: 50, from: r.from, to: r.to,
       onCall: onCall(ROTA, r.to).primary, runbook: RUNBOOK, summary: '50 security events could not be written to the security log (SERVER_ERROR, SIGN_IN_FAILED)' });
     // A loss page that fails is logged, never thrown into the writer.
     log.onLoss(() => { throw new Error('pager down'); });
     await fail(1);
     await log.idle();
-    t += 60_000;
-    log.report();
-    await new Promise((r) => setImmediate(r));
+    t += 15 * 60_000;
+    await log.report();
     expect(logged.filter((l) => l.m === 'security log: the loss alert could not be sent')).toHaveLength(1);
+    // ... and kept: the next report sends it, with everything not yet paged.
+    log.onLoss((r) => { pages.push(r); });
+    t += 60_000;
+    await log.report();
+    expect(pages).toHaveLength(2);
+    expect(pages[1]).toMatchObject({ lost: 4, lostBy: { SERVER_ERROR: 4 }, from: new Date('2026-12-07T12:01:00Z') });
+  });
+  it('an outage of 20 minutes is two pages that count every loss, and a loss at shutdown is paged before the server stops (slice 6 recheck 2, S6R2-L3)', async () => {
+    const hooks: Record<string, (...a: unknown[]) => Promise<void>> = {};
+    const fakeApp = { addHook: (n: string, f: (...a: unknown[]) => Promise<void>) => { hooks[n] = f; }, log: { error() {}, warn() {} } };
+    const k = localKms(), wrapped = (await k.newDataKey()).wrapped;
+    let hang = false;
+    const db = { async query(sql: string) {
+      if (sql.includes('security_day_key')) return { rows: [{ day: utcDay(new Date()), wrapped }] };
+      if (hang) await new Promise(() => undefined);
+      throw new Error('the database is down');
+    } };
+    let t = Date.parse('2026-12-07T12:00:05Z');
+    const log = securityLog(fakeApp as never, db as never, k, () => t, MAX_REPEATS, { closeDeadlineMs: 20 });
+    const pages: LossReport[] = [];
+    log.onLoss((r) => { pages.push(r); });
+    const fail = async () => hooks.onResponse!({ id: 'l3', method: 'GET', routeOptions: { url: '/v1/feed' }, errorCode: null, plainHttp: false, securityOutcome: null, securityUser: null, session: null, ip: '10.0.0.1', headers: {}, log: fakeApp.log }, { statusCode: 500 });
+    for (let i = 0; i < 20; i++) { await fail(); await fail(); await log.idle(); t += 60_000; await log.report(); }
+    expect(pages.map((p) => p.lost)).toEqual([2, 30]); // minute 1, then minute 16 with the 15 since
+    // The last four minutes are not lost: a server that stops now pages them with what its shutdown loses.
+    hang = true;
+    await fail();
+    await hooks.onClose!();
+    expect(pages.map((p) => p.lost)).toEqual([2, 30, 9]);
+    expect(pages.reduce((n, p) => n + p.lost, 0)).toBe(log.stats().lost);
+    expect(LOSS_PAGE_EVERY_MS).toBe(15 * 60_000);
   });
   it('a released count row shed again is not counted as shed twice (slice 6 recheck, nit 2)', async () => {
     const hooks: Record<string, (...a: unknown[]) => Promise<void>> = {};

@@ -27,7 +27,6 @@ import { plainHttp } from '../../domain/transport.ts';
 import { securityTxt } from '../../domain/disclosure.ts';
 import { localKms } from '../adapters/kms/localKms.ts';
 import { securityLog } from './securityLog.ts';
-import { utcDay } from '../../domain/securityEvents.ts';
 
 const DB_ERRORS: Record<string, [number, ErrorCode]> = {
   EC001: [404, 'DRAFT_NOT_FOUND'], EC002: [409, 'GHOST_MODE'], EC004: [404, 'NO_SUCH_PERSON'], EC005: [409, 'CIRCLE_FULL'], EC006: [404, 'NOT_FOUND'],
@@ -86,14 +85,16 @@ export function buildServer(opts: Options) {
   /* Slice 6 recheck, S6R-M1: a rate bucket names an address (an IPv4 address, an IPv6 /64 or /48) only as a keyed MAC,
      never a plain hash, since the address space is small enough to hash every value (a carrier's /48s in 80 ms).
      Bucket names: HMAC-SHA-256 under a key derived once from the KMS (rows live two windows; PURGE_RATE). The /48 log
-     line's tag: a MAC under that UTC day's KMS key, so a line can be matched with others of the same day only, and
-     with no key nothing at all (Google's and Meta's logging practice: keyed, rotating network identifiers). */
+     line's tag: an HMAC under the security log's own key of that UTC day (slice 6 recheck 2, S6R2-L1), so a line can
+     be matched with others of the same day only, and once that key is destroyed with the day's sealed addresses (ADR
+     0019, 180 days) with nothing, by anyone, the KMS holder included (Google's and Meta's logging practice: keyed
+     network identifiers whose keys rotate and are destroyed). */
   let bucketKey: Promise<Buffer> | null = null;
   const bucket = async (value: string): Promise<string> => {
     bucketKey ??= kms.mac('rate-bucket', 'v1').catch((e: unknown) => { bucketKey = null; throw e; });
     return createHmac('sha256', await bucketKey).update(value).digest('hex').slice(0, 24);
   };
-  const logTag = async (w: string, at: number): Promise<string> => (await kms.mac(`rate-log.${utcDay(new Date(at))}`, w)).toString('hex').slice(0, 16);
+  const logTag = async (w: string): Promise<string> => createHmac('sha256', (await app.securityLog.dayKey()).key).update(`rate-log|${w}`).digest('hex').slice(0, 16);
   const routes = collectRoutes(app);
   app.decorate('routeTable', routes);
 
@@ -131,11 +132,12 @@ export function buildServer(opts: Options) {
         // prefix that reaches the tier shows up (slice 6 review, S6-L3). The line carries a day-keyed tag, never the
         // prefix or its bucket name (S6R-M1); the window is the server's clock, the one tests can set (nit 5).
         refused = true; wideRefusals++;
-        const now = clock(), window = Math.floor(now / (secs * 1000));
+        const window = Math.floor(clock() / (secs * 1000));
         if (wideSeen.get(w) !== window) {
           if (wideSeen.size >= WIDE_SEEN_MAX) wideSeen.clear();
           wideSeen.set(w, window);
-          req.log.warn({ tag: await logTag(w, now), limit: max * wideFactor, secs }, 'rate limit: a /48 reached its shared limit');
+          // With no key the line goes out without its tag, and the client still gets its 429.
+          req.log.warn({ tag: await logTag(w).catch(() => null), limit: max * wideFactor, secs }, 'rate limit: a /48 reached its shared limit');
         }
       }
     }
