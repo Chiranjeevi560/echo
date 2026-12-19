@@ -1,5 +1,6 @@
-import type { AdExchangePort, AiInferencePort, Bid, IdClaims, OAuthProviderPort, ObjectStoragePort, PushMessage, PushNotificationPort } from '../../../application/ports.ts';
-import { STORAGE_KEY } from '../../../application/ports.ts';
+import type { AdExchangePort, AiInferencePort, Bid, IdClaims, InboundMailPort, MailKeysPort, OAuthProviderPort, ObjectStoragePort, PushMessage, PushNotificationPort } from '../../../application/ports.ts';
+import { MailKeyError, STORAGE_KEY } from '../../../application/ports.ts';
+import { MAX_MAIL } from '../../../domain/mime.ts';
 
 // In-memory adapters. They pass the same contract tests as the real ones (apps/api/test/ports.test.ts) and run the
 // system without network access in development and tests.
@@ -60,4 +61,27 @@ export function memoryOAuth(issuer = 'https://idp.test'): OAuthProviderPort & { 
 
 export function memoryExchange(bids: readonly Bid[]): AdExchangePort {
   return { async bid(req) { return bids.filter((b) => b.priceMinor >= req.floorMinor); } };
+}
+
+/** Mail keys known in advance: every other name has none. `down` names do not answer. */
+export function memoryMailKeys(records: ReadonlyMap<string, string>, down: ReadonlySet<string> = new Set()): MailKeysPort & { asked: string[] } {
+  const asked: string[] = [];
+  return { asked, async txt(name) {
+    asked.push(name);
+    if (down.has(name)) throw new MailKeyError(false, 'ETIMEOUT');
+    const r = records.get(name);
+    if (r === undefined) throw new MailKeyError(true, 'ENOTFOUND');
+    return [[r]];
+  } };
+}
+
+export function memoryInbox(): InboundMailPort {
+  const mail = new Map<string, { raw: Uint8Array; at: Date }>();
+  let n = 0;
+  return {
+    async deliver(raw, at) { if (raw.length > MAX_MAIL) throw new Error('mail too large'); mail.set(String(++n), { raw: Uint8Array.from(raw), at }); },
+    async waiting(limit) { return [...mail].map(([id, m]) => ({ id, at: m.at })).sort((a, b) => a.at.getTime() - b.at.getTime()).slice(0, limit); },
+    async read(id) { const m = mail.get(id); return m ? Uint8Array.from(m.raw) : null; },
+    async discard(id) { mail.delete(id); },
+  };
 }

@@ -2877,3 +2877,31 @@ candidates one verdict, the Mediums first, with a failing test before each fix.
 - A person can still post a false play on a watched host with their own extension token; a provider's play history settles
   it later.
 - The same shard has taken 24.6 and 34.9 minutes on different runners, so the 40-minute budget needs watching.
+
+## 2026-12-19 — Wave 5A, slice 7, Part B: the real-sender rule for forwarded receipts (IN-01 to IN-03)
+
+**Asked.** BACKLOG item 2 and ADR 0026 decision 7, with a negative test for every refusal.
+
+**Done**
+- `domain/realSender.ts` (who sent it), `domain/mime.ts` (a strict parser), `application/inboundMail.ts` (judge, then
+  delete), and the adapters for signatures, DNS keys and the inbox, each port with a fake on the same contract tests.
+  ADR 0034 holds the decisions.
+- `mailauth` 8.2.1 (MIT) checks the signatures, in its strict mode.
+- D05-22 moves from NOT_STARTED to PARTIAL. Its remainder is in the matrix row.
+
+**Checked**
+- `apps/api/test/inbound-mail.test.ts`: 33 tests, with mail signed by keys made in the test. They cover a spoofed
+  `zomato.com` mail signed by another domain, SPF alone, a forged results line, an untrusted or forged ARC seal, a hand
+  forward, a changed mail, partial, expired, SHA-1, short-key and test-key signatures, and each parser limit.
+- Filtered `npm run mutate`: 49 of 49 planted bugs caught. 921 are defined, 0 stale.
+- GATES_B
+
+**Went wrong**
+- One test failed at first because its fixture replaced the `@` in the address, not the one in the body. One assertion
+  accepted either answer, so it proved nothing; it was removed.
+
+**Open**
+- Nothing calls this in production yet (see the D05-22 row).
+- A receipt with a PDF attached is refused whole, as ADR 0026 says. If real receipts carry PDFs, the product owner should
+  look at that rule again.
+- Each listed domain must be checked against a real receipt. District is left out until its sending domain is known.

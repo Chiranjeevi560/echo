@@ -1,6 +1,8 @@
 // Ports: what the application needs from the outside world, with no vendor types (ADR 0006, D01-05).
 // Each has a real adapter in infrastructure/adapters and an in-memory one that passes the same contract tests.
 
+import type { MailProof } from '../domain/realSender.ts';
+
 /** A query runner: a connection, a transaction, or a pool. */
 export interface Sql {
   query<R = any>(text: string, params?: unknown[]): Promise<{ rows: R[]; rowCount: number | null }>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -64,6 +66,22 @@ export interface KmsPort {
   unwrap(wrapped: Buffer): Promise<Buffer>;
   /** HMAC-SHA-256 of `data` under the key for `purpose` (32 bytes). */
   mac(purpose: string, data: string): Promise<Buffer>;
+}
+/** The public keys mail is signed with: the TXT records of a DNS name. Throws a MailKeyError when they cannot be had. */
+export interface MailKeysPort { txt(name: string): Promise<string[][]> }
+/** `missing`: the name surely has no key. Otherwise the answer did not come, and may later. */
+export class MailKeyError extends Error {
+  readonly missing: boolean; readonly code: string;
+  constructor(missing: boolean, code: string) { super(code); this.missing = missing; this.code = code; }
+}
+/** What the signatures in a mail prove, at a given time. */
+export interface MailProofPort { prove(raw: Uint8Array, at: Date): Promise<MailProof> }
+/** Mail that arrived and was not read yet. Whatever receives live mail (external: a mail provider) calls deliver. */
+export interface InboundMailPort {
+  deliver(raw: Uint8Array, at: Date): Promise<void>;
+  /** The oldest first. */ waiting(limit: number): Promise<{ id: string; at: Date }[]>;
+  read(id: string): Promise<Uint8Array | null>;
+  discard(id: string): Promise<void>;
 }
 /** One page to the person on call (LR-03, D12-14). */
 export interface Page { rule: string; severity: 'page' | 'notify'; summary: string; count: number; from: Date; to: Date; onCall: string; runbook: string;

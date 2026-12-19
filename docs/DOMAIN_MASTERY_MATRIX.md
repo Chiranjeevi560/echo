@@ -29,7 +29,7 @@ sprint (see `CLAUDE.md`). First audit: 2026-12-02, at commit `9c737b4` plus the 
 | D02 Native mobile craft and OS integration | 24 | 2 | 15 | 6 | 1 | 33 |
 | D03 Web, edge and browser extension | 16 | 12 | 1 | 1 | 2 | 78 |
 | D04 Data platform and storage | 15 | 12 | 0 | 3 | 0 | 80 |
-| D05 Telemetry, identity graph and feature store | 24 | 9 | 0 | 15 | 0 | 38 |
+| D05 Telemetry, identity graph and feature store | 24 | 9 | 1 | 14 | 0 | 39 |
 | D06 ML, taste graph, ranking and experimentation | 33 | 3 | 0 | 30 | 0 | 9 |
 | D07 Advertising and commercial intelligence | 39 | 3 | 0 | 35 | 1 | 8 |
 | D08 Security and cryptography | 24 | 13 | 1 | 7 | 3 | 56 |
@@ -40,7 +40,7 @@ sprint (see `CLAUDE.md`). First audit: 2026-12-02, at commit `9c737b4` plus the 
 | D13 Observability and dashboards | 12 | 2 | 3 | 7 | 0 | 27 |
 | D14 Discovery, growth, SEO, GEO and ASO | 15 | 0 | 0 | 15 | 0 | 0 |
 | D15 Store release, FinOps, i18n and readiness | 17 | 0 | 2 | 12 | 3 | 5 |
-| **All** | 338 | 101 | 34 | 188 | 15 | **36** |
+| **All** | 338 | 101 | 35 | 187 | 15 | **36** |
 <!-- scores:end -->
 
 ## Owner decisions
@@ -184,7 +184,7 @@ notification access versus automatic capture (ADR 0007).
 | D05-19 | Account linking | OAuth linking through a port with local fakes for YouTube (likes and subscriptions), Apple Music, Spotify, Reddit and Steam; tokens encrypted; one-tap revoke; `delete_me` clears tokens; stops in Ghost Mode; cross-user token access refused (tests) | NOT_STARTED | P2 | Added by ADR 0022 (2026-12-06). Gap: Wave 5A; real accounts and devices wait for the owner. |
 | D05-20 | History imports | Google Takeout, Meta "Download your information", Netflix viewing activity, Spotify and Letterboxd exports parsed into private drafts; size and zip-bomb limits; malformed files rejected with `{ error, message }`; raw file deleted after parsing (tests, including fuzzed files) | NOT_STARTED | P2 | Added by ADR 0022 (2026-12-06). Gap: Wave 5A; real accounts and devices wait for the owner. |
 | D05-21 | Proven public feeds | A public feed (Letterboxd diary) is read only after the person proves it is theirs with a one-time code in their profile; another person's feed is refused (test) | NOT_STARTED | P2 | Added by ADR 0022 (2026-12-06). Gap: Wave 5A; real accounts and devices wait for the owner. |
-| D05-22 | Forwarded receipts | A private, rotatable forwarding address per person; mail accepted only from the listed senders with a DKIM signature aligned to the sender's domain (RFC 7489; SPF alone never enough), an ARC chain (RFC 8617) counted only from an allowlisted sealer whose results show aligned DKIM, manual forwards refused, and safe MIME parsing (depth and size limits, attachments refused, HTML never rendered, remote content never fetched) (ADR 0026 decision 7); only draft fields kept (no address, payment or phone); raw email deleted at once; forwarding confirmation code shown; address and items cleared by `delete_me`; spoofed sender, unaligned DKIM, untrusted ARC sealer, manual forward, other person's address and oversized mail refused (tests, through a mail port with a local fake) | NOT_STARTED | P2 | Added by ADR 0022 decision 7 (2026-12-06). Gap: Wave 5A; real mail and devices wait for the owner. |
+| D05-22 | Forwarded receipts | A private, rotatable forwarding address per person; mail accepted only from the listed senders with a DKIM signature aligned to the sender's domain (RFC 7489; SPF alone never enough), an ARC chain (RFC 8617) counted only from an allowlisted sealer whose results show aligned DKIM, manual forwards refused, and safe MIME parsing (depth and size limits, attachments refused, HTML never rendered, remote content never fetched) (ADR 0026 decision 7); only draft fields kept (no address, payment or phone); raw email deleted at once; forwarding confirmation code shown; address and items cleared by `delete_me`; spoofed sender, unaligned DKIM, untrusted ARC sealer, manual forward, other person's address and oversized mail refused (tests, through a mail port with a local fake) | PARTIAL | P2 | Added by ADR 0022 decision 7 (2026-12-06). Gap: Wave 5A; real mail and devices wait for the owner. Wave 5A slice 7 (ADR 0034) built the real-sender rule (IN-01 to IN-03): `apps/api/test/inbound-mail.test.ts`, a test for each refusal. Not started: the private rotatable address, the draft fields, the confirmation code, export and `delete_me`, a mail provider, and a check of each listed domain against a real receipt. |
 | D05-23 | Android notification allowlist | Notifications are read only from allowlisted apps and turned into drafts; every other notification (messages, one-time codes, banking) is dropped on the device and never stored or sent (tests on the parser and a device check by hand); behind the notification-access consent of ADR 0007 | NOT_STARTED | P2 | Added by ADR 0022 decision 7 (2026-12-06). Gap: Wave 5A; real mail and devices wait for the owner. |
 | D05-24 | Connect your apps and fun drafts | One screen turns each source on once and shows its way in and how to turn it off; each source has tested fun draft templates that never infer sensitive traits (D05-04, D09-02) and never shame (D09-24); drafts private until posted | NOT_STARTED | P2 | Added by ADR 0022 decision 7 (2026-12-06). Gap: Wave 5A; real mail and devices wait for the owner. |
 

@@ -134,7 +134,7 @@ many distinct subscribers share one /48 at the busiest minute of a busy cell. Se
 2. **The real-sender rule for forwarded receipts (IN-01 to IN-03).** D05-22 is built to ADR 0026 decision 7:
    aligned DKIM, no SPF-only pass, ARC only from an allowlisted sealer, manual forwards refused, safe MIME
    parsing. There is a negative test for each refusal, including a spoofed `zomato.com` mail signed by another
-   domain. The rest of the inbound gaps (IN-04 to IN-09) are built with their features.
+   domain. The rest of the inbound gaps (IN-04 to IN-09) are built with their features. **Built in slice 7 (ADR 0034).**
 3. **Keys and OAuth before any linked-account token is stored (KD-01, IN-04).** KMS envelope encryption through a
    port with a local fake (D08-22, from P3), and RFC 9700 for account linking (D08-23, from Wave 6).
 4. **The session-safety bundle (ID-01 to ID-04).**
