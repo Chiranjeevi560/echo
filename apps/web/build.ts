@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { build } from 'esbuild';
+import { extensionManifest, extensionOrigin } from '../extension/origin.ts';
 import { icon } from './icons.ts';
 import { writeReport } from '../../scripts/report.ts';
 
@@ -13,9 +14,11 @@ const BUILD = (() => { const h = createHash('sha256'); for (const f of readdirSy
 await build({ entryPoints: [at('src/app.ts'), at('src/sw.ts'), at('src/guard.ts')], outdir: at('dist'), bundle: true, minify: true, format: 'esm', target: 'es2022', define: { __BUILD__: JSON.stringify(BUILD) } });
 for (const f of ['index.html', 'terms.html', 'guidelines.html', 'delete-account.html', 'app.css', 'manifest.webmanifest', 'icon.svg']) cpSync(at(`src/${f}`), at(`dist/${f}`));
 for (const [name, size, mask] of [['icon-192.png', 192, false], ['icon-512.png', 512, false], ['icon-maskable-512.png', 512, true]] as const) writeFileSync(at(`dist/${name}`), icon(size, mask));
+const server = extensionOrigin(process.env);
 rmSync(at('../extension/dist'), { recursive: true, force: true });
-await build({ entryPoints: ['content', 'worker', 'options'].map((f) => at(`../extension/src/${f}.ts`)), outdir: at('../extension/dist'), bundle: true, minify: true, format: 'iife', target: 'es2022' });
-for (const f of ['manifest.json', 'options.html']) cpSync(at(`../extension/src/${f}`), at(`../extension/dist/${f}`));
+await build({ entryPoints: ['content', 'worker', 'options'].map((f) => at(`../extension/src/${f}.ts`)), outdir: at('../extension/dist'), bundle: true, minify: true, format: 'iife', target: 'es2022', define: { __SERVER__: JSON.stringify(server.origin) } });
+cpSync(at('../extension/src/options.html'), at('../extension/dist/options.html'));
+writeFileSync(at('../extension/dist/manifest.json'), extensionManifest(readFileSync(at('../extension/src/manifest.json'), 'utf8'), server));
 
 const kb = (f: string) => gzipSync(readFileSync(at(f))).length / 1024;
 const js = kb('dist/app.js'), guard = kb('dist/guard.js'), css = kb('dist/app.css'), ext = kb('../extension/dist/content.js');

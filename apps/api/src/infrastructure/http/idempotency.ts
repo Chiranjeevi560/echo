@@ -40,6 +40,8 @@ export function idempotency(app: FastifyInstance, db: DatabasePort, now: () => D
       return null;
     });
     if (held && 'reject' in held) throw new HttpError(held.reject === 'IDEMPOTENCY_REUSED' ? 422 : 409, held.reject);
+    // The event was logged when the request first ran; the stored answer is not another one (candidate 28).
+    if (held) req.securityOutcome = 'NONE';
     if (held) return rep.code(held.replay.status).header('idempotent-replayed', 'true').send(held.replay.response);
     req.idem = claim;
   });

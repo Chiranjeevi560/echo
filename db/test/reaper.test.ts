@@ -2,11 +2,12 @@
 // (Wave 5A, first backlog item: 29 servers and 1,372 folders were left after one local run).
 // Each case cleans up after itself even when the cleanup code under test is broken (the mutation runner breaks it on
 // purpose), so a mutated run cannot leak either.
-import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { newRoot, reap, stopServer, sweepStale } from './reaper.ts';
+import { newRoot, ours, reap, run, stopServer, sweepStale } from './reaper.ts';
 
 const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 const gone = async (pid: number) => { for (let i = 0; i < 200 && alive(pid); i++) await new Promise((r) => setTimeout(r, 25)); return !alive(pid); };
@@ -46,6 +47,29 @@ describe('test Postgres cleanup', () => {
     }
   }, 60_000);
 
+  // CI run 50521898493: an initdb left by a test run that stopped early was still writing while its folder was deleted.
+  it('a command is over only when all it started is over: what it left running is stopped, even if it ignores SIGTERM', async () => {
+    const root = newRoot(), file = join(root, 'pid');
+    let pid = 0;
+    try {
+      const left = "process.on('SIGTERM', () => {}); require('fs').writeFileSync(process.env.PID_FILE, String(process.pid)); setInterval(() => {}, 1000)";
+      const { status } = await run('sh', ['-c', 'node -e "$LEFT" & while [ ! -s "$PID_FILE" ]; do sleep 0.05; done; exit 3'], { env: { ...process.env, LEFT: left, PID_FILE: file } });
+      pid = Number(readFileSync(file, 'utf8'));
+      expect([status, alive(pid)]).toEqual([3, false]);
+    } finally { kill(pid); rmSync(root, { recursive: true, force: true }); }
+  }, 30_000);
+  it('reap stops the children an inner runner left before it deletes their folder, and no process that only has a child\'s old number', async () => {
+    const outer = newRoot(), inner = newRoot(), other = spawn('sleep', ['30'], { detached: true });
+    const c = spawn('sh', ['-c', 'while :; do mkdir -p "$INNER/echopg-x/d"; date > "$INNER/echopg-x/d/f$(date +%s)$$"; rm -f "$INNER/echopg-x/d/"*; date > "$INNER/echopg-x/d/f"; done'], { detached: true, stdio: 'ignore', env: { ...process.env, INNER: inner } });
+    try {
+      const started = spawnSync('ps', ['-o', 'lstart=', '-p', String(c.pid)], { encoding: 'utf8' }).stdout.trim();
+      writeFileSync(join(inner, 'children.json'), JSON.stringify([{ pid: c.pid, started }, { pid: other.pid, started: 'another time' }]));
+      writeFileSync(join(outer, `${inner.split('/').at(-1)}.root`), inner);
+      await new Promise((r) => setTimeout(r, 200));
+      reap(outer);
+      expect([await gone(c.pid!), alive(other.pid!), existsSync(inner)]).toEqual([true, true, false]);
+    } finally { kill(c.pid); kill(other.pid); for (const r of [inner, outer]) rmSync(r, { recursive: true, force: true }); }
+  }, 30_000);
   it('reap never signals a process that does not serve the named data folder', () => {
     const root = newRoot();
     const other = spawn('sleep', ['30']);
@@ -209,6 +233,42 @@ describe('a runner killed outright', () => {
       writeFileSync(join(root, 'current.json'), JSON.stringify({ file, original: 'original', mutant: 'mutant' }));
       expect(sweepStale(base)).toEqual({ swept: [root], restored: [file], kept: [] });
       expect(readFileSync(file, 'utf8')).toBe('original');
+    } finally { rmSync(base, { recursive: true, force: true }); }
+  });
+});
+
+describe('roots that are not ours (Claude Security candidates 17, 18 and 44)', () => {
+  const planted = (mode: number) => {
+    const base = mkdtempSync(join(tmpdir(), 'er-base-')), root = join(base, 'er-zz'), mine = join(base, 'mine'), file = join(base, 'config.ts');
+    mkdirSync(root); mkdirSync(mine); writeFileSync(join(mine, 'work.txt'), 'uncommitted'); writeFileSync(file, 'now');
+    const victim = spawn('sleep', ['60'], { detached: true, stdio: 'ignore' });
+    writeFileSync(join(root, 'owner.json'), JSON.stringify({ pid: 999_999, started: 'x' }));
+    writeFileSync(join(root, 'a.root'), mine);
+    writeFileSync(join(root, 'current.json'), JSON.stringify({ file, original: 'planted', mutant: 'now' }));
+    writeFileSync(join(root, 'children.json'), JSON.stringify([{ pid: victim.pid, started: spawnSync('ps', ['-o', 'lstart=', '-p', String(victim.pid)], { encoding: 'utf8' }).stdout.trim() }]));
+    chmodSync(root, mode);
+    return { base, root, mine, file, victim };
+  };
+  it('a root others can open is left alone: nothing it names is deleted, rewritten or stopped', async () => {
+    const p = planted(0o777);
+    try {
+      expect(sweepStale(p.base)).toEqual({ swept: [], restored: [], kept: [] });
+      await new Promise((r) => setTimeout(r, 100));
+      expect([existsSync(join(p.mine, 'work.txt')), readFileSync(p.file, 'utf8'), p.victim.exitCode, p.victim.signalCode]).toEqual([true, 'now', null, null]);
+    } finally { p.victim.kill('SIGKILL'); rmSync(p.base, { recursive: true, force: true }); }
+  });
+  it('even in our own root, a link leads only to the root it is named after', () => {
+    const p = planted(0o700);
+    try {
+      expect(sweepStale(p.base).swept).toEqual([p.root]);
+      expect(readFileSync(join(p.mine, 'work.txt'), 'utf8')).toBe('uncommitted');
+    } finally { p.victim.kill('SIGKILL'); rmSync(p.base, { recursive: true, force: true }); }
+  });
+  it('a link in place of a root, and a file, are not roots', () => {
+    const base = mkdtempSync(join(tmpdir(), 'er-base-'));
+    try {
+      mkdirSync(join(base, 'real'), { mode: 0o700 }); symlinkSync(join(base, 'real'), join(base, 'er-link')); writeFileSync(join(base, 'er-file'), '', { mode: 0o600 });
+      expect([ours(join(base, 'real')), ours(join(base, 'er-link')), ours(join(base, 'er-file')), ours(join(base, 'none'))]).toEqual([true, false, false, false]);
     } finally { rmSync(base, { recursive: true, force: true }); }
   });
 });

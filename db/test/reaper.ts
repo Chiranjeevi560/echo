@@ -8,9 +8,9 @@
    every root whose owner is gone: it stops the children, puts the original file back, and reaps the root (review of
    Wave 5A slices 1 to 3, M4; the pattern of Bazel's sandbox sweep and Stryker's sandbox folder). */
 import { spawn, spawnSync, type SpawnOptions } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 
 export const PG_ROOT_ENV = 'ECHO_PG_ROOT';
 /** Where startPg makes its folders: the runner's private root when one is set, else the system temp folder. */
@@ -22,6 +22,10 @@ const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catc
 const startedAt = (pid: number) => spawnSync('ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8' }).stdout?.trim() ?? '';
 /** The same process that was recorded: alive, and started when it was recorded as starting. */
 const same = (p: { pid: number; started: string }) => alive(p.pid) && startedAt(p.pid) === p.started;
+/** A root is believed only when it is ours: a real folder, owned by this user, closed to everyone else, as mkdtemp makes
+ *  them. The temp folder of a shared machine also holds what other people put there, and a root's records say which
+ *  files to write, folders to delete and processes to stop (scan candidates 17, 18 and 44; ssh judges ~/.ssh the same way). */
+export const ours = (dir: string): boolean => { try { const s = lstatSync(dir); return s.isDirectory() && s.uid === process.getuid!() && (s.mode & 0o077) === 0; } catch { return false; } };
 /** Written whole or not at all, so a kill mid-write never leaves half a record. */
 const writeWhole = (path: string, text: string) => { writeFileSync(`${path}.tmp`, text); renameSync(`${path}.tmp`, path); };
 const readJson = <T>(path: string): T | null => { try { return JSON.parse(readFileSync(path, 'utf8')) as T; } catch { return null; } };
@@ -57,6 +61,23 @@ export function newRoot(prefix = 'er-'): string {
   return root;
 }
 
+/** Stops a whole process group and returns once it is gone: SIGTERM, two seconds, then SIGKILL. */
+/** A process that has ended but whose parent has not collected it yet (state Z) is over, though Linux still lets it be
+ *  signalled. When `ps` gives no answer the group counts as running. */
+const groupAlive = (pid: number) => {
+  const all = spawnSync('ps', ['-A', '-o', 'pgid=,stat='], { encoding: 'utf8' }).stdout;
+  return !all || all.split('\n').some((l) => { const [group, state] = l.trim().split(/\s+/); return Number(group) === pid && !state!.startsWith('Z'); });
+};
+function stopGroup(pid: number): void {
+  for (const [signal, waits] of [['SIGTERM', 40], ['SIGKILL', 100]] as const) {
+    try { process.kill(-pid, signal); } catch { return; } // no such group: it is over
+    for (let i = 0; i < waits && groupAlive(pid); i++) pause(50);
+  }
+}
+/** Stops the children a runner recorded in `root`, with all they started. A number now held by another process is left
+ *  alone; one whose leader has ended may still have its group. */
+const stopKids = (root: string) => { for (const k of readJson<{ pid: number; started: string }[]>(join(root, KIDS)) ?? []) if (!alive(k.pid) || same(k)) stopGroup(k.pid); };
+
 /** Stops every server under `root`, and under every root it links to, and removes them all. Never call it on the
  *  shared temp folder. */
 export function reap(root: string, seen = new Set<string>()): { stopped: number; removed: number } {
@@ -69,6 +90,9 @@ export function reap(root: string, seen = new Set<string>()): { stopped: number;
       if (e.isDirectory()) stopAll(join(dir, e.name));
       else if (e.name.endsWith('.root')) {
         const inner = readFileSync(join(dir, e.name), 'utf8');
+        // A link leads only to the root it is named after, beside this one, and only when that is ours.
+        if (`${basename(inner)}.root` !== e.name || dirname(inner) !== dirname(root) || !ours(inner)) continue;
+        stopKids(inner); // what still writes there would put files back while they are deleted
         const r = reap(inner, seen);
         stopped += r.stopped;
         rmSync(inner, { recursive: true, force: true });
@@ -96,7 +120,8 @@ export function run(cmd: string, args: string[], opts: SpawnOptions & { capture?
     c.stderr?.on('data', (d) => { out += d; });
     if (c.pid) { children.add(c.pid); childStarts.set(c.pid, startedAt(c.pid)); recordChildren(); }
     const done = () => { if (c.pid) { children.delete(c.pid); childStarts.delete(c.pid); recordChildren(); } };
-    c.on('close', (status) => { done(); resolve({ status, out }); });
+    // A test run that stops early leaves processes behind (an initdb half way): they go before anything is cleaned up.
+    c.on('close', (status) => { if (c.pid) stopGroup(c.pid); done(); resolve({ status, out }); });
     c.on('error', () => { done(); resolve({ status: null, out }); });
   });
 }
@@ -149,7 +174,7 @@ export async function tryMutant(root: string, file: string, original: string, mu
  *  runner links to, are never touched. */
 export function sweepStale(dir = tmpdir()): { swept: string[]; restored: string[]; kept: string[] } {
   const out = { swept: [] as string[], restored: [] as string[], kept: [] as string[] };
-  const roots = readdirSync(dir).filter((e) => e.startsWith('er-')).map((e) => join(dir, e));
+  const roots = readdirSync(dir).filter((e) => e.startsWith('er-')).map((e) => join(dir, e)).filter(ours);
   const ownerOf = (root: string) => readJson<{ pid: number; started: string }>(join(root, OWNER));
   // A root that a live runner links to (a nested runner) is that runner's to reap, so it is left alone.
   const linked = new Set(roots.filter((r) => { const o = ownerOf(r); return o && same(o); })
@@ -157,9 +182,7 @@ export function sweepStale(dir = tmpdir()): { swept: string[]; restored: string[
   for (const root of roots) {
     const owner = ownerOf(root);
     if (!owner || same(owner) || linked.has(root)) continue;
-    for (const k of readJson<{ pid: number; started: string }[]>(join(root, KIDS)) ?? []) {
-      if (same(k)) { try { process.kill(-k.pid, 'SIGKILL'); } catch { /* already gone */ } }
-    }
+    stopKids(root);
     const journal = readJson<Journal>(join(root, JOURNAL));
     const r = restoreMutant(root);
     if (r === 'restored') out.restored.push(journal!.file);

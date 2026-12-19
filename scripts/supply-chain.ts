@@ -9,6 +9,7 @@
      (a person merges every update after CI), and every action is pinned to a full commit SHA (OpenSSF Scorecard,
      Pinned-Dependencies; GitHub's security hardening guide for Actions). */
 import { globSync, readFileSync } from 'node:fs';
+import { load } from 'js-yaml';
 
 export interface Policy { licences: Record<string, string>; installScripts: Record<string, string> }
 interface Pkg { license?: string | { type?: string }; hasInstallScript?: boolean; link?: boolean; version?: string }
@@ -52,47 +53,42 @@ export function updateErrors(dependabot: string, workflows: Record<string, strin
   return errors;
 }
 /** The check names a workflow's jobs post: each job's name, or its id when it has none, with a `${{ matrix.key }}` in
- *  the name expanded from the job's own strategy block (flow or block style). A name whose matrix values cannot be read
- *  comes back as null, so a caller can refuse what it cannot judge. */
+ *  the name expanded from the job's own matrix. Read with a YAML 1.2 parser, as GitHub does, so quoting, indentation,
+ *  flow style, folded text and aliases change nothing (slice 6 recheck 2, S6R2-L2). A name this cannot work out is
+ *  null, for the caller to refuse; a file that is not a workflow throws. */
 export function jobNames(src: string): (string | null)[] {
-  const lines = src.split('\n'), start = lines.indexOf('jobs:'), out: (string | null)[] = [];
-  if (start < 0) return out;
-  for (let i = start + 1; i < lines.length;) {
-    const id = /^ {2}([A-Za-z0-9_-]+):\s*(#.*)?$/.exec(lines[i]!);
-    if (!id) { if (/^\S/.test(lines[i]!)) break; i++; continue; }
-    let j = i + 1;
-    while (j < lines.length && !/^ {0,2}\S/.test(lines[j]!)) j++;
-    const block = lines.slice(i + 1, j), unquote = (v: string) => v.trim().replace(/^(['"])(.*)\1$/, '$2');
-    const raw = block.map((l) => /^ {4}name:\s*(.+?)\s*$/.exec(l)?.[1]).find((v) => v !== undefined);
-    const name = raw === undefined ? id[1]! : unquote(raw);
+  const isMap = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+  const doc = load(src);
+  if (!isMap(doc) || !isMap(doc.jobs)) throw new Error('jobs is not a map');
+  // Any other expression in a name (`${{ format(...) }}`, a second matrix key) is evaluated by GitHub, not here, so
+  // its check name is unknown: null (slice 6 recheck, S6R-L2).
+  const unread = (n: string) => (n.includes('${{') ? null : n);
+  return Object.entries(doc.jobs).flatMap(([id, job]): (string | null)[] => {
+    if (!isMap(job)) return [null];
+    const name = job.name ?? id, matrix = isMap(job.strategy) ? job.strategy.matrix : undefined;
+    if (typeof name !== 'string') return [null];
+    if (matrix === undefined) return [unread(name)];
+    // With a matrix, GitHub adds the values to a name that does not use them ("Analyze" posts "Analyze (actions)").
     const t = /\$\{\{\s*matrix\.([A-Za-z0-9_-]+)\s*\}\}/.exec(name);
-    // Any other expression in a name (`${{ format(...) }}`, a second matrix key) is evaluated by GitHub, not here, so
-    // its check name is unknown: null, refused by the caller (slice 6 recheck, S6R-L2).
-    const unread = (n: string) => (n.includes('${{') ? null : n);
-    if (!t) out.push(unread(name));
-    else {
-      const s0 = block.findIndex((l) => /^ {4}strategy:/.test(l));
-      let s1 = s0 + 1;
-      while (s0 >= 0 && s1 < block.length && !/^ {0,4}\S/.test(block[s1]!)) s1++;
-      const strategy = s0 >= 0 ? block.slice(s0, s1).join('\n') : '';
-      const values: string[] = [];
-      for (const m of strategy.matchAll(new RegExp(`(?:^|[{,\\s])${t[1]}:[ \\t]*(\\[[^\\]]*\\]|[^,}\\n]+)`, 'g')))
-        values.push(...(m[1]!.startsWith('[') ? m[1]!.slice(1, -1).split(',') : [m[1]!]).map(unquote).filter(Boolean));
-      if (!values.length) out.push(null);
-      for (const v of values) out.push(unread(name.replace(t[0], v)));
-    }
-    i = j;
-  }
-  return out;
+    if (!t || !isMap(matrix)) return [null];
+    const listed = matrix[t[1]!], included = Array.isArray(matrix.include) ? matrix.include : [];
+    const values = [...(Array.isArray(listed) ? listed : []), ...included.filter(isMap).map((i) => i[t[1]!]).filter((v) => v !== undefined)];
+    if (!values.length || (listed !== undefined && !Array.isArray(listed))) return [null];
+    return values.map((v) => (typeof v === 'string' ? unread(name.replace(t[0], () => v)) : null));
+  });
 }
 /** Slice 6 review, S6-L4: a required check of the ruleset must be posted by exactly one job in all the workflows, so a
  *  pull request cannot add a second workflow with a job of the same name that passes in the gate's place. A job whose
  *  name this cannot read is refused, never assumed harmless. */
 export function requiredCheckErrors(required: string[], workflows: Record<string, string>): string[] {
   const errors: string[] = [], where = new Map<string, string[]>();
-  for (const [f, src] of Object.entries(workflows)) for (const n of jobNames(src)) {
-    if (n === null) { errors.push(`${f}: a job's name holds an expression this check cannot read`); continue; }
-    where.set(n, [...(where.get(n) ?? []), f]);
+  for (const [f, src] of Object.entries(workflows)) {
+    let names: (string | null)[];
+    try { names = jobNames(src); } catch (e) { errors.push(`${f}: not a workflow this check can read: ${(e as Error).message.split('\n')[0]}`); continue; }
+    for (const n of names) {
+      if (n === null) { errors.push(`${f}: a job's name is one this check cannot read`); continue; }
+      where.set(n, [...(where.get(n) ?? []), f]);
+    }
   }
   for (const c of required) {
     const at = where.get(c) ?? [];

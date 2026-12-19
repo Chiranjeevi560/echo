@@ -65,7 +65,7 @@ export function authRoutes(app: FastifyInstance, { db, passkeys, oidc, origin, d
     await db.query('SELECT app.refresh_auth($1,$2)', [s.tokenHash, s.userId]);
     return { ok: true };
   });
-  app.post('/v1/auth/logout', async (req, rep) => {
+  app.post('/v1/auth/logout', { config: { extension: true } }, async (req, rep) => {
     await db.query('SELECT app.end_session($1)', [session(req).tokenHash]);
     setCookie(rep, SESSION_COOKIE, '', 0);
     return { ok: true };
@@ -123,7 +123,7 @@ export function authRoutes(app: FastifyInstance, { db, passkeys, oidc, origin, d
       await begin(rep, 'OAUTH', f);
       return rep.redirect(oidc.authorizationUrl({ state: f.state, nonce: f.nonce, codeChallenge: hash(f.verifier).toString('base64url'), redirectUri: redirect, forceLogin: stepUp !== null }), 303);
     });
-    app.get<{ Querystring: { code?: string; state?: string } }>('/v1/auth/oauth/callback', { config: pub }, async (req, rep) => {
+    app.get<{ Querystring: { code?: string; state?: string } }>('/v1/auth/oauth/callback', { config: pub, exposeHeadRoute: false }, async (req, rep) => {
       const f = await take<Flow>(req, rep, 'OAUTH');
       // The route's own outcome names the event (review of slice 2, L1): a step-up is not a sign-in, and a first-time
       // identity sent to finish signing up has signed no one in (its sign-up is logged by /v1/auth/oauth/finish).
@@ -131,6 +131,9 @@ export function authRoutes(app: FastifyInstance, { db, passkeys, oidc, origin, d
       if (!req.query.code || req.query.state !== f.state) throw new HttpError(400, 'OAUTH_REJECTED');
       const claims = await oidc.exchange(req.query.code, f.verifier, redirect);
       if (!claims || claims.nonce !== f.nonce) throw new HttpError(400, 'OAUTH_REJECTED');
+      // When the provider last saw the person prove who they are; with no such time, long ago. It decides whether this
+      // session counts as freshly confirmed (candidate 22).
+      const authTime = claims.authTime ?? 0;
       const known = (await db.query('SELECT app.find_identity($1,$2) id', [oidc.issuer, claims.subject])).rows[0]!.id;
       if (f.stepUp !== null) {
         const s = session(req);
@@ -142,20 +145,20 @@ export function authRoutes(app: FastifyInstance, { db, passkeys, oidc, origin, d
         return rep.redirect('/#you', 303);
       }
       if (known === null) {
-        await begin(rep, 'PENDING', { issuer: oidc.issuer, subject: claims.subject });
+        await begin(rep, 'PENDING', { issuer: oidc.issuer, subject: claims.subject, authTime });
         req.securityOutcome = 'NONE';
         return rep.redirect('/#finish', 303);
       }
-      await startSession(db, rep, Number(known));
+      await startSession(db, rep, Number(known), new Date(authTime * 1000));
       return rep.redirect('/', 303);
     });
     app.post<{ Body: Signup }>('/v1/auth/oauth/finish', { config: pub, schema: { body: body(SIGNUP_REQUIRED, SIGNUP) } }, async (req, rep) => {
       if ((await db.query('SELECT app.handle_taken($1) t', [req.body.handle])).rows[0].t) throw new HttpError(409, 'HANDLE_TAKEN');
-      const f = await take<{ issuer: string; subject: string }>(req, rep, 'PENDING');
+      const f = await take<{ issuer: string; subject: string; authTime: number }>(req, rep, 'PENDING');
       await db.transaction(async (c) => {
         const u = await createUser(c, req.body);
         await c.query('SELECT app.add_identity($1,$2,$3)', [f.issuer, f.subject, u]);
-        await startSession(c, rep, u);
+        await startSession(c, rep, u, new Date(f.authTime * 1000));
       });
       return { ok: true };
     });

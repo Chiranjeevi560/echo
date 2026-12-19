@@ -34,7 +34,7 @@ beforeAll(async () => {
   const port = (idp.server.address() as { port: number }).port;
   db = startPg(); await db.migrate(); pool = db.pool('echo_api'); owner = db.pool('owner');
   const base = `http://localhost:${port}`;
-  app = buildServer({ pool, origin: ORIGIN, now: () => clock, devAuth: true, trustProxy: true, limits: { auth: BIG, capture: BIG, write: BIG, read: BIG, account: BIG, message: BIG, report: BIG, social: BIG, privacy: BIG, publish: BIG },
+  app = buildServer({ pool, origin: ORIGIN, now: () => clock, devAuth: true, trustProxy: ['127.0.0.1'], limits: { auth: BIG, capture: BIG, write: BIG, read: BIG, account: BIG, message: BIG, report: BIG, social: BIG, privacy: BIG, publish: BIG },
     oauth: { issuer: base, clientId: 'client', authorizationEndpoint: `${base}/authorize`, tokenEndpoint: `${base}/token`, jwksUri: `${base}/jwks` } });
 }, 60_000);
 afterAll(async () => { await app?.close(); await idp?.close(); await pool?.end(); await owner?.end(); db?.stop(); });
@@ -235,7 +235,7 @@ describe('sessions', () => {
   it('an extension token can only capture and send events, and never feeds ads', async () => {
     const a = await user({ taste: true, ads: true });
     const token = (await call('POST', '/v1/extension/token', a.ck)).body.token, h = { authorization: `Bearer ${token}`, origin: 'chrome-extension://abc' };
-    expect((await call('POST', '/v1/capture', {}, { url: 'https://youtu.be/abcdef1', title: 'V' }, h)).status).toBe(200);
+    expect((await call('POST', '/v1/capture', {}, { url: 'https://www.youtube.com/watch?v=abcdef1', title: 'V' }, h)).status).toBe(200);
     expect((await call('POST', '/v1/events', {}, { events: [ev({ type: 'REPLAY' })] }, h)).status).toBe(200);
     expect((await stored(a)).map((x) => [x.source, x.ads_eligible])).toEqual([['EXTENSION', false]]);
     expect((await call('GET', '/v1/log', a.ck)).body.items[0].proof).toBe('VERIFIED');
@@ -295,6 +295,14 @@ describe('OAuth PKCE', () => {
     expect(r.headers.location).toBe('/');
     expect(await logged(r)).toBe('SIGN_IN');
     expect((await call('GET', '/v1/me', { [S]: r.cookies[S]! })).body.userId).toBe((await call('GET', '/v1/me', ck)).body.userId);
+  });
+  it('a session is as fresh as the sign-in at the provider, not as the click here; none said is not fresh (scan candidate 22)', async () => {
+    await signUp('s22');
+    for (const [auth_time, fresh] of [[Math.floor(Date.now() / 1000) - 3600, false], [undefined, false], [Math.floor(Date.now() / 1000) - 10, true]] as const) {
+      const s = await start(); reset({ sub: 's22', nonce: s.p.get('nonce'), auth_time });
+      const r = await back(s.flow, s.p.get('state')!);
+      expect([auth_time, (await call('GET', '/v1/me', { [S]: r.cookies[S]! })).body.fresh]).toEqual([auth_time, fresh]);
+    }
   });
   it.each([
     ['wrong state', {}, 'bad'], ['wrong nonce', { claims: { sub: 'a', nonce: 'zz' } }, ''], ['wrong key', { key: 'bad' }, ''], ['wrong audience', { aud: 'other' }, ''],
@@ -979,7 +987,7 @@ describe('the seven doors (D11-20)', () => {
     const wide = spawnSync(process.execPath, ['apps/api/src/main.ts'], { encoding: 'utf8', timeout: 20_000, env: { PATH: process.env.PATH!, NODE_ENV: 'production', ECHO_ORIGIN: ORIGIN,
       DATABASE_URL: 'postgresql://nobody@127.0.0.1:1/none', PORT: '0', ECHO_KMS_LOCAL_KEY: randomBytes(32).toString('base64url'), SECURITY_LOG_REGION: 'blr1', ECHO_WIDE_FACTOR: '1' } });
     expect([wide.status === 0, /ECHO_WIDE_FACTOR must be a whole number from 2 to 1024/.test(wide.stderr)]).toEqual([false, true]);
-    const proxied = buildServer({ pool, origin: ORIGIN, trustProxy: true, limits: { read: BIG, write: BIG, auth: BIG } });
+    const proxied = buildServer({ pool, origin: ORIGIN, trustProxy: ['127.0.0.1'], limits: { read: BIG, write: BIG, auth: BIG } });
     const get = await proxied.inject({ url: '/v1/me?x=1', headers: { 'x-forwarded-proto': 'http' } });
     expect([get.statusCode, get.headers.location]).toEqual([308, `${ORIGIN}/v1/me?x=1`]);
     const post = await proxied.inject({ method: 'POST', url: '/v1/auth/passkey/login/options', headers: { 'x-forwarded-proto': 'http', origin: ORIGIN } });

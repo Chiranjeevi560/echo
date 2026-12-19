@@ -24,10 +24,10 @@ import { idempotency } from './idempotency.ts';
 import { isGpc } from './kit.ts';
 import { collectRoutes } from './openapi.ts';
 import { plainHttp } from '../../domain/transport.ts';
+import { fromProxy } from './proxies.ts';
 import { securityTxt } from '../../domain/disclosure.ts';
 import { localKms } from '../adapters/kms/localKms.ts';
 import { securityLog } from './securityLog.ts';
-import { utcDay } from '../../domain/securityEvents.ts';
 
 const DB_ERRORS: Record<string, [number, ErrorCode]> = {
   EC001: [404, 'DRAFT_NOT_FOUND'], EC002: [409, 'GHOST_MODE'], EC004: [404, 'NO_SUCH_PERSON'], EC005: [409, 'CIRCLE_FULL'], EC006: [404, 'NOT_FOUND'],
@@ -52,14 +52,15 @@ const REQUEST_ID = /^[A-Za-z0-9._-]{8,64}$/;
 const POLICY = readFileSync(new URL('../../../../../SECURITY.md', import.meta.url), 'utf8');
 
 export function buildServer(opts: Options) {
-  const { pool, origin, limits = {}, trustProxy = false, webRoot, log, securityContact } = opts;
-  const db = pgDatabase(pool, opts.replica ?? null);
+  const { pool, origin, limits = {}, trustProxy = [], webRoot, log, securityContact } = opts;
+  const db = pgDatabase(pool, opts.replica ?? null), viaProxy = fromProxy(trustProxy);
   const app = Fastify({ bodyLimit: 16_384, logger: log ? { level: 'info', stream: log, serializers: LOG_SERIALIZERS } : false,
-    genReqId: (req) => { const h = req.headers['x-request-id']; return typeof h === 'string' && REQUEST_ID.test(h) ? h : randomUUID(); }, trustProxy: trustProxy ? (_addr: string, hop: number) => hop < 1 : false, ajv: { customOptions: { removeAdditional: false, coerceTypes: 'array' } } });
+    genReqId: (req) => { const h = req.headers['x-request-id']; return typeof h === 'string' && REQUEST_ID.test(h) ? h : randomUUID(); }, trustProxy: trustProxy.length ? (addr: string) => viaProxy(addr) : false, ajv: { customOptions: { removeAdditional: false, coerceTypes: 'array' } } });
   app.decorateRequest('session', null);
   app.decorateRequest('securityUser', null);
   app.decorateRequest('errorCode', null);
   app.decorateRequest('plainHttp', false);
+  app.decorateRequest('viaProxy', false);
   app.decorateRequest('securityOutcome', null);
   const kms = opts.kms ?? localKms();
   app.decorate('securityLog', securityLog(app, db, kms, () => (opts.now?.() ?? new Date()).getTime(), opts.securityRepeatsPerRow));
@@ -86,23 +87,26 @@ export function buildServer(opts: Options) {
   /* Slice 6 recheck, S6R-M1: a rate bucket names an address (an IPv4 address, an IPv6 /64 or /48) only as a keyed MAC,
      never a plain hash, since the address space is small enough to hash every value (a carrier's /48s in 80 ms).
      Bucket names: HMAC-SHA-256 under a key derived once from the KMS (rows live two windows; PURGE_RATE). The /48 log
-     line's tag: a MAC under that UTC day's KMS key, so a line can be matched with others of the same day only, and
-     with no key nothing at all (Google's and Meta's logging practice: keyed, rotating network identifiers). */
+     line's tag: an HMAC under the security log's own key of that UTC day (slice 6 recheck 2, S6R2-L1), so a line can
+     be matched with others of the same day only, and once that key is destroyed with the day's sealed addresses (ADR
+     0019, 180 days) with nothing, by anyone, the KMS holder included (Google's and Meta's logging practice: keyed
+     network identifiers whose keys rotate and are destroyed). */
   let bucketKey: Promise<Buffer> | null = null;
   const bucket = async (value: string): Promise<string> => {
     bucketKey ??= kms.mac('rate-bucket', 'v1').catch((e: unknown) => { bucketKey = null; throw e; });
     return createHmac('sha256', await bucketKey).update(value).digest('hex').slice(0, 24);
   };
-  const logTag = async (w: string, at: number): Promise<string> => (await kms.mac(`rate-log.${utcDay(new Date(at))}`, w)).toString('hex').slice(0, 16);
+  const logTag = async (w: string): Promise<string> => createHmac('sha256', (await app.securityLog.dayKey()).key).update(`rate-log|${w}`).digest('hex').slice(0, 16);
   const routes = collectRoutes(app);
   app.decorate('routeTable', routes);
 
   app.addHook('onRequest', async (req, rep) => {
     const cfg = req.routeOptions.config;
     rep.header('x-request-id', req.id);
+    req.viaProxy = viaProxy(req.socket.remoteAddress);
     // Behind a trusted proxy, a request that arrived over plain HTTP is sent to HTTPS (a read) or refused (a write: its
     // body already crossed the network in clear text). Probes come from inside and never carry the header (D11-20).
-    if (trustProxy && !cfg.probe && req.headers['x-forwarded-proto'] === 'http') {
+    if (req.viaProxy && !cfg.probe && req.headers['x-forwarded-proto'] === 'http') {
       const p = plainHttp(req.method, origin, req.url);
       if (p && 'redirect' in p) return rep.redirect(p.redirect, 308);
       if (p) { req.plainHttp = true; throw new HttpError(403, 'FORBIDDEN'); }
@@ -117,25 +121,42 @@ export function buildServer(opts: Options) {
       if (r && (r.kind !== 'WEB') === Boolean(bearer)) req.session = { userId: Number(r.user_id), sessionId: Number(r.session_id), kind: r.kind, fresh: r.fresh, tokenHash: hash(token) };
     }
     const write = req.method !== 'GET' && req.method !== 'HEAD';
+    // Cross-site forgery needs a browser carrying our cookie, and browsers always send Origin on such writes. A native
+    // app sends neither, so a write with no Origin is refused only when it carries a cookie. A read another site sent the
+    // browser to (Sec-Fetch-Site: cross-site) is refused too, as Google's resource isolation policy does, except at
+    // public routes (the sign-in provider sends people back there). What another site made the browser do, at any route, is
+    // not the person's doing: it is counted and logged by address, never as them (candidate 33).
+    const from = req.headers.origin;
+    const crossRead = !bearer && !write && req.session !== null && req.url !== '/share' && req.headers['sec-fetch-site'] === 'cross-site';
+    const forged = write ? !bearer && req.url !== '/share' && (from ? from !== origin : Boolean(req.headers.cookie)) : crossRead && !cfg.public;
+    if (forged || crossRead) req.session = null;
     const cls: RateClass = cfg.rate ?? (write ? 'write' : 'read');
     const [max, secs] = limits[cls] ?? LIMITS[cls];
-    const who = req.session ? `u${req.session.userId}` : `i${await bucket(clientKey(req.ip))}`;
+    // Signing in is limited by address even when the request carries a session (candidate 3): otherwise each account an
+    // attacker holds is one more allowance of guesses. An extension has its own allowance, so one cannot use up its
+    // person's (candidate 26).
+    const person = cfg.public && cls === 'auth' ? null : req.session;
+    const who = person ? `${person.kind === 'EXTENSION' ? 'x' : 'u'}${person.userId}` : `i${await bucket(clientKey(req.ip))}`;
     // A signed-out IPv6 client is also limited per /48, at WIDE_FACTOR times its own limit (N2-L1): one end site's
-    // 65,536 /64s are not 65,536 fresh buckets.
-    const wide = req.session ? null : wideKey(req.ip);
-    let refused = !(await db.query('SELECT app.rate_hit($1,$2,$3) ok', [`${cls}:${who}`, max, secs])).rows[0]!.ok;
-    if (!refused && wide !== null) {
+    // 65,536 /64s are not 65,536 fresh buckets. The /48 is judged first, so a refused one adds no rows (candidate 13).
+    const wide = person ? null : wideKey(req.ip);
+    let refused = false;
+    if (wide === null) refused = !(await db.query('SELECT app.rate_hit($1,$2,$3) ok', [`${cls}:${who}`, max, secs])).rows[0]!.ok;
+    else {
       const w = `${cls}:w${await bucket(wide)}`;
-      if (!(await db.query('SELECT app.rate_hit($1,$2,$3) ok', [w, max * wideFactor, secs])).rows[0]!.ok) {
+      const verdict = (await db.query('SELECT app.rate_hit_wide($1,$2,$3,$4,$5) v', [`${cls}:${who}`, max, w, max * wideFactor, secs])).rows[0]!.v as 'OK' | 'OWN' | 'WIDE';
+      refused = verdict === 'OWN';
+      if (verdict === 'WIDE') {
         // A refusal by the /48 tier alone is counted apart, and logged once per /48 and window, so a shared carrier
         // prefix that reaches the tier shows up (slice 6 review, S6-L3). The line carries a day-keyed tag, never the
         // prefix or its bucket name (S6R-M1); the window is the server's clock, the one tests can set (nit 5).
         refused = true; wideRefusals++;
-        const now = clock(), window = Math.floor(now / (secs * 1000));
+        const window = Math.floor(clock() / (secs * 1000));
         if (wideSeen.get(w) !== window) {
           if (wideSeen.size >= WIDE_SEEN_MAX) wideSeen.clear();
           wideSeen.set(w, window);
-          req.log.warn({ tag: await logTag(w, now), limit: max * wideFactor, secs }, 'rate limit: a /48 reached its shared limit');
+          // With no key the line goes out without its tag, and the client still gets its 429.
+          req.log.warn({ tag: await logTag(w).catch(() => null), limit: max * wideFactor, secs }, 'rate limit: a /48 reached its shared limit');
         }
       }
     }
@@ -143,10 +164,7 @@ export function buildServer(opts: Options) {
       rep.header('retry-after', String(secs));
       throw new HttpError(429, 'SLOW_DOWN');
     }
-    // Cross-site forgery needs a browser carrying our cookie, and browsers always send Origin on such writes. A native
-    // app sends neither, so a write with no Origin is refused only when it carries a cookie.
-    const from = req.headers.origin;
-    if (write && !bearer && req.url !== '/share' && (from ? from !== origin : Boolean(req.headers.cookie))) throw new HttpError(403, 'BAD_ORIGIN');
+    if (forged) throw new HttpError(403, 'BAD_ORIGIN');
     // A path that is no route is simply not found, signed in or not (D11-20: /.env and /.git/config are 404, not 401).
     if (cfg.public || req.routeOptions.url === undefined) return;
     if (!req.session) {

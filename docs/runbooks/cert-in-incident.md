@@ -25,10 +25,13 @@ to the Board). Google's SRE book (incident command) and its incident-management 
 
 ## Evidence: the security log
 
-1. As a member of `echo_security_reader`, read the window with a written reason; every read is written to the audit
-   chain:
-   `SELECT * FROM app.security_events_read('<from>', '<to>', 'CERT-In incident <id>: <why>')` (at most 31 days at a time).
-2. Unseal addresses and user agents only for the incident's window: take the day keys with `app.security_keys(...)`,
+1. As a member of `echo_security_reader`, ask for the window with a written reason, then read it with the ticket that
+   comes back. The request is written to the audit chain and must be committed before the ticket works, so a read
+   always leaves its trace (a ticket is yours alone and lasts an hour):
+   `SELECT app.security_events_open('<from>', '<to>', 'CERT-In incident <id>: <why>')` (at most 31 days at a time), then
+   `SELECT * FROM app.security_events_read('<ticket>')`.
+2. Unseal addresses and user agents only for the incident's window: take the day keys the same way
+   (`app.security_keys_open(<days>, <reason>)`, then `app.security_keys('<ticket>')`),
    unwrap them through the KMS, and open the sealed fields (`unseal` in `apps/api/src/domain/securityEvents.ts`).
    `scripts/incident-drill.ts` shows every step. Keys older than 180 days are destroyed: those fields cannot be read.
 3. Attach the rows (time in UTC, type, route, status, request id, and the addresses where readable) to the report.

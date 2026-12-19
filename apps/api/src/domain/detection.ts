@@ -24,7 +24,10 @@ export const LAG_PAGE_AFTER_MS = 15 * 60_000;
 /** Claims of at most an hour each per tick: two days of backlog drained in one tick, and the rest on the next. */
 export const MAX_CLAIMS_PER_TICK = 48;
 export interface Count { type: string; subject: string | null; n: number }
-export interface Firing { rule: Rule; count: number; subject: string | null }
+export interface Firing { rule: Rule; count: number; subject: string | null; /** One firing for this many more subjects. */ others?: number }
+/** A per-subject rule pages for at most this many subjects in a window, the worst first, and once for all the others
+ *  (candidate 5): many accounts at once is one incident, and a thousand pages would bury it (Google's SRE book). */
+export const SUBJECT_PAGES = 5;
 
 /** The rules that fire on one window's counts: one firing per rule over all subjects, or per subject for per-subject
  *  rules. Events with no subject never count towards a per-subject rule. */
@@ -39,7 +42,10 @@ export function evaluate(counts: readonly Count[], rules: readonly Rule[] = RULE
     }
     const by = new Map<string, number>();
     for (const c of hits) if (c.subject !== null) by.set(c.subject, (by.get(c.subject) ?? 0) + c.n);
-    for (const [subject, n] of [...by].sort()) if (n >= rule.threshold) out.push({ rule, count: n, subject });
+    const over = [...by].filter(([, n]) => n >= rule.threshold).sort(([a, n], [b, m]) => m - n || (a < b ? -1 : 1));
+    for (const [subject, n] of over.slice(0, SUBJECT_PAGES)) out.push({ rule, count: n, subject });
+    const rest = over.slice(SUBJECT_PAGES);
+    if (rest.length) out.push({ rule, count: rest.reduce((s, [, n]) => s + n, 0), subject: null, others: rest.length });
   }
   return out;
 }
@@ -57,9 +63,9 @@ export function onCall(rota: Rota, at: Date): { primary: string; secondary: stri
   return { primary: rota.people[week % n]!.id, secondary: n > 1 ? rota.people[(week + 1) % n]!.id : null };
 }
 
-/** The page for a minute in which security events could not be written (slice 6 recheck, S6R-L1; D13): those events
+/** The page for security events that could not be written since the last such page (slice 6 recheck, S6R-L1; D13): those events
  *  are missing from the log that detection reads, so no detection rule can see them. */
-export function lossPage(r: { lost: number; lostBy: Record<string, number>; from: Date; to: Date }, rota: Rota, runbook: string) {
-  return { rule: 'SECURITY_LOG_LOSS', severity: 'page' as const, count: r.lost, from: r.from, to: r.to, onCall: onCall(rota, r.to).primary, runbook,
+export function lossPage(r: { lost: number; lostBy: Record<string, number>; from: Date; to: Date }, rota: Rota, runbook: string, host: string) {
+  return { rule: 'SECURITY_LOG_LOSS', severity: 'page' as const, count: r.lost, from: r.from, to: r.to, onCall: onCall(rota, r.to).primary, runbook, dedup: `SECURITY_LOG_LOSS:${host}`,
     summary: `${r.lost} security events could not be written to the security log (${Object.keys(r.lostBy).sort().join(', ')})` };
 }

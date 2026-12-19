@@ -10,7 +10,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 
 export const SECURITY_EVENT_TYPES = [
   'SIGN_IN', 'SIGN_IN_FAILED', 'SIGN_UP', 'SIGN_OUT', 'STEP_UP', 'STEP_UP_FAILED', 'PASSKEY_ADDED', 'PASSKEY_REMOVED',
-  'RECOVERY_USED', 'RECOVERY_REGENERATED', 'SESSION_REVOKED', 'EXTENSION_TOKEN', 'ACCOUNT_DELETED', 'EXPORT',
+  'RECOVERY_USED', 'RECOVERY_REGENERATED', 'SESSION_REVOKED', 'DEVICE_UNLINKED', 'EXTENSION_TOKEN', 'ACCOUNT_DELETED', 'EXPORT',
   'RATE_LIMITED', 'UNAUTHENTICATED', 'FORBIDDEN', 'BAD_ORIGIN', 'PLAIN_HTTP_REFUSED', 'IDEMPOTENCY_MISMATCH',
   'SSRF_BLOCKED', 'WEBHOOK_SIGNATURE_FAILED', 'STAFF_ACTION', 'FLAG_CHANGED', 'SERVER_ERROR',
 ] as const;
@@ -35,7 +35,7 @@ const ROUTES: Record<string, [SecurityEventType, SecurityEventType | null]> = {
   'POST /v1/auth/passkey/add/verify': ['PASSKEY_ADDED', null],
   'POST /v1/auth/recovery': ['RECOVERY_REGENERATED', null],
   'POST /v1/auth/logout': ['SIGN_OUT', null],
-  'DELETE /v1/devices/:id': ['SESSION_REVOKED', null],
+  'DELETE /v1/devices/:id': ['DEVICE_UNLINKED', null], // it ends no session (candidate 6)
   'POST /v1/extension/token': ['EXTENSION_TOKEN', null],
   'DELETE /v1/me': ['ACCOUNT_DELETED', null],
   'GET /v1/export': ['EXPORT', null],
@@ -54,7 +54,7 @@ export function securityEvent(method: string, route: string | undefined, status:
   if (outcome) return outcome === 'NONE' ? null : outcome;
   if (plainHttp && status === 403) return 'PLAIN_HTTP_REFUSED';
   if (code && CODES[code]) return CODES[code];
-  const r = route ? ROUTES[`${method} ${route}`] : undefined;
+  const r = route ? ROUTES[`${method === 'HEAD' ? 'GET' : method} ${route}`] : undefined;
   if (r && status < 400) return r[0];
   if (r?.[1] && status < 500) return r[1];
   if (status === 401) return 'UNAUTHENTICATED';

@@ -123,6 +123,8 @@ the documents state.
     key (`rate-log.<day>`). Lines of one day can be matched with each other, never across days, and no line can be
     matched to an address without the KMS. This is Google's and Meta's practice for network identifiers in logs:
     keyed and rotating.
+  - **Amended (recheck 2, S6R2-L1, 2026-12-19):** that key could be derived again for any past day, so it rotated but was
+    never destroyed. The tag now uses the security log's stored key of the day, which is shredded at 180 days.
   - The test computes the plain SHA-256 of every address it used and finds it in no log line and no rate key.
 - **S6R-L1: counters someone reads.**
   - Once a minute that is over, the writer logs one summary of what it lost (by type), shed and failed to write.

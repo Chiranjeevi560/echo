@@ -19,9 +19,11 @@ export const store = {
     if (v === null) await SecureStore.deleteItemAsync(k); else await SecureStore.setItemAsync(k, v);
   },
 };
+/** The stored token's key. */
+export const TOKEN = 'echo-token';
 let token: string | null = null;
-export const loadToken = async (): Promise<boolean> => { token = await store.get('echo-token'); return token !== null; };
-export const saveToken = async (t: string | null): Promise<void> => { token = t; await store.set('echo-token', t); };
+export const loadToken = async (): Promise<boolean> => { token = await store.get(TOKEN); return token !== null; };
+export const saveToken = async (t: string | null): Promise<void> => { token = t; await store.set(TOKEN, t); };
 
 export class ApiError extends Error {
   status: number; reason: string | undefined;
@@ -54,10 +56,10 @@ export async function withStepUp<T>(fn: () => Promise<T>): Promise<T> {
 export const explain = (e: unknown): string => (e instanceof ApiError ? errorText(e.message, e.reason) : 'Something went wrong. Try again.');
 
 /* Telemetry. Nothing is queued until Personalization is on, and Ghost Mode stops it. */
-let on = false, queue: object[] = [], device: string | null = null, session = Crypto.randomUUID(); // one id per foreground visit (D05-07)
+let on = false, era = 0, queue: object[] = [], device: string | null = null, session = Crypto.randomUUID(); // one id per foreground visit (D05-07)
 /** Starts a new session id; called when the app comes to the foreground. */
 export const newSession = (): void => { session = Crypto.randomUUID(); };
-export function setTelemetry(enabled: boolean): void { if (!enabled) queue = []; on = enabled; }
+export function setTelemetry(enabled: boolean): void { if (!enabled) { queue = []; era++; } on = enabled; }
 export function track(e: TrackEvent): void {
   if (!on) return;
   queue.push({ ...e, event_id: Crypto.randomUUID(), occurred_at: new Date().toISOString(), session_id: session });
@@ -65,9 +67,12 @@ export function track(e: TrackEvent): void {
 }
 export async function flush(): Promise<void> {
   if (!on || !queue.length || !token) return;
-  const events = queue.splice(0, 50);
+  // A batch belongs to the session it was queued in: it goes out under that session's token, and is queued again only
+  // while telemetry has stayed on since. Off and on again may be another person (scan candidate 47).
+  const events = queue.splice(0, 50), mine = era, auth = `Bearer ${token}`;
   device ??= (await store.get('echo-device')) ?? Crypto.randomUUID();
   await store.set('echo-device', device);
-  try { await api('POST', '/v1/events', { events }, { 'x-echo-device': device }); } catch { if (on && queue.length < 200) queue.unshift(...events); }
+  if (era !== mine) return;
+  try { await api('POST', '/v1/events', { events }, { 'x-echo-device': device, authorization: auth }); } catch { if (on && era === mine && queue.length < 200) queue.unshift(...events); }
 }
 setInterval(() => void flush(), 10_000);

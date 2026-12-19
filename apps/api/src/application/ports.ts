@@ -18,7 +18,9 @@ export interface DatabasePort {
 }
 
 export interface PushMessage { token: string; title: string; body: string; data?: Record<string, string> }
-export type PushResult = { ok: true } | { ok: false; reason: 'INVALID_TOKEN' | 'RATE_LIMITED' | 'FAILED' };
+/** INVALID_TOKEN: the phone is gone, drop its token. REFUSED: this message will never be accepted, do not repeat it.
+ *  RATE_LIMITED and FAILED: worth another try. */
+export type PushResult = { ok: true } | { ok: false; reason: 'INVALID_TOKEN' | 'REFUSED' | 'RATE_LIMITED' | 'FAILED' };
 export interface PushNotificationPort { send(messages: readonly PushMessage[]): Promise<PushResult[]> }
 
 export interface ObjectStoragePort {
@@ -64,7 +66,8 @@ export interface KmsPort {
   mac(purpose: string, data: string): Promise<Buffer>;
 }
 /** One page to the person on call (LR-03, D12-14). */
-export interface Page { rule: string; severity: 'page' | 'notify'; summary: string; count: number; from: Date; to: Date; onCall: string; runbook: string }
+export interface Page { rule: string; severity: 'page' | 'notify'; summary: string; count: number; from: Date; to: Date; onCall: string; runbook: string;
+  /** The same for every page about one cause, so the incident tool keeps them as one incident. */ dedup?: string }
 export interface PagerPort { page(p: Page): Promise<void> }
 
 /** An OpenRTB-style bid request with no raw personal data (Wave 4, behind FF_ADS_PARTNER_EXCHANGE). */

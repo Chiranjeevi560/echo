@@ -219,6 +219,13 @@ describe('consent, ghost mode and erasure', () => {
     await owner.query("SELECT app.run_job('PURGE_DELETED_SESSIONS')");
     expect((await owner.query('SELECT 1 FROM app.deleted_sessions WHERE token_hash = $1', [tok(`live${a}`)])).rowCount).toBe(0);
   });
+  it('a security reader\'s tickets (app.security_reads) are nobody else\'s to read or make, and go after a day', async () => {
+    for (const q of ['SELECT * FROM app.security_reads', "INSERT INTO app.security_reads (reader, kind, days) VALUES ('x', 'KEYS', '{}')", 'DELETE FROM app.security_reads'])
+      for (const run of [() => api.query(q), () => asUser(api, b, (c) => c.query(q))]) await expect(run()).rejects.toThrow(/permission denied/);
+    await owner.query("INSERT INTO app.security_reads (reader, kind, days, opened_at) VALUES ('old', 'KEYS', '{}', now() - interval '25 hours'), ('new', 'KEYS', '{}', now() - interval '23 hours')");
+    await owner.query("SELECT app.run_job('PURGE_SECURITY_EVENTS')");
+    expect((await owner.query('SELECT reader FROM app.security_reads')).rows).toEqual([{ reader: 'new' }]);
+  });
   // Found by the stricter continuity gate (review finding 14): stored responses can hold a person's data.
   it('idempotency keys and their stored responses are each person\'s own, and erased with them', async () => {
     const c = await mk(), d = await mk();
@@ -638,8 +645,9 @@ describe('wave 2A: outbox and push', () => {
     const c = await mk(); await consent(c);
     await add(a, b); await add(c, b); await reg(b, token('mixed'));
     await publish(a, (await draft(a))!); await publish(c, (await draft(c))!);
-    let calls = 0;
-    const flaky = { async send(m: readonly { token: string }[]) { if (calls++ === 0) throw new Error('network down'); return m.map(() => ({ ok: true as const })); } };
+    // Events go out several at a time, so the one that fails is chosen by its author, not by which came first.
+    const of = (await owner.query('SELECT handle FROM app.users WHERE user_id = $1', [a])).rows[0].handle as string;
+    const flaky = { async send(m: readonly { token: string; body: string }[]) { if (m[0]!.body.includes(`@${of} `)) throw new Error('network down'); return m.map(() => ({ ok: true as const })); } };
     expect(await deliverOutbox(api, flaky)).toBe(1);
     const left = (await owner.query('SELECT user_id, attempts, last_error FROM app.outbox_events WHERE delivered_at IS NULL')).rows;
     expect(left).toEqual([{ user_id: String(a), attempts: 1, last_error: 'network down' }]);

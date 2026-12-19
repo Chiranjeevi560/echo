@@ -1,7 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { REPORT_KINDS, REPORT_REASONS, type SafetyLists } from '../../../../../packages/shared/src/contracts/api.ts';
-import { cleanText } from '../../../../../packages/shared/src/privacy/sensitiveCategoryGuard.ts';
-import { body, type Deps } from '../../infrastructure/http/context.ts';
+import { body, typed, type Deps } from '../../infrastructure/http/context.ts';
 import { idParam, PAGE, runner } from '../../infrastructure/http/kit.ts';
 
 /** Blocks, mutes, reports and the moderation queue (ADR 0005). */
@@ -38,7 +37,7 @@ export function safetyRoutes(app: FastifyInstance, deps: Deps): void {
     config: { rate: 'report' },
     schema: { body: body(['kind', 'id', 'reason'], { kind: { enum: REPORT_KINDS }, id: idParam.properties.id, reason: { enum: REPORT_REASONS }, note: { type: 'string', maxLength: 500 } }) },
   }, async (req) => run(req, async (c) => {
-    await c.query('SELECT app.report($1,$2,$3,$4)', [req.body.kind, req.body.id, req.body.reason, cleanText(req.body.note ?? '')]);
+    await c.query('SELECT app.report($1,$2,$3,$4)', [req.body.kind, req.body.id, req.body.reason, typed(req.body.note ?? '', 500)]);
     return { ok: true };
   }));
 }

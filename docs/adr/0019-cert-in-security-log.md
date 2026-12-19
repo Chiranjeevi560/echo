@@ -95,6 +95,10 @@ The blueprint prompt (`docs/BIGTECH_MASTER_PROMPT.md`, section 6) says "security
    `app.security_events_read(from, to, reason)`. Each call writes an audit-chain entry and an Access Transparency
    record (blueprint section 4) naming the reader, the reason and the time range. Unsealing IP addresses needs a
    second approver (the two-person rule of blueprint section 4). That is the D13-10 reader list.
+   **Amended by ADR 0033 (2026-12-19):** a read is two steps. `app.security_events_open(from, to, reason)` writes the audit
+   entry and returns a ticket; after that commits, `app.security_events_read(ticket)` returns the rows. A reader can no
+   longer roll the audit entry back with the read. Wrapped keys work the same way. The purge and the key shred use the
+   database's own clock, never one a caller sets.
 7. **The person's own rights.**
    - `app.export_me()` includes the person's own security events, the "recent security activity" Apple, Google
      and Meta show (time, type and approximate location from the IP; not the raw address of others).

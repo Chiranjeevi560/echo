@@ -37,6 +37,7 @@ const KEPT_ON_DELETION: Record<string, string> = {
 // Hold a person's key or ceremony state for minutes. Checked: no role a person signs in as can read them, an
 // age-based job deletes them, and the isolation suite names them.
 const HELD_BRIEFLY: Record<string, string> = {
+  security_reads: 'a security reader\'s ticket to read the log, good for an hour (0017); who read what is in the audit chain; aged out by PURGE_SECURITY_EVENTS after a day',
   rate_windows: 'rate-limit counters keyed by route and person id ("write:u42"); aged out by PURGE_RATE within two windows',
   auth_flows: 'sign-in ceremony state (challenges, nonces) for five minutes; aged out by PURGE_FLOWS',
   deleted_sessions: 'SHA-256 hashes of a deleted account\'s dead session tokens, nothing else, for 31 days so its phones can tell deletion from expiry (0009); aged out by PURGE_DELETED_SESSIONS',
@@ -84,7 +85,8 @@ describe('every table holding a person\'s data is wired into the privacy control
     }
     const u = Number((await api.query("SELECT app.create_user('cont_1','IN','Asia/Kolkata',true,1) id")).rows[0].id);
     const exported = Object.keys((await asUser(api, u, (c) => c.query('SELECT app.export_me() x'))).rows[0].x as object);
-    const jobs = (await owner.query("SELECT prosrc FROM pg_proc WHERE proname = 'run_job' AND pronamespace = 'app'::regnamespace")).rows[0].prosrc as string;
+    // The two steps app.run_job hands the security log to are functions of their own (migration 0017).
+    const jobs = (await owner.query("SELECT string_agg(prosrc, ' ') src FROM pg_proc WHERE proname IN ('run_job', 'shred_security_keys', 'purge_security_events') AND pronamespace = 'app'::regnamespace")).rows[0].src as string;
     rows = tables.map(({ t, rls }) => ({
       table: t, rls, exported: exported.includes(t),
       deletion: gone.get(`app.${t}`) ?? (KEPT_ON_DELETION[t] ? `kept: ${KEPT_ON_DELETION[t]}` : 'missing'),

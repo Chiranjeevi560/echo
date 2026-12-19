@@ -33,15 +33,17 @@ export function demoClock(real: () => Date = () => new Date()) {
   let at: DemoAt = 'at', from = real();
   const held = new AsyncLocalStorage<{ base: Date; since: Date }>();
   const start = () => atLocal(DEMO_ZONE, from, at === 'at' ? 21 : 20, at === 'at' ? 5 : 30);
+  const live = () => new Date(start().getTime() + (real().getTime() - from.getTime()));
   return {
     now: (): Date => {
-      const r = real(), h = held.getStore();
-      return h ? new Date(h.base.getTime() + (r.getTime() - h.since.getTime())) : new Date(start().getTime() + (r.getTime() - from.getTime()));
+      const h = held.getStore();
+      return h ? new Date(h.base.getTime() + (real().getTime() - h.since.getTime())) : live();
     },
     get at(): DemoAt { return at; },
     set(v: DemoAt): void { at = v; from = real(); },
     during<T>(day: number, hh: number, mm: number, fn: () => Promise<T>): Promise<T> {
-      return held.run({ base: atLocal(DEMO_ZONE, real(), hh, mm, day), since: real() }, fn);
+      // The demo's own day, not the real one: they part when midnight passes while it runs.
+      return held.run({ base: atLocal(DEMO_ZONE, live(), hh, mm, day), since: real() }, fn);
     },
   };
 }

@@ -5,11 +5,11 @@ import { AppState, Linking, Pressable, StyleSheet, Text, View } from 'react-nati
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
-import { api, ApiError, explain, flush, loadToken, newSession, setTelemetry, track } from './src/api';
+import { api, ApiError, explain, flush, loadToken, newSession, setTelemetry, store, track } from './src/api';
 import { Friends, Log, PURPOSES, saveCapture, Tonight, You, type Ctx, type Me, type Privacy } from './src/screens';
 import { registerPushToken } from './src/notifications';
 import { discardHeldCaptures, heldCaptures, replay, setOwner } from './src/offline';
-import { type Ending, endingFor, endSession, finishPendingWipe, rememberOwner } from './src/session';
+import { type Ending, endingFor, endSession, finishPendingWipe, rememberOwner, sendLogouts, SHARES_OF } from './src/session';
 import { mark, useMarkFirstFrame } from './src/perf';
 import { drainSharedFiles, shareFromLink } from './src/shareInbox';
 import { parseShare, type SharedPayload } from './src/capture';
@@ -39,6 +39,7 @@ function Shell() {
   const boot = useCallback(async () => {
     try {
       await finishPendingWipe();
+      void sendLogouts();
       if (await loadToken()) {
         const m = await api<Me>('GET', '/v1/me'); setOwner(m.userId); await rememberOwner(m.userId); setMe(m);
         setTelemetry(m.privacy.taste && !m.privacy.ghost); track({ type: 'SESSION_START', surface: 'app' }); mark('signed-in');
@@ -55,7 +56,7 @@ function Shell() {
      arrive as echo://share links, which any app or web page could also open, so each one is shown first and saved
      only if the person says so. A link that arrives before sign-in waits for it. */
   const held = useRef<SharedPayload[]>([]), [heldN, setHeldN] = useState(0), [asked, setAsked] = useState<SharedPayload | null>(null);
-  const signedIn = me !== null, ghost = Boolean(me?.privacy.ghost);
+  const signedIn = me !== null, userId = me?.userId, ghost = Boolean(me?.privacy.ghost);
   // Ghost Mode records nothing, shares included: they are dropped on the phone, not queued for later.
   const save = useCallback(async (p: SharedPayload) => { if (ghost) throw new Error('ghost'); return saveCapture(p); }, [ghost]);
   const takeShare = useCallback(async (p: SharedPayload) => {
@@ -65,9 +66,12 @@ function Shell() {
   useEffect(() => { if (signedIn && !asked && held.current.length) setAsked(held.current.shift()!); }, [signedIn, asked, heldN]);
   const sync = useCallback(() => {
     if (!signedIn) return;
-    void drainSharedFiles(ghost ? async () => undefined : save).catch(() => undefined);
+    // A share made while nobody was signed in may be someone else's: the first ones after a sign-in are shown and saved
+    // only if the person says so, like Android's (scan candidate 41).
+    const who = String(userId), ask = async (p: SharedPayload) => { held.current.push(p); setHeldN((n) => n + 1); };
+    void store.get(SHARES_OF).then((of) => drainSharedFiles(ghost ? async () => undefined : of === who ? save : ask)).then(() => store.set(SHARES_OF, who)).catch(() => undefined);
     void replay().catch(() => undefined);
-  }, [signedIn, ghost, save]);
+  }, [signedIn, userId, ghost, save]);
   useEffect(() => {
     sync();
     if (!signedIn) return;
@@ -82,7 +86,7 @@ function Shell() {
     const sub = Linking.addEventListener('url', (e) => open(e.url));
     return () => sub.remove();
   }, []);
-  useEffect(() => { const sub = AppState.addEventListener('change', (st) => { if (st === 'active') { newSession(); track({ type: 'SESSION_START', surface: 'app' }); sync(); } else { track({ type: 'SESSION_END', surface: 'app' }); void flush(); } }); return () => sub.remove(); }, [sync]);
+  useEffect(() => { const sub = AppState.addEventListener('change', (st) => { if (st === 'active') { void sendLogouts(); newSession(); track({ type: 'SESSION_START', surface: 'app' }); sync(); } else { track({ type: 'SESSION_END', surface: 'app' }); void flush(); } }); return () => sub.remove(); }, [sync]);
   const setPrivacy = useCallback(async (p: Partial<Privacy>) => {
     const privacy = await api<Privacy>('PUT', '/v1/privacy', p);
     setMe((m) => (m ? { ...m, privacy, needsChoice: false } : m)); setTelemetry(privacy.taste && !privacy.ghost);

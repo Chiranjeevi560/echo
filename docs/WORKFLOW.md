@@ -62,6 +62,8 @@ has reported "CI green, stopped" and `git status` is clean.
 The rules above that a machine can check are checked: no `git stash`, no sweeping `git add`, no checkout over
 uncommitted work, no `--no-verify`, no push while a CI run on the branch is unfinished, a gitleaks scan of every
 commit and `npm run check` before every push (`scripts/guards/guards.ts`, the Claude Code hook and `scripts/hooks/`).
+Git runs an installed copy of the hooks that no branch can change: after a change to `scripts/hooks/` or the guard, read
+it, then run `npm run hooks` (ADR 0031, amendment of 2026-12-19).
 Once the ruleset of ADR 0031 is applied, every chat lands its work through a pull request whose required checks are
 green; nobody pushes to the default branch.
 

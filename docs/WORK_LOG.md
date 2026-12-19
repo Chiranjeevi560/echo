@@ -2821,3 +2821,77 @@ new Medium. Fix S6R-M1, judging the same unkeyed form in the `app.rate_hit` keys
 - The /48 factor measured against India's carriers before launch.
 - Dependabot PRs 3 to 5 (rebase asked).
 - A short recheck by a fresh reviewer.
+
+## 2026-12-19 — Wave 5A, slice 7, Part A: slice 6 recheck 2 and the 48 Claude Security candidates
+
+**Asked.** Commit the two reports unchanged. Fix S6R2-L1 to L3 and the four nits. Give each of the 48 unverified
+candidates one verdict, the Mediums first, with a failing test before each fix.
+
+**Done**
+- **The recheck.**
+  - The /48 log tag uses the security log's own key of the day, which is destroyed at 180 days (L1).
+  - Job names are read with a YAML parser (L2).
+  - One page per outage, with a stable key, and one at shutdown when events were lost (L3).
+  - Shards are dealt by measured cost (nit 2). Nits 1, 3 and 4 are closed.
+- **The triage** (`docs/reviews/claude-security-triage.md`): 39 real, 5 duplicates, 1 false alarm, 3 owned by slice 9.
+  ADR 0033 holds the decisions; ADRs 0019, 0030 and 0031 are amended.
+- Migration `0017_scan_findings.sql`.
+- CI runs 20 mutation shards, up from 16. 879 planted bugs are defined.
+
+**Checked**
+- Red first, on a clean copy of the old code: 16 of 17 database tests, 21 of 22 API tests, and the hook, sweep and phone
+  tests failed there. The two that passed are the race that disproves candidate 36 and a guard that holds on both.
+  Candidate 16 was shown with a planted hook, which ran on the old code.
+- Benchmarks at 100,000 catalogue entries, 200,000 captures, events and rate rows:
+  - `rate_hit` p95 0.06 ms;
+  - `rate_hit_wide` p95 0.09 ms;
+  - a `PURGE_ENTITIES` page of 2,000 p50 22 ms, p95 163 ms, by index.
+- Filtered `npm run mutate` over the 121 new or changed planted bugs: 120 caught, 1 survived. The survivor (the phone's
+  check that a batch is dropped when telemetry goes off while the device id loads) showed a test that asked too little;
+  it was tightened. That bug and the 4 for `app.spend_day` then ran: 5 of 5 caught. The full run is CI's.
+- `npm run check`: exit 0, with Vitest 786 passed and 2 skipped (they need pgvector; CI runs them) and Jest 158.
+  `npm run e2e`: 54 of 54 on Chromium.
+
+**Went wrong**
+- Three of the first red runs failed because of my fixtures, not the finding. They were fixed and run red again.
+- The test for candidate 20 first passed on the old code; it was rewritten until it failed there.
+- The test for candidate 33 found one more hole: a cross-site read of a public route still counted as the person.
+- Four delivery lanes broke a test that assumed which event is sent first. It passed once and failed once. It now picks
+  the failing event by its author.
+- Two mutation runs side by side, with a benchmark and test runs, starved each other: both stopped at their baseline on
+  timeouts. No timeout was raised; one run at a time passed.
+- The first CI run of PR 14 (50520826621) failed `codeql-gate` on two alerts, both from this change:
+  - #14, a test that replaced only the first `*`: fixed.
+  - #13, rate limiting on `/v1/auth/oauth/start`: the same finding as #6, which was reviewed and dismissed with its test
+    ("limits every sign-in route"); editing the line made it new. The edit (no HEAD route) was not needed there, because
+    only the callback signs anyone in, so the line is back as it was. No alert was dismissed and the gate is unchanged.
+- The same run failed the `check` and `database in IST` jobs on one test of mine (a client that never reads is cut off). It
+  passed on macOS, whose socket buffers are small; Linux held the whole 5 MB, so the server's 256 KB bound was never
+  reached. The test now sends up to 22 MB. The bound itself is unchanged.
+- The second CI run (50521898493) failed in five mutation shards, none with a surviving planted bug: the runner itself
+  stopped with ENOENT or ENOTEMPTY while deleting a test server's folder. A test run that stops at its first failure
+  leaves an `initdb` still writing. The race is older than this slice; the new database tests start more servers, so it
+  now showed. The runner now stops everything a command started, and everything an inner runner recorded, before it
+  deletes. Two tests failed first, one with CI's own ENOTEMPTY. Nothing is retried and no error is ignored.
+- My push from a linked worktree damaged the local repository. Git sets `GIT_DIR` for a hook there, so the tests that make
+  scratch repositories acted on the real one: `core.bare=true`, a junk commit on the local `slice7/findings` and a branch
+  `pr`. The push was refused, so nothing reached GitHub, and no work was lost. The three were put back from the reflog
+  and a copy of the config. The pre-push hook now clears git's variables before the check, with a test that failed first.
+- The third CI run (50523717600) failed in every job that runs the tests, for two reasons, and in the CodeQL gate.
+  1. My cleanup fix waited out its full 7 seconds on Linux, where a process that has ended but is not yet collected still
+     answers a signal; one test passed its 5 second limit. The runner now reads the process state, and a planted bug
+     shows the same wait on macOS. The limit was not raised.
+  2. An older fault in the demo clock: its seed took "yesterday" from the real day and its live clock from the day it
+     started, so a run that crossed midnight in India lost the collision card. Both now use the demo's own day. The test
+     failed first, with the time set ten seconds before midnight.
+  3. CodeQL alert 15: the new cleanup test built a script from a path. It now passes the path in the environment.
+  Filtered mutation run after these fixes: 7 of 7.
+- The self-audit found a fault in this change: the daily cap was charged before the request was judged, so a phone that
+  kept trying could use up its next day too. It is now charged in the transaction that stores the row (`app.spend_day`).
+
+**Open**
+- Session and passkey lists and endings (candidates 14, 19, 35): ID-01 to ID-03, slice 9.
+- The ruleset's CodeQL rule is in the file but not live: the product owner applies it.
+- A person can still post a false play on a watched host with their own extension token; a provider's play history settles
+  it later.
+- The same shard has taken 24.6 and 34.9 minutes on different runners, so the 40-minute budget needs watching.
