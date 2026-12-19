@@ -2902,8 +2902,9 @@ candidates one verdict, the Mediums first, with a failing test before each fix.
 - `apps/api/test/inbound-mail.test.ts`: 33 tests, with mail signed by keys made in the test. They cover a spoofed
   `zomato.com` mail signed by another domain, SPF alone, a forged results line, an untrusted or forged ARC seal, a hand
   forward, a changed mail, partial, expired, SHA-1, short-key and test-key signatures, and each parser limit.
-- Filtered `npm run mutate`: 49 of 49 planted bugs caught. 921 are defined, 0 stale.
-- GATES_B
+- Filtered `npm run mutate`: 49 of 49 planted bugs caught. 926 are defined, 0 stale.
+- On the merged code (`b5bf2bf`): `npm run check` exit 0 (Vitest 822 passed, 2 skipped; Jest 158 of 158) and
+  `npm run e2e` 54 of 54. The 2 skipped tests need pgvector and run in CI.
 
 **Went wrong**
 - One test failed at first because its fixture replaced the `@` in the address, not the one in the body. One assertion
