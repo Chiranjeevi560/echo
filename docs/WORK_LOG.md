@@ -2851,6 +2851,8 @@ candidates one verdict, the Mediums first, with a failing test before each fix.
   it was tightened. That bug and the 4 for `app.spend_day` then ran: 5 of 5 caught. The full run is CI's.
 - `npm run check`: exit 0, with Vitest 786 passed and 2 skipped (they need pgvector; CI runs them) and Jest 158.
   `npm run e2e`: 54 of 54 on Chromium.
+- CI run 50524804580 on `af5fec7`: all 29 jobs green, 879 of 879 planted bugs caught, 0 open CodeQL alerts. Merged as
+  `6ac155f` (PR 14). The slowest mutation shard took 11 minutes, against 36.2 before this slice.
 
 **Went wrong**
 - Three of the first red runs failed because of my fixtures, not the finding. They were fixed and run red again.
@@ -2876,7 +2878,8 @@ candidates one verdict, the Mediums first, with a failing test before each fix.
 - My push from a linked worktree damaged the local repository. Git sets `GIT_DIR` for a hook there, so the tests that make
   scratch repositories acted on the real one: `core.bare=true`, a junk commit on the local `slice7/findings` and a branch
   `pr`. The push was refused, so nothing reached GitHub, and no work was lost. The three were put back from the reflog
-  and a copy of the config. The pre-push hook now clears git's variables before the check, with a test that failed first.
+  and a copy of the config. The pre-push hook now clears git's variables before the check. The test that fails without it:
+  "pre-push from a linked worktree: the check does not run with git pointed at the real repository" (`guards.test.ts`).
 - The third CI run (50523717600) failed in every job that runs the tests, for two reasons, and in the CodeQL gate.
   1. My cleanup fix waited out its full 7 seconds on Linux, where a process that has ended but is not yet collected still
      answers a signal; one test passed its 5 second limit. The runner now reads the process state, and a planted bug
@@ -2894,7 +2897,8 @@ candidates one verdict, the Mediums first, with a failing test before each fix.
 - The ruleset's CodeQL rule is in the file but not live: the product owner applies it.
 - A person can still post a false play on a watched host with their own extension token; a provider's play history settles
   it later.
-- The same shard has taken 24.6 and 34.9 minutes on different runners, so the 40-minute budget needs watching.
+- One shard took 24.6 and 34.9 minutes on different runners before the deal by cost. Part B commits the costs measured in
+  CI, so later runs are dealt by them.
 
 ## 2026-12-19 — Wave 5A, slice 7, Part B: the real-sender rule for forwarded receipts (IN-01 to IN-03)
 
@@ -2905,6 +2909,7 @@ candidates one verdict, the Mediums first, with a failing test before each fix.
   delete), and the adapters for signatures, DNS keys and the inbox, each port with a fake on the same contract tests.
   ADR 0034 holds the decisions.
 - `mailauth` 8.2.1 (MIT) checks the signatures, in its strict mode.
+- `db/test/mutation-costs.json` holds the seconds of Part A's 879 planted bugs, from CI run 50524804580.
 - D05-22 moves from NOT_STARTED to PARTIAL. Its remainder is in the matrix row.
 
 **Checked**
@@ -2912,10 +2917,9 @@ candidates one verdict, the Mediums first, with a failing test before each fix.
   `zomato.com` mail signed by another domain, SPF alone, a forged results line, an untrusted or forged ARC seal, a hand
   forward, a changed mail, partial, expired, SHA-1, short-key and test-key signatures, and each parser limit.
 - Filtered `npm run mutate`: 49 of 49 planted bugs caught. 932 are defined, 0 stale.
-- After the self-audit's fixes: `npm run check` exit 0 (Vitest 825 passed, 2 skipped; Jest 158) and the inbox's 12 planted
-  bugs caught again. The browser tests were not run again here; nothing they load changed, and CI runs them.
-- On the merged code (`b5bf2bf`): `npm run check` exit 0 (Vitest 822 passed, 2 skipped; Jest 158 of 158) and
-  `npm run e2e` 54 of 54. The 2 skipped tests need pgvector and run in CI.
+- On the final code, with Part A's merge (`6ac155f`) in: `npm run check` exit 0 (Vitest 825 passed, 2 skipped; Jest 158 of
+  158) and `npm run e2e` 54 of 54. The inbox's 12 planted bugs were caught again after the self-audit's fixes. The 2
+  skipped tests need pgvector and run in CI.
 
 **Went wrong**
 - One test failed at first because its fixture replaced the `@` in the address, not the one in the body. One assertion
