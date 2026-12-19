@@ -616,7 +616,7 @@ const M: ([string, string, string] | [string, string, string, string])[] = [
   [GRD, "stdio: ['ignore', 'pipe', 'pipe'], timeout: CALL_TIMEOUT_MS })", "stdio: ['ignore', 'pipe', 'pipe'] })"],
   [PCH, '--exit-code 1 . || { echo "pre-commit: refused, gitleaks found', '--exit-code 1 . || true || { echo "pre-commit: refused, gitleaks found'],
   [PCH, 'if [ -e "$f" ]; then', 'if false; then'], [PCH, 'unset GITLEAKS_CONFIG GITLEAKS_CONFIG_TOML', ':'],
-  [PCH, 'if ! command -v "$GITLEAKS" >/dev/null 2>&1; then', 'if false; then'], [PPH, 'exec node "$here/guards.mts" pre-push', 'exit 0'],
+  [PCH, 'if ! command -v "$GITLEAKS" >/dev/null 2>&1; then', 'if false; then'], [PPH, 'exec node "$here/guards.mts" pre-push', 'exit 0'], [PPH, 'unset $(git rev-parse --local-env-vars)', ''],
   // The ruleset as code (ADR 0031) and Option A (ADR 0032): CodeQL on every pull request, dependency review.
   // Nit n6 of the slice 6 review: checks skipped on branch creation, and merge methods the file does not allow.
   [RS, 'if (w.parameters!.do_not_enforce_on_create === false && l.parameters?.do_not_enforce_on_create !== false) errors.push(', 'if (false) errors.push('],
