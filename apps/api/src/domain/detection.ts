@@ -24,7 +24,10 @@ export const LAG_PAGE_AFTER_MS = 15 * 60_000;
 /** Claims of at most an hour each per tick: two days of backlog drained in one tick, and the rest on the next. */
 export const MAX_CLAIMS_PER_TICK = 48;
 export interface Count { type: string; subject: string | null; n: number }
-export interface Firing { rule: Rule; count: number; subject: string | null }
+export interface Firing { rule: Rule; count: number; subject: string | null; /** One firing for this many more subjects. */ others?: number }
+/** A per-subject rule pages for at most this many subjects in a window, the worst first, and once for all the others
+ *  (candidate 5): many accounts at once is one incident, and a thousand pages would bury it (Google's SRE book). */
+export const SUBJECT_PAGES = 5;
 
 /** The rules that fire on one window's counts: one firing per rule over all subjects, or per subject for per-subject
  *  rules. Events with no subject never count towards a per-subject rule. */
@@ -39,7 +42,10 @@ export function evaluate(counts: readonly Count[], rules: readonly Rule[] = RULE
     }
     const by = new Map<string, number>();
     for (const c of hits) if (c.subject !== null) by.set(c.subject, (by.get(c.subject) ?? 0) + c.n);
-    for (const [subject, n] of [...by].sort()) if (n >= rule.threshold) out.push({ rule, count: n, subject });
+    const over = [...by].filter(([, n]) => n >= rule.threshold).sort(([a, n], [b, m]) => m - n || (a < b ? -1 : 1));
+    for (const [subject, n] of over.slice(0, SUBJECT_PAGES)) out.push({ rule, count: n, subject });
+    const rest = over.slice(SUBJECT_PAGES);
+    if (rest.length) out.push({ rule, count: rest.reduce((s, [, n]) => s + n, 0), subject: null, others: rest.length });
   }
   return out;
 }

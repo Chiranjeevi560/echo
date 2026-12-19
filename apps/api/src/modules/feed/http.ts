@@ -1,10 +1,10 @@
 import type { FastifyInstance } from 'fastify';
 import type { FeedResponse, Message } from '../../../../../packages/shared/src/contracts/api.ts';
 import { buildStackedFeed, feedCursor, type FriendCard } from '../../../../../packages/shared/src/math/collisionStacker.ts';
-import { cleanText } from '../../../../../packages/shared/src/privacy/sensitiveCategoryGuard.ts';
 import { isDraftHour as isOpen } from '../../domain/draftHour.ts';
+import { turns } from '../../domain/turns.ts';
 import type { Sql } from '../../application/ports.ts';
-import { body, HttpError, session, type Deps } from '../../infrastructure/http/context.ts';
+import { body, HttpError, session, typed, type Deps } from '../../infrastructure/http/context.ts';
 import { FEED_PAGE, idParam, runner, self } from '../../infrastructure/http/kit.ts';
 
 /** Drafts, publishing, the friends feed and collision threads. */
@@ -14,6 +14,10 @@ export const FEED_SQL = `SELECT p.*, p.publish_day::text AS day, (SELECT e.domai
       JOIN app.published_cards p ON p.user_id = a.author AND p.created_at > app.clock() - interval '72 hours'
       WHERE NOT EXISTS (SELECT 1 FROM app.mutes m WHERE m.muter_id = app.uid() AND m.muted_id = p.user_id) ORDER BY p.created_at DESC, p.card_id DESC LIMIT 2000`;
 
+/** Live thread streams one server holds open, and how many of their reads run at a time. */
+export const MAX_OPEN_STREAMS = 2000, STREAM_READS = 4;
+/** Bytes a stream may hold for a client that does not read; past it, the connection is dropped and the client starts again from Last-Event-ID. */
+export const MAX_BACKLOG = 256 * 1024;
 export function feedRoutes(app: FastifyInstance, { now = () => new Date(), ...deps }: Deps): void {
   const run = runner({ now, ...deps });
   const db = deps.db;
@@ -36,7 +40,7 @@ export function feedRoutes(app: FastifyInstance, { now = () => new Date(), ...de
     schema: { params: idParam, body: body(['theme'], { take: { type: 'string', maxLength: 180 }, theme: { enum: ['rings', 'stub', 'type'] } }) },
   }, async (req) => run(req, async (c, _uid, at) => {
     if (!isOpen((await self(c)).zone, at)) throw new HttpError(409, 'OPENS_AT_9PM');
-    const r = await c.query('SELECT app.publish_draft($1,$2,$3) id', [req.params.id, cleanText(req.body.take ?? '') || null, req.body.theme]);
+    const r = await c.query('SELECT app.publish_draft($1,$2,$3) id', [req.params.id, typed(req.body.take ?? '', 180) || null, req.body.theme]);
     return { cardId: Number(r.rows[0].id) };
   }));
   app.get<{ Querystring: { limit: number; cursor?: string } }>('/v1/feed', { schema: { querystring: FEED_PAGE } }, async (req) => { const at = now(); return run(req, async (c, uid) => {
@@ -70,38 +74,59 @@ export function feedRoutes(app: FastifyInstance, { now = () => new Date(), ...de
     .then((r) => r.rows.map((x): Message => ({ id: Number(x.message_id), userId: Number(x.user_id), who: Number(x.user_id) === uid ? 'You' : (x.handle ?? 'Friend'), body: x.body })));
   // At most five open streams per person on this server: each message re-reads once per stream, so an unbounded number
   // would let one person multiply the database work of every message.
-  const open = new Map<number, number>(), MAX_STREAMS = 5;
+  // The whole server has a bound too, and reads for streams take turns, STREAM_READS at a time: a message in a busy
+  // thread must not take every database connection from everyone else (candidate 9).
+  const open = new Map<number, number>(), MAX_STREAMS = 5, maxOpen = deps.maxStreams ?? MAX_OPEN_STREAMS, turn = turns(STREAM_READS);
+  let total = 0;
+  const full = (uid: number) => (open.get(uid) ?? 0) >= MAX_STREAMS || total >= maxOpen;
   app.get<{ Params: { id: number } }>('/v1/threads/:id/stream', { schema: { params: idParam } }, async (req, rep) => {
-    const uid = session(req).userId, entity = req.params.id;
-    if ((open.get(uid) ?? 0) >= MAX_STREAMS) throw new HttpError(429, 'SLOW_DOWN');
+    const { userId: uid, tokenHash } = session(req), entity = req.params.id;
+    if (full(uid)) throw new HttpError(429, 'SLOW_DOWN');
     const last = Number(/^\d{1,15}$/.exec(String(req.headers['last-event-id'] ?? ''))?.[0] ?? 0);
     // Refuse before streaming if this person cannot see the thread at all.
     const visible = await run(req, async (c) => (await c.query('SELECT 1 FROM app.published_cards WHERE entity_id = $1 LIMIT 1', [entity])).rowCount, undefined, true);
     if (!visible) throw new HttpError(404, 'NOT_FOUND');
-    if ((open.get(uid) ?? 0) >= MAX_STREAMS) throw new HttpError(429, 'SLOW_DOWN'); // checked again after the await above
+    if (full(uid)) throw new HttpError(429, 'SLOW_DOWN'); // checked again after the await above
+    total++;
     open.set(uid, (open.get(uid) ?? 0) + 1);
     rep.hijack();
     const res = rep.raw, stop = new AbortController();
     res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store', connection: 'keep-alive', 'x-accel-buffering': 'no',
       'x-content-type-options': 'nosniff', 'x-request-id': req.id });
-    let cursor = last, busy: Promise<void> = Promise.resolve();
-    const send = () => { busy = busy.then(async () => {
-      if (stop.signal.aborted) return;
-      for (const m of await db.asUser(uid, now(), (c) => newer(c, entity, cursor, uid), { readOnly: true })) {
-        cursor = m.id;
-        res.write(`id: ${m.id}\nevent: message\ndata: ${JSON.stringify(m)}\n\n`);
-      }
-    }).catch(() => stop.abort()); };
+    let cursor = last, busy: Promise<void> = Promise.resolve(), waiting = false;
+    // A session that was ended ends its streams: asked before every read and at every heartbeat (candidate 31).
+    const live = async () => {
+      const s = (await db.query('SELECT user_id FROM app.find_session($1)', [tokenHash])).rows[0];
+      if (!s) stop.abort();
+      return !stop.signal.aborted;
+    };
+    // Messages that arrive while a read waits its turn are in that read: one read is enough for all of them.
+    const send = () => {
+      if (waiting) return;
+      waiting = true;
+      busy = busy.then(() => turn(async () => {
+        waiting = false;
+        if (stop.signal.aborted || !(await live())) return;
+        const found = await db.asUser(uid, now(), (c) => newer(c, entity, cursor, uid), { readOnly: true });
+        if (stop.signal.aborted) return; // the client left during the read (candidate 20)
+        for (const m of found) {
+          cursor = m.id;
+          res.write(`id: ${m.id}\nevent: message\ndata: ${JSON.stringify(m)}\n\n`);
+        }
+        if (res.writableLength > MAX_BACKLOG) { stop.abort(); res.destroy(); }
+      })).catch(() => stop.abort());
+    };
+    res.on('error', () => stop.abort());
     res.write(': open\n\n');
     send(); // anything missed since Last-Event-ID
-    const beat = setInterval(() => res.write(': ping\n\n'), 25_000);
+    const beat = setInterval(() => { void turn(live).then((ok) => { if (ok) res.write(': ping\n\n'); }).catch(() => stop.abort()); }, deps.streamBeatMs ?? 25_000);
     const limit = setTimeout(() => stop.abort(), 15 * 60_000); // clients reconnect with Last-Event-ID
     req.raw.on('close', () => stop.abort());
-    stop.signal.addEventListener('abort', () => { clearInterval(beat); clearTimeout(limit); res.end(); const n = (open.get(uid) ?? 1) - 1; if (n) open.set(uid, n); else open.delete(uid); }, { once: true });
+    stop.signal.addEventListener('abort', () => { clearInterval(beat); clearTimeout(limit); res.end(); setTimeout(() => res.destroy(), 10_000).unref(); total--; const n = (open.get(uid) ?? 1) - 1; if (n) open.set(uid, n); else open.delete(uid); }, { once: true });
     void db.listen('thread_messages', (p) => { if ((JSON.parse(p) as { entity_id: number }).entity_id === entity) send(); }, stop.signal).catch(() => stop.abort());
   });
   app.post<{ Params: { id: number }; Body: { body: string } }>('/v1/threads/:id', { config: { rate: 'message' }, schema: { params: idParam, body: body(['body'], { body: { type: 'string', minLength: 1, maxLength: 300 } }) } }, async (req) => run(req, async (c, uid) => {
-    const text = cleanText(req.body.body);
+    const text = typed(req.body.body, 300);
     if (!text) throw new HttpError(400, 'BAD_REQUEST');
     await c.query('INSERT INTO app.thread_messages (entity_id, user_id, body) VALUES ($1,$2,$3)', [req.params.id, uid, text]);
     return { ok: true };

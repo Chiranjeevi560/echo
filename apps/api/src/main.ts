@@ -8,6 +8,7 @@ import { demoClock, demoDecision } from './domain/demo.ts';
 import { originDecision } from './domain/transport.ts';
 import { residencyDecision } from './domain/residency.ts';
 import { poolDecision } from './domain/pool.ts';
+import { proxyDecision } from './infrastructure/http/proxies.ts';
 import { wideFactorDecision } from './domain/clientKey.ts';
 import { WRITERS } from './infrastructure/http/securityLog.ts';
 import { buildServer } from './infrastructure/http/server.ts';
@@ -45,7 +46,7 @@ const pool = new pg.Pool({ connectionString: env('DATABASE_URL'), max: poolDecis
 const replica = process.env.READ_DATABASE_URL ? new pg.Pool({ connectionString: process.env.READ_DATABASE_URL }) : null;
 // The /48 rate tier's factor (S6-L3): a typed setting until it is measured against India's carriers.
 const wideFactor = wideFactorDecision(process.env);
-const app = buildServer({ pool, replica, origin, devAuth, wideFactor, ...(demo ? { demo, now: demo.clock.now } : {}), trustProxy: process.env.ECHO_TRUST_PROXY === '1', log: process.stdout,
+const app = buildServer({ pool, replica, origin, devAuth, wideFactor, ...(demo ? { demo, now: demo.clock.now } : {}), trustProxy: proxyDecision(process.env), log: process.stdout,
   ...(hasWeb ? { webRoot } : {}), ...(oauth ? { oauth } : {}),
   ...(process.env.ECHO_SECURITY_CONTACT ? { securityContact: process.env.ECHO_SECURITY_CONTACT } : {}),
   ...(process.env.ECHO_SECURITY_POLICY ? { securityPolicy: process.env.ECHO_SECURITY_POLICY } : {}), kms });

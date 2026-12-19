@@ -29,7 +29,7 @@ describe('which requests are security events', () => {
       ['POST', '/v1/auth/recovery/use', 200, null, 'RECOVERY_USED'], ['POST', '/v1/auth/stepup/passkey', 400, 'BAD_REQUEST', 'STEP_UP_FAILED'],
       ['POST', '/v1/auth/passkey/add/verify', 200, null, 'PASSKEY_ADDED'], ['POST', '/v1/auth/passkey/add/verify', 403, 'STEP_UP', 'FORBIDDEN'],
       ['DELETE', '/v1/me', 200, null, 'ACCOUNT_DELETED'], ['GET', '/v1/export', 200, null, 'EXPORT'], ['PUT', '/v1/ops/flags/:name', 200, null, 'FLAG_CHANGED'],
-      ['POST', '/v1/ops/reports/:id', 200, null, 'STAFF_ACTION'], ['DELETE', '/v1/devices/:id', 200, null, 'SESSION_REVOKED'],
+      ['POST', '/v1/ops/reports/:id', 200, null, 'STAFF_ACTION'], ['DELETE', '/v1/devices/:id', 200, null, 'DEVICE_UNLINKED'],
       ['GET', '/v1/feed', 429, 'SLOW_DOWN', 'RATE_LIMITED'], ['GET', '/v1/feed', 401, 'SIGN_IN', 'UNAUTHENTICATED'], ['GET', '/v1/feed', 500, 'INTERNAL', 'SERVER_ERROR'],
       ['POST', '/v1/capture', 403, 'BAD_ORIGIN', 'BAD_ORIGIN'], ['POST', '/v1/capture', 422, 'IDEMPOTENCY_REUSED', 'IDEMPOTENCY_MISMATCH'],
       ['GET', '/v1/feed', 200, null, null], ['POST', '/v1/capture', 200, null, null], ['GET', undefined, 404, 'NOT_FOUND', null], ['POST', '/v1/capture', 400, 'BAD_REQUEST', null],
@@ -38,10 +38,10 @@ describe('which requests are security events', () => {
     for (const [m, r, s, code, want] of cases) expect([m, r, s, code, securityEvent(m, r, s, code)]).toEqual([m, r, s, code, want]);
     expect(securityEvent('POST', '/v1/capture', 403, 'FORBIDDEN', true)).toBe('PLAIN_HTTP_REFUSED');
   });
-  it('the closed list matches the database CHECK in migration 0012', async () => {
+  it('the closed list matches the database CHECK in migration 0017', async () => {
     const { readFileSync } = await import('node:fs');
-    const sql = readFileSync('db/migrations/0012_security_log.sql', 'utf8');
-    const check = /event_type text NOT NULL CHECK \(event_type IN \(([^)]*)\)\)/.exec(sql)![1]!;
+    const sql = readFileSync('db/migrations/0017_scan_findings.sql', 'utf8');
+    const check = /security_events_event_type_check CHECK \(event_type IN \(([^)]*)\)\)/.exec(sql)![1]!;
     expect([...check.matchAll(/'([A-Z_]+)'/g)].map((m) => m[1])).toEqual([...SECURITY_EVENT_TYPES]);
   });
   it('seals each field under the day key, bound to its field name; any wrong key, field or byte fails', () => {
@@ -147,7 +147,7 @@ describe('the server writes the log', () => {
   const kms = localKms();
   beforeAll(async () => {
     db = startPg(); await db.migrate(); pool = db.pool('echo_api'); owner = db.pool('owner');
-    app = buildServer({ pool, origin: ORIGIN, devAuth: true, trustProxy: true, kms, limits: { auth: BIG, capture: BIG, write: BIG, read: [6, 3600], account: BIG, message: BIG, report: BIG, social: BIG, privacy: BIG, publish: BIG } });
+    app = buildServer({ pool, origin: ORIGIN, devAuth: true, trustProxy: ['127.0.0.1'], kms, limits: { auth: BIG, capture: BIG, write: BIG, read: [6, 3600], account: BIG, message: BIG, report: BIG, social: BIG, privacy: BIG, publish: BIG } });
   }, 60_000);
   afterAll(async () => { await app?.close(); await pool?.end(); await owner?.end(); db?.stop(); });
   const call = async (method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, cookie = '', payload?: object, headers: Record<string, string> = {}) => {
@@ -273,7 +273,7 @@ describe('the server writes the log', () => {
   });
   it('a flood of 1,000 refusals from one client is two rows whose counts add up to 1,000, not 1,000 rows (review of slice 2, M1)', async () => {
     let t = Date.parse('2026-12-07T10:00:05Z');
-    const tight = buildServer({ pool, origin: ORIGIN, kms, trustProxy: true, now: () => new Date(t), limits: { read: [1, 3600] } });
+    const tight = buildServer({ pool, origin: ORIGIN, kms, trustProxy: ['127.0.0.1'], now: () => new Date(t), limits: { read: [1, 3600] } });
     const ip = '198.51.100.77', ids: string[] = [], statuses: number[] = [];
     const hit = async () => { const r = await tight.inject({ method: 'GET', url: '/v1/feed', headers: { 'x-forwarded-for': ip, 'user-agent': 'flood/1' } }); ids.push(r.headers['x-request-id'] as string); statuses.push(r.statusCode); };
     for (let i = 0; i < 1001; i++) await hit();
@@ -296,7 +296,7 @@ describe('the server writes the log', () => {
   });
   it('a flood from 1,000 addresses in one IPv6 /64 is one client: one rate bucket, and rows whose counts add up to 1,000 (re-review of slice 5, N-M1)', async () => {
     const t = Date.parse('2026-12-07T10:30:05Z');
-    const tight = buildServer({ pool, origin: ORIGIN, kms, trustProxy: true, now: () => new Date(t), limits: { read: [1, 3600] } });
+    const tight = buildServer({ pool, origin: ORIGIN, kms, trustProxy: ['127.0.0.1'], now: () => new Date(t), limits: { read: [1, 3600] } });
     const ids: string[] = [], statuses: number[] = [];
     const hit = async (ip: string) => { const r = await tight.inject({ method: 'GET', url: '/v1/feed', headers: { 'x-forwarded-for': ip } }); ids.push(r.headers['x-request-id'] as string); statuses.push(r.statusCode); return r.statusCode; };
     // Each request from a new address in 2001:db8:5:1::/64, as one host on a routed /64 can send them.
@@ -317,7 +317,7 @@ describe('the server writes the log', () => {
   });
   it('1,500 /64s of one /48 share a bucket at WIDE_FACTOR times the limit, and past FIRST_ROWS a type writes one overflow count (re-review round 2, N2-L1)', async () => {
     const t = Date.parse('2026-12-07T10:40:05Z');
-    const tight = buildServer({ pool, origin: ORIGIN, kms, trustProxy: true, now: () => new Date(t), limits: { read: [1, 3600] } });
+    const tight = buildServer({ pool, origin: ORIGIN, kms, trustProxy: ['127.0.0.1'], now: () => new Date(t), limits: { read: [1, 3600] } });
     const ids: string[] = [], statuses: number[] = [];
     const hit = async (ip: string) => { const r = await tight.inject({ method: 'GET', url: '/v1/feed', headers: { 'x-forwarded-for': ip } }); ids.push(r.headers['x-request-id'] as string); statuses.push(r.statusCode); return r.statusCode; };
     // Each request from a fresh /64 of 2001:db8:6::/48, as a tunnel broker's /48 allows.
@@ -349,11 +349,10 @@ describe('the server writes the log', () => {
     expect(wideFactorDecision({ ECHO_WIDE_FACTOR: String(WIDE_MAX) })).toBe(WIDE_MAX);
     for (const bad of ['1', '0', '-4', '4.5', '1e2', ' 8', String(WIDE_MAX + 1), 'sixteen']) expect(() => wideFactorDecision({ ECHO_WIDE_FACTOR: bad })).toThrow(/ECHO_WIDE_FACTOR/);
     const t = Date.parse('2026-12-07T10:50:05Z'), lines: string[] = [];
-    const tight = buildServer({ pool, origin: ORIGIN, kms, trustProxy: true, now: () => new Date(t), limits: { read: [1, 3600] }, wideFactor: 4, log: { write: (l: string) => { lines.push(l); } } });
+    const tight = buildServer({ pool, origin: ORIGIN, kms, trustProxy: ['127.0.0.1'], now: () => new Date(t), limits: { read: [1, 3600] }, wideFactor: 4, log: { write: (l: string) => { lines.push(l); } } });
     const statuses: number[] = [];
-    for (let i = 1; i <= 10; i++) statuses.push((await tight.inject({ method: 'GET', url: '/v1/feed', headers: { 'x-forwarded-for': `2001:db8:8:${i.toString(16)}::1` } })).statusCode);
-    // A /64 refused by its own limit is not a /48 refusal: the 11th request repeats the first /64.
-    statuses.push((await tight.inject({ method: 'GET', url: '/v1/feed', headers: { 'x-forwarded-for': '2001:db8:8:1::1' } })).statusCode);
+    // A /64 refused by its own limit is not a /48 refusal, and does not use up the /48: the first /64 asks twice.
+    for (const i of [1, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) statuses.push((await tight.inject({ method: 'GET', url: '/v1/feed', headers: { 'x-forwarded-for': `2001:db8:8:${i.toString(16)}::1` } })).statusCode);
     expect(statuses.filter((x) => x === 401)).toHaveLength(4); // the factor given, not the default 16
     expect(tight.rateStats()).toEqual({ wideRefusals: 6 });
     const warned = lines.map((l) => JSON.parse(l) as { msg: string; limit?: number; bucket?: string }).filter((l) => l.msg === 'rate limit: a /48 reached its shared limit');
@@ -364,7 +363,7 @@ describe('the server writes the log', () => {
   it('a rate bucket and the /48 log line hold keyed MACs, never a plain hash an address can be found from (slice 6 recheck, S6R-M1, nit 5)', async () => {
     const t0 = Date.parse('2026-12-07T10:50:05Z'), lines: string[] = [];
     let t = t0;
-    const s = buildServer({ pool, origin: ORIGIN, kms, trustProxy: true, now: () => new Date(t), limits: { read: [1, 3600] }, wideFactor: 2, log: { write: (l: string) => { lines.push(l); } } });
+    const s = buildServer({ pool, origin: ORIGIN, kms, trustProxy: ['127.0.0.1'], now: () => new Date(t), limits: { read: [1, 3600] }, wideFactor: 2, log: { write: (l: string) => { lines.push(l); } } });
     const sha = (x: string) => createHash('sha256').update(x).digest('hex');
     // Three /64s of one /48: two pass the /48 tier (factor 2), the third is refused by it.
     const burst = async () => { for (let i = 1; i <= 3; i++) await s.inject({ method: 'GET', url: '/v1/feed', headers: { 'x-forwarded-for': `2001:db8:9:${i}::1` } }); };
@@ -372,7 +371,7 @@ describe('the server writes the log', () => {
     await burst();
     await s.inject({ method: 'GET', url: '/v1/feed', headers: { 'x-forwarded-for': '198.51.100.9' } });
     const keys = (await owner.query<{ key: string }>('SELECT key FROM app.rate_windows')).rows.map((r) => r.key);
-    expect(keys.length).toBeGreaterThanOrEqual(5);
+    expect(keys).toHaveLength(4); // two /64s, their /48 and one IPv4 address: the refused /64 added no row (scan candidate 13)
     const warned = () => lines.map((l) => JSON.parse(l) as { msg: string; tag?: string; bucket?: string; wideRefusals?: number }).filter((l) => l.msg === 'rate limit: a /48 reached its shared limit');
     expect(warned()).toHaveLength(1);
     expect(warned()[0]!.tag).toMatch(/^[0-9a-f]{16}$/);
@@ -396,7 +395,7 @@ describe('the server writes the log', () => {
     expect(warned()[0]!.tag).toBe(createHmac('sha256', key).update(`rate-log|read:w${bucket}`).digest('hex').slice(0, 16));
     expect((await owner.query('SELECT wrapped_key IS NOT NULL AS kept FROM app.security_log_keys WHERE day = $1', [day])).rows).toEqual([{ kept: true }]);
     // A key that cannot be had costs the line its tag, never the client its 429.
-    const bad = buildServer({ pool, origin: ORIGIN, kms: { ...kms, mac: (p, d) => kms.mac(p, d), unwrap: async () => { throw new Error('kms down'); } }, trustProxy: true, now: () => new Date(t), limits: { read: [1, 3600] }, wideFactor: 2, log: { write: (l: string) => { lines.push(l); } } });
+    const bad = buildServer({ pool, origin: ORIGIN, kms: { ...kms, mac: (p, d) => kms.mac(p, d), unwrap: async () => { throw new Error('kms down'); } }, trustProxy: ['127.0.0.1'], now: () => new Date(t), limits: { read: [1, 3600] }, wideFactor: 2, log: { write: (l: string) => { lines.push(l); } } });
     await owner.query('DELETE FROM app.rate_windows');
     const codes: number[] = [];
     for (let i = 1; i <= 3; i++) codes.push((await bad.inject({ method: 'GET', url: '/v1/feed', headers: { 'x-forwarded-for': `2001:db8:9:${i}::1` } })).statusCode);
@@ -457,7 +456,7 @@ describe('the server writes the log', () => {
   it('a count still held when the server shuts down is written, not lost', async () => {
     const t = Date.parse('2026-12-07T11:00:05Z');
     // With at most 2 a row (the real bound is 1,000,000), the 4 after the first are written as 2 and 2.
-    const s = buildServer({ pool, origin: ORIGIN, kms, trustProxy: true, now: () => new Date(t), securityRepeatsPerRow: 2 });
+    const s = buildServer({ pool, origin: ORIGIN, kms, trustProxy: ['127.0.0.1'], now: () => new Date(t), securityRepeatsPerRow: 2 });
     const ids: string[] = [];
     for (let i = 0; i < 5; i++) ids.push((await s.inject({ method: 'GET', url: '/v1/feed', headers: { 'x-forwarded-for': '198.51.100.78' } })).headers['x-request-id'] as string);
     await s.close();

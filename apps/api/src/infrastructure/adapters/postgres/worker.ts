@@ -34,47 +34,67 @@ export async function runOneJob(pool: pg.Pool, log?: Log): Promise<string | null
 const TEXT: Record<string, (author: string) => string> = {
   CARD_PUBLISHED: (a) => `@${a} posted today's card`, THREAD_MESSAGE: (a) => `@${a} replied in a thread`,
 };
-/** Delivers up to `batch` outbox events (D01-10), one transaction per event. The row is claimed with SKIP LOCKED and
- *  stays locked until its COMMIT, so a crash before COMMIT leaves it for the next run: at least once, never lost.
- *  One event per transaction keeps a slow push from holding many rows, and from being undone by the server's
- *  idle-in-transaction limit together with deliveries that already succeeded. Tokens the push service rejects as
- *  unregistered are dropped. */
-export async function deliverOutbox(pool: pg.Pool, push: PushNotificationPort, log?: Log, batch = 50): Promise<number> {
+/** Events delivered at the same time by one server. */
+export const LANES = 4;
+/** Delivers the outbox until nothing is due (D01-10), one transaction per event, LANES events at a time. The row is
+ *  claimed with SKIP LOCKED and stays locked until its COMMIT, so a crash before COMMIT leaves it for the next run: at
+ *  least once, never lost. One event per transaction keeps a slow push from holding many rows, and from being undone by
+ *  the server's idle-in-transaction limit together with deliveries that already succeeded. Tokens the push service
+ *  rejects as unregistered are dropped. Only the phones that were not reached are tried again, and the database closes
+ *  an event that keeps failing (migration 0017, candidates 21 and 46). It stops taking events after `forMs`, so a tick
+ *  ends even when events come as fast as they go (candidate 11). */
+export async function deliverOutbox(pool: pg.Pool, push: PushNotificationPort, log?: Log, forMs = 50_000): Promise<number> {
+  const until = performance.now() + forMs;
   let done = 0;
-  for (let i = 0; i < batch; i++) {
-    const c = await pool.connect();
-    let broken: Error | undefined, claimed = false;
-    try {
-      await c.query('BEGIN');
-      const o = (await c.query('SELECT * FROM app.claim_outbox(1)')).rows[0] as { outbox_id: string; topic: string; payload: Record<string, unknown> } | undefined;
-      if (o) {
-        claimed = true;
-        await c.query('SAVEPOINT outbox');
-        try {
-          const targets = (await c.query('SELECT * FROM app.push_targets($1)', [o.outbox_id])).rows as { token: string; author: string }[];
-          const messages: PushMessage[] = targets.map((t) => ({ token: t.token, title: 'Echo', body: TEXT[o.topic]!(t.author),
-            data: { kind: o.topic, entityId: String(o.payload.entity_id ?? '') } }));
-          const results = messages.length ? await push.send(messages) : [];
-          for (const [j, r] of results.entries()) if (!r.ok && r.reason === 'INVALID_TOKEN') await c.query('SELECT app.drop_push_token($1)', [messages[j]!.token]);
-          const retry = results.some((r) => !r.ok && r.reason !== 'INVALID_TOKEN');
-          await c.query(retry ? 'SELECT app.outbox_retry($1, $2)' : 'SELECT app.outbox_done($1)', retry ? [o.outbox_id, 'push failed for some recipients'] : [o.outbox_id]);
-          if (!retry) done++;
-        } catch (e) {
-          await c.query('ROLLBACK TO SAVEPOINT outbox');
-          await c.query('SELECT app.outbox_retry($1, $2)', [o.outbox_id, (e as Error).message]);
-          log?.error({ outbox: o.outbox_id, err: e }, 'outbox delivery failed');
-        }
-      }
-      await c.query('COMMIT');
-    } catch (e) {
-      await c.query('ROLLBACK').catch((r: Error) => { broken = r; });
-      throw e;
-    } finally {
-      c.release(broken);
+  const lane = async () => {
+    while (performance.now() < until) {
+      const r = await deliverOne(pool, push, log);
+      if (r === null) return;
+      if (r) done++;
     }
-    if (!claimed) break;
-  }
+  };
+  const failed = (await Promise.allSettled(Array.from({ length: LANES }, lane))).find((e) => e.status === 'rejected');
+  if (failed) throw failed.reason;
   return done;
+}
+/** One event: true when every phone is settled, false when it will be tried again, null when nothing is due. */
+async function deliverOne(pool: pg.Pool, push: PushNotificationPort, log?: Log): Promise<boolean | null> {
+  const c = await pool.connect();
+  let broken: Error | undefined, out: boolean | null = null;
+  try {
+    await c.query('BEGIN');
+    const o = (await c.query('SELECT * FROM app.claim_outbox(1)')).rows[0] as { outbox_id: string; topic: string; payload: Record<string, unknown> } | undefined;
+    if (o) {
+      out = false;
+      const again = async (why: string, settled: string[]) => {
+        const more = (await c.query('SELECT app.outbox_retry($1, $2, $3) again', [o.outbox_id, why, settled])).rows[0].again as boolean;
+        if (!more) log?.error({ outbox: o.outbox_id }, 'outbox event given up after its last try');
+      };
+      await c.query('SAVEPOINT outbox');
+      try {
+        const targets = (await c.query('SELECT * FROM app.push_targets($1)', [o.outbox_id])).rows as { token: string; author: string }[];
+        const messages: PushMessage[] = targets.map((t) => ({ token: t.token, title: 'Echo', body: TEXT[o.topic]!(t.author),
+          data: { kind: o.topic, entityId: String(o.payload.entity_id ?? '') } }));
+        const results = messages.length ? await push.send(messages) : [];
+        for (const [j, r] of results.entries()) if (!r.ok && r.reason === 'INVALID_TOKEN') await c.query('SELECT app.drop_push_token($1)', [messages[j]!.token]);
+        // Settled: sent, dropped, or refused for what it is. Anything else, and a message with no answer, is tried again.
+        const settled = messages.filter((_, j) => { const r = results[j]; return r !== undefined && (r.ok || r.reason === 'INVALID_TOKEN' || r.reason === 'REFUSED'); }).map((m) => m.token);
+        if (settled.length < messages.length) await again('push failed for some recipients', settled);
+        else { await c.query('SELECT app.outbox_done($1)', [o.outbox_id]); out = true; }
+      } catch (e) {
+        await c.query('ROLLBACK TO SAVEPOINT outbox');
+        await again((e as Error).message, []);
+        log?.error({ outbox: o.outbox_id, err: e }, 'outbox delivery failed');
+      }
+    }
+    await c.query('COMMIT');
+    return out;
+  } catch (e) {
+    await c.query('ROLLBACK').catch((r: Error) => { broken = r; });
+    throw e;
+  } finally {
+    c.release(broken);
+  }
 }
 
 export const RUNBOOK = 'docs/runbooks/cert-in-incident.md';
@@ -93,7 +113,7 @@ export async function detectOnce(pool: pg.Pool, pager: PagerPort, rota: Rota, at
       const who = onCall(rota, at());
       for (const f of firing) {
         await pager.page({ rule: f.rule.id, severity: f.rule.severity, count: f.count, from: rows[0]!.window_from, to: rows[0]!.window_to, onCall: who.primary, runbook: RUNBOOK,
-          summary: `${f.rule.summary}: ${f.count} in the window${f.subject ? ` for subject ${f.subject.slice(0, 12)}` : ''}` });
+          summary: `${f.rule.summary}: ${f.count} in the window${f.subject ? ` for subject ${f.subject.slice(0, 12)}` : f.others ? ` across ${f.others} more subjects` : ''}` });
         sent++;
       }
     }
@@ -149,15 +169,22 @@ export async function detectAll(pool: pg.Pool, pager: PagerPort, rota: Rota, at:
   if (lagFailed) throw lagFailed;
   return sent;
 }
-/** Runs every due job, then delivers the outbox, then runs detection, each tick. stop() waits for a tick in progress. */
+/** Each tick: every due job, then detection, then the outbox. Each stage is on its own, so one that fails keeps none of the
+ *  others from running (candidates 11 and 15), and detection, which watches for attacks, never waits for pushes. A tick
+ *  still running when the next is due is left to finish. stop() waits for it. */
 export function startWorker(pool: pg.Pool, log?: Log, everyMs = 60_000, push?: PushNotificationPort, detection?: { pager: PagerPort; rota: Rota }): { stop(): Promise<void> } {
-  let current: Promise<void> = Promise.resolve(), stopped = false;
+  let current: Promise<void> = Promise.resolve(), stopped = false, running = false;
+  const stage = async (name: string, work: () => Promise<unknown>) => {
+    if (!stopped) await work().catch((e: Error) => log?.error({ err: e, stage: name }, 'a worker stage failed; it is tried again next tick'));
+  };
   const tick = () => {
+    if (running) return;
+    running = true;
     current = (async () => {
-      for (let i = 0; i < 50 && !stopped; i++) if (!(await runOneJob(pool, log))) break;
-      if (push && !stopped) await deliverOutbox(pool, push, log);
-      if (detection && !stopped) await detectAll(pool, detection.pager, detection.rota).catch((e: Error) => log?.error({ err: e }, 'detection failed; the window is judged again next tick'));
-    })().catch((e: Error) => log?.error({ err: e }, 'worker tick failed'));
+      await stage('jobs', async () => { for (let i = 0; i < 50 && !stopped; i++) if (!(await runOneJob(pool, log))) break; });
+      if (detection) await stage('detection', () => detectAll(pool, detection.pager, detection.rota));
+      if (push) await stage('outbox', () => deliverOutbox(pool, push, log));
+    })().finally(() => { running = false; });
   };
   tick();
   const timer = setInterval(() => { if (!stopped) tick(); }, everyMs);

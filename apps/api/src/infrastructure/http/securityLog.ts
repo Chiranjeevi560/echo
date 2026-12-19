@@ -9,7 +9,7 @@
    rest in memory, and writes one more row carrying that count when the minute is over (at the next such event, the
    next sweep, or shutdown). A flood of 1,000 refusals is two rows whose repeats add up to 1,000, not 1,000 rows, from one
    address or from a thousand addresses in one /64; the rate limiter, keyed the same way, bounds database writes, and detection still sees every refusal. */
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { DatabasePort, KmsPort } from '../../application/ports.ts';
 import { clientKey } from '../../domain/clientKey.ts';
 import { AGGREGATED, agentOf, seal, securityEvent, utcDay, type SecurityEventType } from '../../domain/securityEvents.ts';
@@ -234,7 +234,16 @@ export function securityLog(app: FastifyInstance, db: DatabasePort, kms: KmsPort
   timer.unref();
   // What shutdown itself lost is paged too, within the same deadline (S6R2-L3): a deploy is when it happens.
   app.addHook('onClose', async () => { clearInterval(timer); flush(true); await close(); await within(report(true)); });
-  app.addHook('onResponse', async (req, rep) => {
+  /* Fastify calls onResponse only once the response has been sent, so a client that hung up early left no trace: guesses at
+     a sign-in could be made without one (candidate 10). A connection that closes first is recorded too, once its answer
+     is known: at once when the status is already decided, else when the handler answers. */
+  const known = new WeakSet<FastifyRequest>(), left = new WeakSet<FastifyRequest>(), logged = new WeakSet<FastifyRequest>();
+  app.addHook('onRequest', async (req, rep) => { rep.raw.once('close', () => { left.add(req); if (known.has(req)) record(req, rep); }); });
+  app.addHook('onSend', async (req, rep) => { known.add(req); if (left.has(req)) record(req, rep); });
+  app.addHook('onResponse', async (req, rep) => { record(req, rep); });
+  const record = (req: FastifyRequest, rep: FastifyReply): void => {
+    if (logged.has(req)) return;
+    logged.add(req);
     const type = securityEvent(req.method, req.routeOptions.url, rep.statusCode, req.errorCode, req.plainHttp, req.securityOutcome);
     if (!type) return;
     const user = req.securityUser ?? req.session?.userId ?? null;
@@ -260,6 +269,6 @@ export function securityLog(app: FastifyInstance, db: DatabasePort, kms: KmsPort
       seen.set(k, { type, minute, more: 0, last: f });
     }
     send(type, f, 1, req.log);
-  });
+  };
   return { dayKey, flush, idle, report, onLoss: (fn) => { lossTo = fn; }, stats: () => ({ shed: shedTotal, lost, lostBy: { ...lostBy } }) };
 }

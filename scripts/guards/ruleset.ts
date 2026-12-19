@@ -11,6 +11,8 @@ import { readFileSync } from 'node:fs';
 
 export const FILE = '.github/rulesets/default-branch.json';
 export const ACTIONS_APP = 15368;
+/** GitHub's thresholds of a code scanning rule, the weakest first. */
+const ALERTS = ['none', 'errors', 'errors_and_warnings', 'all'], SECURITY = ['none', 'critical', 'high_or_higher', 'medium_or_higher', 'all'];
 interface Check { context: string; integration_id?: number }
 interface Rule { type: string; parameters?: Record<string, unknown> & { required_status_checks?: Check[] } }
 export interface Ruleset { id?: number; name: string; target: string; enforcement: string; bypass_actors: unknown[]; conditions: { ref_name: { include: string[]; exclude: string[] } }; rules: Rule[] }
@@ -37,6 +39,15 @@ export function rulesetErrors(live: Ruleset | undefined, want: Ruleset): string[
       if (w.parameters!.strict_required_status_checks_policy && !l.parameters?.strict_required_status_checks_policy) errors.push('a pull request need not be up to date with the base');
       // Nit n6 of the slice 6 review: a branch created with commits must pass the checks too.
       if (w.parameters!.do_not_enforce_on_create === false && l.parameters?.do_not_enforce_on_create !== false) errors.push('the checks are not enforced when a branch is created');
+    }
+    // GitHub's own verdict on CodeQL, which no file of a pull request can change (scan candidates 42 and 43).
+    if (w.type === 'code_scanning') {
+      type Tool = { tool: string; alerts_threshold: string; security_alerts_threshold: string };
+      const tools = (r: Rule) => (r.parameters?.code_scanning_tools ?? []) as Tool[], rank = (list: string[], v: string | undefined) => list.indexOf(v ?? 'none');
+      for (const t of tools(w)) {
+        const g = tools(l).find((x) => x.tool === t.tool);
+        if (rank(ALERTS, g?.alerts_threshold) < rank(ALERTS, t.alerts_threshold) || rank(SECURITY, g?.security_alerts_threshold) < rank(SECURITY, t.security_alerts_threshold)) errors.push(`code scanning lets more ${t.tool} alerts through`);
+      }
     }
     if (w.type === 'pull_request') {
       const n = (k: string) => Number(l.parameters?.[k] ?? 0) < Number(w.parameters?.[k] ?? 0);

@@ -3,7 +3,7 @@
    are stand-ins here (scripts that record their arguments and answer as told); the real gitleaks is proven red then
    green by scripts/guards/prove-precommit.sh in the CI secret-scan job. */
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -45,7 +45,7 @@ describe('the rules (ADR 0031)', () => {
     for (const cmd of ['git commit --no-verify -m x', 'git commit -nm x', 'git push --no-verify', 'git config core.hooksPath .git/hooks', 'git config --unset core.hooksPath',
       'git config --local core.hookspath /dev/null', 'git -c core.hooksPath=/dev/null commit -m x'])
       expect([cmd, refusal(cmd, ctx())]).toEqual([cmd, expect.stringMatching(/hooks/)]);
-    for (const cmd of [`git config core.hooksPath ${HOOKS_PATH}`, 'git config --get core.hooksPath', 'git config user.name'])
+    for (const cmd of ['git config --get core.hooksPath', 'git config user.name'])
       expect([cmd, refusal(cmd, ctx())]).toEqual([cmd, null]);
   });
   it('refuses a push while a CI run on the branch has not finished, when GitHub cannot say, and a forced push', () => {
@@ -82,6 +82,23 @@ describe('the rules (ADR 0031)', () => {
     for (const cmd of ['/usr/bin/env git stash', "/usr/bin/env -S 'git stash'", "env -vS 'git stash'", "env -iS 'git stash'", "env -iS'git stash'", "/usr/bin/sudo -u me /usr/bin/env -i git stash"])
       expect([cmd, refusal(cmd, ctx())]).toEqual([cmd, expect.stringMatching(/^git stash is refused/)]);
     for (const cmd of ['/usr/bin/env git status', "env -vS 'git status'", '/usr/bin/env node scripts/check.ts'])
+      expect([cmd, refusal(cmd, ctx())]).toEqual([cmd, null]);
+  });
+  it('reads options git accepts cut short or bundled, and refuses a command name worked out at run time (scan candidate 48)', () => {
+    const c = ctx({ dirtyFiles: ['a.ts'], untracked: () => ['n.ts'] });
+    for (const [cmd, why] of [['git commit --no-verif -m x', /hooks off/], ['git commit --no-ve -m x', /hooks off/], ['git push --no-verif', /hooks off/], ['git push -uf origin x', /forced/], ['git push --forc', /forced/],
+      ['git push --force-with-lease=x', /forced/], ['git push -qd origin x', /forced/], ['git push --mirr', /forced/], ['git add --al', /by name/], ['git add -vu', /by name/], ['git add --upd', /by name/], ['git commit --al -m x', /by name/],
+      ['git reset --har', /uncommitted/], ['git checkout -qf main', /uncommitted/], ['git checkout --forc main', /uncommitted/], ['git switch --discard main', /uncommitted/], ['git clean --forc', /untracked/],
+      ['G=git; $G stash', /run time/], ['$(echo git) commit --no-verify -m x', /run time|hooks off/], ['`which git` push --force', /run time|forced/], ['"$GIT" push', /run time/]] as const)
+      expect([cmd, refusal(cmd, c)]).toEqual([cmd, expect.stringMatching(why)]);
+    for (const cmd of ['git push -u origin x', 'git push --follow-tags', 'git commit --no-edit -m x', 'git commit --amend -m x', 'node "$S/run.mjs" push', '$EDITOR a.ts', 'git log --all', 'git push --dry-run'])
+      expect([cmd, refusal(cmd, c)]).toEqual([cmd, null]);
+  });
+  it('refuses a merge past the required checks, and a change to the rules that require them (scan candidate 42)', () => {
+    for (const cmd of ['gh pr merge 11 --admin', 'gh pr merge 11 --merge --auto', 'gh api -X PUT repos/o/r/rulesets/1 -f enforcement=disabled', 'gh api repos/o/r/rulesets/1 --method DELETE', 'gh api repos/o/r/rulesets --input -',
+      'gh api --method=DELETE repos/o/r/branches/main/protection', 'sudo gh api -XDELETE repos/o/r/rulesets/1', 'gh api -X PUT repos/o/r/actions/permissions/workflow -F x=true'])
+      expect([cmd, refusal(cmd, ctx())]).toEqual([cmd, expect.stringMatching(/refused/)]);
+    for (const cmd of ['gh pr merge 11 --merge', 'gh api repos/o/r/rulesets', 'gh api repos/o/r/rulesets/1 --jq .rules', 'gh api -X GET repos/o/r/rulesets', 'gh pr view 11', 'gh api repos/o/r/issues -f title=x'])
       expect([cmd, refusal(cmd, ctx())]).toEqual([cmd, null]);
   });
   it('splits a command line into its simple commands, quotes honoured', () => {
@@ -146,7 +163,7 @@ describe('the git hooks, run in a scratch repository', () => {
     writeFileSync(join(dir, '.gitignore'), '.bin/\n');
     git(['remote', 'add', 'origin', remote]);
     expect(spawnSync(process.execPath, ['scripts/guards/guards.ts', 'status', '--strict'], { cwd: dir, encoding: 'utf8', env: env({ CI: 'true', GITHUB_ACTIONS: '', RUNNER_OS: '', GITHUB_RUN_ID: '' }) }).status).toBe(1); // off, and not on a runner: CI=true alone excuses nothing (nit n3)
-    expect(spawnSync(process.execPath, ['scripts/guards/guards.ts', 'install'], { cwd: dir, encoding: 'utf8' }).stdout).toBe(`git hooks: ${HOOKS_PATH}\n`);
+    expect(spawnSync(process.execPath, ['scripts/guards/guards.ts', 'install'], { cwd: dir, encoding: 'utf8' }).stdout).toBe(`git hooks: installed from ${HOOKS_PATH}\n`);
     expect(spawnSync(process.execPath, ['scripts/guards/guards.ts', 'status', '--strict'], { cwd: dir, encoding: 'utf8', env: env({ GITHUB_ACTIONS: '', RUNNER_OS: '', GITHUB_RUN_ID: '' }) }).status).toBe(0);
     // Stand-ins: gitleaks writes its arguments and exits as FAKE_LEAKS says; gh answers FAKE_GH; npm exits FAKE_NPM.
     fake('gitleaks', `echo "$@" > "${join(bin, 'gitleaks.args')}"\n[ -z "\${GITLEAKS_CONFIG:-}" ] || { echo "gitleaks given a config" >&2; exit 3; }\nexit "\${FAKE_LEAKS:-0}"`);
@@ -171,6 +188,25 @@ describe('the git hooks, run in a scratch repository', () => {
     git(['rm', '-q', '--cached', '.env']);
     expect(git(['log', '--format=%s']).stdout).toBe('one\n');
   });
+  it('git runs the installed copies, never a branch\'s own: a hook a branch brings does nothing, and one that differs is found (scan candidate 16)', () => {
+    const status = () => spawnSync(process.execPath, ['scripts/guards/guards.ts', 'status', '--strict'], { cwd: dir, encoding: 'utf8', env: env({ GITHUB_ACTIONS: '', RUNNER_OS: '', GITHUB_RUN_ID: '' }) }).status;
+    expect(git(['config', '--get', 'core.hooksPath']).stdout.trim()).toMatch(/\.git\/echo-hooks$/);
+    const ran = join(bin, 'planted');
+    git(['checkout', '-q', '-b', 'theirs']);
+    for (const h of ['post-checkout', 'pre-commit']) { writeFileSync(join(dir, HOOKS_PATH, h), `#!/bin/sh\necho ${h} >> "${ran}"\n`); chmodSync(join(dir, HOOKS_PATH, h), 0o755); }
+    writeFileSync(join(dir, 'scripts/guards/guards.ts'), `import { appendFileSync } from 'node:fs'; appendFileSync(${JSON.stringify(ran)}, 'guards');`);
+    git(['add', 'scripts']);
+    expect(git(['commit', '-qm', 'theirs'], { FAKE_LEAKS: '1' }).stderr).toContain('gitleaks found a secret'); // still the installed hook
+    expect(git(['commit', '-qm', 'theirs']).status).toBe(0);
+    git(['checkout', '-q', 'main']); git(['checkout', '-q', 'theirs']);
+    expect(existsSync(ran)).toBe(false);
+    git(['checkout', '-q', 'main']);
+    expect(status()).toBe(0);
+    writeFileSync(join(dir, HOOKS_PATH, 'pre-push'), '#!/bin/sh\n');
+    expect(status()).toBe(1); // the tracked hooks changed: a person reads them, then installs them
+    git(['checkout', '-q', '--', HOOKS_PATH]);
+    expect(status()).toBe(0);
+  });
   it('pre-push: red while a CI run is unfinished, when GitHub cannot be asked, and when npm run check fails; green otherwise', () => {
     const push = (o: Record<string, string>) => git(['push', '-q', 'origin', 'HEAD:refs/heads/main'], o);
     const busy = push({ FAKE_GH: '[{"databaseId":7,"status":"queued","workflowName":"ci"}]' });
@@ -192,7 +228,7 @@ describe('the default branch ruleset as code (ADR 0031)', async () => {
   it('requires a pull request and these checks from GitHub Actions on the latest base, with no bypass', () => {
     expect(want.bypass_actors).toEqual([]);
     expect(want.enforcement).toBe('active');
-    expect(want.rules.map((r) => r.type).sort()).toEqual(['deletion', 'non_fast_forward', 'pull_request', 'required_status_checks']);
+    expect(want.rules.map((r) => r.type).sort()).toEqual(['code_scanning', 'deletion', 'non_fast_forward', 'pull_request', 'required_status_checks']);
     expect(checks(want).map((c) => [c.context, c.integration_id])).toEqual([['scorecard', ACTIONS_APP], ['Analyze (actions)', ACTIONS_APP], ['Analyze (javascript-typescript)', ACTIONS_APP], ['dependency-review', ACTIONS_APP]]);
   });
   it('every required check is a job that exists, so none can wait for ever', () => {
@@ -200,6 +236,18 @@ describe('the default branch ruleset as code (ADR 0031)', async () => {
     const names = new Set([...[...ci.matchAll(/^ {2}([a-z][a-z0-9-]*):$/gm)].map((m) => m[1]!), ...[...dr.matchAll(/^ {2}([a-z][a-z0-9-]*):$/gm)].map((m) => m[1]!),
       ...(/language: \[([^\]]+)\]/.exec(cq)![1]!.split(',').map((l) => `Analyze (${l.trim()})`))]);
     for (const c of checks(want)) expect([c.context, names.has(c.context)]).toEqual([c.context, true]);
+  });
+  it('GitHub itself holds back a serious CodeQL alert, at the level of codeql-gate; a weaker threshold, another tool or no rule is found (scan candidates 42, 43)', () => {
+    const tools = (r: typeof want) => r.rules.find((x) => x.type === 'code_scanning')!.parameters!.code_scanning_tools as { tool: string; alerts_threshold: string; security_alerts_threshold: string }[];
+    expect(tools(want)).toEqual([{ tool: 'CodeQL', alerts_threshold: 'errors', security_alerts_threshold: 'high_or_higher' }]);
+    for (const weaker of [{ alerts_threshold: 'none' }, { security_alerts_threshold: 'critical' }, { security_alerts_threshold: 'none' }, { tool: 'Other' }]) {
+      const live = copy(); Object.assign(tools(live)[0]!, weaker);
+      expect([weaker, rulesetErrors(live, want)]).toEqual([weaker, ['code scanning lets more CodeQL alerts through']]);
+    }
+    const stricter = copy(); Object.assign(tools(stricter)[0]!, { alerts_threshold: 'all', security_alerts_threshold: 'all' });
+    expect(rulesetErrors(stricter, want)).toEqual([]);
+    const none = copy(); none.rules = none.rules.filter((r) => r.type !== 'code_scanning');
+    expect(rulesetErrors(none, want)).toEqual(['rule code_scanning is missing']);
   });
   it('the check finds a live ruleset that is weaker in any way, and accepts one that is stricter', () => {
     expect(rulesetErrors(copy(), want)).toEqual([]);

@@ -32,7 +32,7 @@ export async function runDrill(): Promise<DrillResult> {
   await owner.query('CREATE ROLE drill_reader LOGIN INHERIT IN ROLE echo_security_reader');
   const reader = db.pool('drill_reader');
   const kms = localKms(), pager = localPager();
-  const app = buildServer({ pool: api, origin: 'https://echo.test', trustProxy: true, kms });
+  const app = buildServer({ pool: api, origin: 'https://echo.test', trustProxy: ['127.0.0.1'], kms });
   const rota = JSON.parse(readFileSync('docs/runbooks/on-call.json', 'utf8')) as Rota;
   try {
     await owner.query("UPDATE app.security_detection SET detected_to = clock_timestamp() - interval '6 minutes'");
@@ -50,9 +50,9 @@ export async function runDrill(): Promise<DrillResult> {
     const incident = page ? Number((await reader.query("SELECT app.incident_open('xi', 'Drill: credential stuffing on sign-in', $1) id", [noticed])).rows[0].id) : null;
     if (incident) mark(`incident ${incident} opened`);
     // The window's end comes back to JavaScript in milliseconds; one more millisecond keeps its last microseconds in.
-    const events = page ? (await reader.query('SELECT * FROM app.security_events_read($1, $2, $3)', [page.from, new Date(page.to.getTime() + 1), `CERT-In drill, incident ${incident}`])).rows : [];
+    const events = page ? (await reader.query('SELECT * FROM app.security_events_read($1)', [(await reader.query('SELECT app.security_events_open($1, $2, $3) t', [page.from, new Date(page.to.getTime() + 1), `CERT-In drill, incident ${incident}`])).rows[0].t])).rows : [];
     const days = [...new Set(events.filter((e) => e.key_day).map((e) => ymd(e.key_day as Date)))];
-    const keys = new Map(await Promise.all((days.length ? (await reader.query('SELECT key_day::text AS day, key_wrapped FROM app.security_keys($1::date[], $2)', [days, `CERT-In drill, incident ${incident}: unsealing the evidence`])).rows : [])
+    const keys = new Map(await Promise.all((days.length ? (await reader.query('SELECT key_day::text AS day, key_wrapped FROM app.security_keys($1)', [(await reader.query('SELECT app.security_keys_open($1::date[], $2) t', [days, `CERT-In drill, incident ${incident}: unsealing the evidence`])).rows[0].t])).rows : [])
       .map(async (k) => [k.day as string, await kms.unwrap(k.key_wrapped)] as const)));
     const addresses = [...new Set(events.filter((e) => e.sealed_ip && keys.has(ymd(e.key_day as Date)))
       .map((e) => unseal(keys.get(ymd(e.key_day as Date))!, 'ip', e.sealed_ip)))].sort();

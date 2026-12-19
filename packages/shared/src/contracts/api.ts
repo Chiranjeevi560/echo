@@ -35,6 +35,9 @@ export const countryProblem = (v: string, done = false): string | null =>
   /[^A-Za-z]/.test(v) ? 'Use letters only, like IN.' : done && v.length !== 2 ? 'Use the two-letter code, like IN.' : null;
 export interface ModReport { id: number; kind: 'CARD' | 'MESSAGE' | 'USER'; reason: string; note: string | null; snapshot: string | null; target: string | null; at: string }
 export interface Explanation { count: number; usual: number; unit: string; z?: number }
+/** Where the browser extension watches plays (its manifest; a test keeps the two in step). Only these may be marked
+ *  VERIFIED: a token holder could otherwise post any link as "Captured automatically" (scan candidate 24). */
+export const WATCHED_HOSTS: readonly string[] = ['youtube.com', 'music.youtube.com', 'open.spotify.com', 'netflix.com'];
 export interface Draft { id: number; type: string; proof: 'LOGGED' | 'VERIFIED'; explanation: Explanation; title: string; domain: string }
 export interface DraftsResponse { open: boolean; posted: boolean; drafts: Draft[] }
 export interface FeedCard { cardId: number; userId: number; who: string; mine: boolean; title: string; domain: string; take: string | null; theme: CardTheme; proof: 'LOGGED' | 'VERIFIED'; explanation: Explanation }

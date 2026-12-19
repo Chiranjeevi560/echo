@@ -8,9 +8,9 @@
    every root whose owner is gone: it stops the children, puts the original file back, and reaps the root (review of
    Wave 5A slices 1 to 3, M4; the pattern of Bazel's sandbox sweep and Stryker's sandbox folder). */
 import { spawn, spawnSync, type SpawnOptions } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 
 export const PG_ROOT_ENV = 'ECHO_PG_ROOT';
 /** Where startPg makes its folders: the runner's private root when one is set, else the system temp folder. */
@@ -22,6 +22,10 @@ const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catc
 const startedAt = (pid: number) => spawnSync('ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8' }).stdout?.trim() ?? '';
 /** The same process that was recorded: alive, and started when it was recorded as starting. */
 const same = (p: { pid: number; started: string }) => alive(p.pid) && startedAt(p.pid) === p.started;
+/** A root is believed only when it is ours: a real folder, owned by this user, closed to everyone else, as mkdtemp makes
+ *  them. The temp folder of a shared machine also holds what other people put there, and a root's records say which
+ *  files to write, folders to delete and processes to stop (scan candidates 17, 18 and 44; ssh judges ~/.ssh the same way). */
+export const ours = (dir: string): boolean => { try { const s = lstatSync(dir); return s.isDirectory() && s.uid === process.getuid!() && (s.mode & 0o077) === 0; } catch { return false; } };
 /** Written whole or not at all, so a kill mid-write never leaves half a record. */
 const writeWhole = (path: string, text: string) => { writeFileSync(`${path}.tmp`, text); renameSync(`${path}.tmp`, path); };
 const readJson = <T>(path: string): T | null => { try { return JSON.parse(readFileSync(path, 'utf8')) as T; } catch { return null; } };
@@ -69,6 +73,8 @@ export function reap(root: string, seen = new Set<string>()): { stopped: number;
       if (e.isDirectory()) stopAll(join(dir, e.name));
       else if (e.name.endsWith('.root')) {
         const inner = readFileSync(join(dir, e.name), 'utf8');
+        // A link leads only to the root it is named after, beside this one, and only when that is ours.
+        if (`${basename(inner)}.root` !== e.name || dirname(inner) !== dirname(root) || !ours(inner)) continue;
         const r = reap(inner, seen);
         stopped += r.stopped;
         rmSync(inner, { recursive: true, force: true });
@@ -149,7 +155,7 @@ export async function tryMutant(root: string, file: string, original: string, mu
  *  runner links to, are never touched. */
 export function sweepStale(dir = tmpdir()): { swept: string[]; restored: string[]; kept: string[] } {
   const out = { swept: [] as string[], restored: [] as string[], kept: [] as string[] };
-  const roots = readdirSync(dir).filter((e) => e.startsWith('er-')).map((e) => join(dir, e));
+  const roots = readdirSync(dir).filter((e) => e.startsWith('er-')).map((e) => join(dir, e)).filter(ours);
   const ownerOf = (root: string) => readJson<{ pid: number; started: string }>(join(root, OWNER));
   // A root that a live runner links to (a nested runner) is that runner's to reap, so it is left alone.
   const linked = new Set(roots.filter((r) => { const o = ownerOf(r); return o && same(o); })

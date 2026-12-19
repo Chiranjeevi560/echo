@@ -49,12 +49,27 @@ export async function tx<T>(pool: pg.Pool, fn: (c: pg.PoolClient) => Promise<T>)
  *  otherwise everything uses the primary (D04-13). Live notifications share one connection for all subscribers,
  *  held only while someone listens (D04-05). */
 export function pgDatabase(primary: pg.Pool, replica: pg.Pool | null = null, userTimeoutMs = USER_STATEMENT_TIMEOUT_MS): DatabasePort {
-  const subs = new Map<string, Set<(p: string) => void>>();
-  let hub: Promise<pg.PoolClient> | null = null, active = 0;
-  const connect = () => hub ??= primary.connect().then((c) => {
-    c.on('notification', (m) => { if (m.payload !== undefined) for (const f of subs.get(m.channel) ?? []) f(m.payload); });
-    return c;
-  });
+  /* The shared connection goes back to the pool when its last subscriber leaves, so its two handlers go with it: left on,
+     each visit added one more, and every message was then handed out once per earlier visit (candidate 12). While it is
+     held, the pool does not watch it, and an error with no handler ends the process: here a lost connection ends its
+     subscribers' waits with the error (their streams close, the clients reconnect), and the next one gets a new one. */
+  interface Hub { users: number; subs: Map<string, Set<(p: string) => void>>; ready: Promise<pg.PoolClient>; lost: Promise<never>; leave(): void }
+  let hub: Hub | null = null;
+  const open = (): Hub => {
+    const subs: Hub['subs'] = new Map();
+    let fail: (e: Error) => void = () => undefined;
+    const lost = new Promise<never>((_, reject) => { fail = reject; });
+    lost.catch(() => undefined);
+    const h: Hub = { users: 0, subs, lost, leave: () => undefined, ready: primary.connect().then((c) => {
+      let gone: Error | undefined;
+      const heard = (m: pg.Notification) => { if (m.payload !== undefined) for (const f of subs.get(m.channel) ?? []) f(m.payload); };
+      const down = (e: Error) => { gone ??= e; if (hub === h) hub = null; fail(e); };
+      c.on('notification', heard); c.on('error', down);
+      h.leave = () => { c.off('notification', heard); if (!gone) c.off('error', down); c.release(gone); };
+      return c;
+    }) };
+    return h;
+  };
   return {
     query: (text, params) => primary.query(text, params as unknown[]) as never,
     transaction: (fn) => tx(primary, (c) => fn(c as Sql)),
@@ -62,17 +77,18 @@ export function pgDatabase(primary: pg.Pool, replica: pg.Pool | null = null, use
     async listen(channel, onPayload, signal) {
       if (!/^[a-z_]{1,40}$/.test(channel)) throw new Error('bad channel');
       if (signal.aborted) return;
-      active++; // counted before connecting, so the shared connection is never released under a joining subscriber
+      const h = hub ??= open();
+      h.users++; // counted before connecting, so the shared connection is never released under a joining subscriber
       try {
-        const c = await connect();
-        let set = subs.get(channel);
-        if (!set) { set = new Set(); subs.set(channel, set); await c.query(`LISTEN ${channel}`); }
+        const c = await h.ready;
+        let set = h.subs.get(channel);
+        if (!set) { set = new Set(); h.subs.set(channel, set); await c.query(`LISTEN ${channel}`); }
         set.add(onPayload);
-        await new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve(), { once: true }));
+        await Promise.race([h.lost, new Promise<void>((resolve) => { if (signal.aborted) resolve(); else signal.addEventListener('abort', () => resolve(), { once: true }); })]);
         set.delete(onPayload);
-        if (!set.size && subs.get(channel) === set) { subs.delete(channel); await c.query(`UNLISTEN ${channel}`); }
+        if (!set.size && h.subs.get(channel) === set) { h.subs.delete(channel); await c.query(`UNLISTEN ${channel}`); }
       } finally {
-        if (--active === 0 && hub) { const h = hub; hub = null; (await h).release(); }
+        if (--h.users === 0) { if (hub === h) hub = null; h.leave(); }
       }
     },
   };

@@ -105,6 +105,24 @@ land-blocking checks make a rule impossible to break rather than asking people t
 - **Nit 6.** CI runs 16 mutation shards, not 15. The slowest shard took 35.5 of its 40-minute budget, and this round
   adds 18 planted bugs.
 
+### Amendment: recheck 2 of slice 6, and the security scan (2026-12-19)
+
+- **Installed hooks (candidate 16).** `core.hooksPath` used to name the tracked `scripts/hooks`, so checking out another
+  branch ran that branch's hooks. `npm run hooks` now copies the hooks and the guard into `<git dir>/echo-hooks` and
+  points git there. `npm run check` fails when the copies differ from the tracked files: read the change, then run
+  `npm run hooks`.
+- **Options as git reads them (candidate 48).** Long options cut short (`--no-ver`) and bundled short ones (`-uf`) are
+  judged as git would. A command name built at run time may not carry a judged git command.
+- **The judge of a pull request (candidates 42, 43).** The ruleset file gains GitHub's own CodeQL rule, which no file of
+  a pull request can change. The guard refuses `gh pr merge --admin` or `--auto` and API writes to rulesets and merges. The live
+  ruleset has the rule only once the product owner runs `node scripts/guards/ruleset.ts --apply`; until then `--check`
+  says so. A second person's review of workflow files stays with D11-19.
+- **The temp sweep (candidates 17, 18, 44)** touches only folders this user owns and nobody else can open.
+- **Job names are read as YAML**, so quoting, anchors and flow style cannot hide a second `scorecard` (S6R2-L2).
+- **Shards.** Planted bugs are dealt by measured cost (`db/test/mutation-costs.json`), not round-robin, and there are 20
+  shards. The same shard differs by runner: shard 2 took 24.6 and 34.9 minutes in two runs, shard 12 took 28.8 and 36.2.
+  So the budget needs headroom beyond the dealing.
+
 ## Consequences
 
 - After the ruleset is applied, the builder, the advisor and Dependabot all land through pull requests; a direct push

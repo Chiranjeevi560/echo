@@ -33,7 +33,7 @@ describe('who can touch the security log', () => {
     const u = Number((await api.query("SELECT app.create_user('sl_1','IN','Asia/Kolkata',true,1) id")).rows[0].id);
     await expect(asUser(api, u, (c) => c.query('SELECT * FROM app.security_events'))).rejects.toThrow(/permission denied/);
     await expect(asUser(api, u, (c) => c.query("SELECT app.security_record('SIGN_IN',NULL,NULL,200,NULL,NULL,NULL,NULL)"))).rejects.toThrow(/permission denied/);
-    for (const f of ["app.security_events_read(now() - interval '1 day', now(), 'reading for a test')", "app.incident_open('iii','A test incident',now())", "app.security_keys(ARRAY[(clock_timestamp() AT TIME ZONE 'UTC')::date], 'reading for a test')"])
+    for (const f of ["app.security_events_open(now() - interval '1 day', now(), 'reading for a test')", 'app.security_events_read(gen_random_uuid())', 'app.security_keys(gen_random_uuid())', "app.incident_open('iii','A test incident',now())", "app.security_keys_open(ARRAY[(clock_timestamp() AT TIME ZONE 'UTC')::date], 'reading for a test')"])
       await expect(api.query(`SELECT * FROM ${f}`)).rejects.toThrow(/permission denied/);
     await record();
     expect((await owner.query("SELECT count(*)::int n FROM app.security_events WHERE request_id = 'req-1'")).rows[0].n).toBeGreaterThan(0);
@@ -95,7 +95,7 @@ describe('two stages of retention, with floors the database enforces (ADR 0019 d
     expect((await owner.query('SELECT identifying_days, row_days FROM app.security_log_settings')).rows).toEqual([{ identifying_days: 180, row_days: 365 }]);
   });
 
-  // Runs both jobs at `at` (through app.clock()) on rows aged `ages` days, in a transaction that is rolled back.
+  // Runs both jobs' steps at `at` on rows aged `ages` days, in a transaction that is rolled back.
   const runAt = async (at: Date, ages: number[], setup?: (c: pg.PoolClient) => Promise<unknown>) => {
     const c = await owner.connect();
     try {
@@ -107,8 +107,7 @@ describe('two stages of retention, with floors the database enforces (ADR 0019 d
         await c.query("INSERT INTO app.security_log_keys (day, wrapped_key) VALUES ($1, '\\x00112233445566778899aabbccddeeff') ON CONFLICT DO NOTHING", [day]);
         await c.query("INSERT INTO app.security_events (occurred_at, event_type, request_id, key_day, sealed_ip, sealed_agent) VALUES ($1, 'SIGN_IN', $2, $3, '\\x01', '\\x02')", [t, `r${i}`, day]);
       }
-      await c.query("SELECT set_config('app.now', $1, true)", [at.toISOString()]);
-      await c.query("SELECT app.run_job('SHRED_SECURITY_KEYS'), app.run_job('PURGE_SECURITY_EVENTS')");
+      await c.query('SELECT app.shred_security_keys($1, 10000), app.purge_security_events($1, 10000)', [at]);
       const rows = (await c.query(`SELECT e.request_id, e.sealed_ip IS NOT NULL AS sealed, k.wrapped_key IS NOT NULL AS key FROM app.security_events e
         LEFT JOIN app.security_log_keys k ON k.day = e.key_day`)).rows as { request_id: string; sealed: boolean; key: boolean }[];
       return new Map(rows.map((r) => [Number(r.request_id.slice(1)), { sealed: r.sealed, key: r.key }]));
@@ -178,11 +177,11 @@ describe('the reader (ADR 0019 decision 6, D13-10)', () => {
   it('reads a range of at most 31 days with a written reason, and every read is in the audit chain', async () => {
     await record('STEP_UP_FAILED', H(9));
     const range = "now() - interval '1 hour', now() + interval '1 minute'";
-    await expect(reader.query(`SELECT * FROM app.security_events_read(${range}, 'short')`)).rejects.toThrow(/BAD_READ/);
-    await expect(reader.query("SELECT * FROM app.security_events_read(now() - interval '32 days', now(), 'investigating incident 7')")).rejects.toThrow(/BAD_READ/);
-    await expect(reader.query("SELECT * FROM app.security_events_read(now(), now() - interval '1 day', 'investigating incident 7')")).rejects.toThrow(/BAD_READ/);
+    await expect(reader.query(`SELECT app.security_events_open(${range}, 'short')`)).rejects.toThrow(/BAD_READ/);
+    await expect(reader.query("SELECT app.security_events_open(now() - interval '32 days', now(), 'investigating incident 7')")).rejects.toThrow(/BAD_READ/);
+    await expect(reader.query("SELECT app.security_events_open(now(), now() - interval '1 day', 'investigating incident 7')")).rejects.toThrow(/BAD_READ/);
     await expect(reader.query('SELECT * FROM app.security_events')).rejects.toThrow(/permission denied/);
-    const rows = (await reader.query(`SELECT * FROM app.security_events_read(${range}, 'investigating incident 7')`)).rows;
+    const rows = (await reader.query('SELECT * FROM app.security_events_read($1)', [(await reader.query(`SELECT app.security_events_open(${range}, 'investigating incident 7') t`)).rows[0].t])).rows;
     expect(rows.some((r) => r.event_type === 'STEP_UP_FAILED' && r.subject.equals(H(9)))).toBe(true);
     const audit = (await owner.query("SELECT action, payload FROM app.audit_chain WHERE stream = 'SECURITY_LOG' ORDER BY seq DESC LIMIT 1")).rows[0];
     expect(audit).toMatchObject({ action: 'READ', payload: { reader: 'sec_asha', reason: 'investigating incident 7' } });
@@ -191,12 +190,12 @@ describe('the reader (ADR 0019 decision 6, D13-10)', () => {
   it('reading wrapped keys needs a reason and at most 31 days, and every read is in the audit chain (review of slice 2, L7)', async () => {
     const today = (await owner.query("SELECT (clock_timestamp() AT TIME ZONE 'UTC')::date::text d")).rows[0].d as string;
     await api.query('SELECT * FROM app.security_day_key($1)', [Buffer.alloc(40, 3)]);
-    await expect(reader.query('SELECT * FROM app.security_keys($1::date[], $2)', [[today], 'short'])).rejects.toThrow(/BAD_READ/);
-    await expect(reader.query('SELECT * FROM app.security_keys($1::date[], $2)', [[], 'investigating incident 8'])).rejects.toThrow(/BAD_READ/);
+    await expect(reader.query('SELECT app.security_keys_open($1::date[], $2)', [[today], 'short'])).rejects.toThrow(/BAD_READ/);
+    await expect(reader.query('SELECT app.security_keys_open($1::date[], $2)', [[], 'investigating incident 8'])).rejects.toThrow(/BAD_READ/);
     const many = Array.from({ length: 32 }, (_, i) => new Date(Date.parse(today) - i * DAY).toISOString().slice(0, 10));
-    await expect(reader.query('SELECT * FROM app.security_keys($1::date[], $2)', [many, 'investigating incident 8'])).rejects.toThrow(/BAD_READ/);
-    await expect(reader.query('SELECT * FROM app.security_keys($1::date[])', [[today]])).rejects.toThrow(/does not exist/); // the unaudited form is gone
-    const keys = (await reader.query('SELECT key_day::text d FROM app.security_keys($1::date[], $2)', [[today], 'investigating incident 8'])).rows;
+    await expect(reader.query('SELECT app.security_keys_open($1::date[], $2)', [many, 'investigating incident 8'])).rejects.toThrow(/BAD_READ/);
+    await expect(reader.query('SELECT * FROM app.security_keys($1::date[], $2)', [[today], 'investigating incident 8'])).rejects.toThrow(/does not exist/); // the one-step form is gone: its trace could be rolled back (candidate 15)
+    const keys = (await reader.query('SELECT key_day::text d FROM app.security_keys($1)', [(await reader.query('SELECT app.security_keys_open($1::date[], $2) t', [[today], 'investigating incident 8'])).rows[0].t])).rows;
     expect(keys).toEqual([{ d: today }]);
     const audit = (await owner.query("SELECT action, payload FROM app.audit_chain WHERE stream = 'SECURITY_LOG' ORDER BY seq DESC LIMIT 1")).rows[0];
     expect(audit).toMatchObject({ action: 'KEYS', payload: { reader: 'sec_asha', days: [today], reason: 'investigating incident 8' } });

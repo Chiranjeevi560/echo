@@ -9,7 +9,7 @@ jest.mock('../src/SwipeCard', () => ({ SwipeCard: () => null }));
 jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default);
 jest.mock('../src/notifications', () => ({ registerPushToken: jest.fn().mockResolvedValue('NO_PROJECT'), unregisterPushToken: jest.fn(), reminderIsOn: jest.fn().mockResolvedValue(false), setReminder: jest.fn() }));
 jest.mock('../src/shareInbox', () => ({ ...jest.requireActual('../src/shareInbox'), drainSharedFiles: jest.fn().mockResolvedValue(0) }));
-jest.mock('../src/session', () => ({ endingFor: (r?: string) => (r === 'ACCOUNT_DELETED' ? 'DELETED' : 'EXPIRED'), endSession: jest.fn().mockResolvedValue(undefined), finishPendingWipe: jest.fn().mockResolvedValue(false), rememberOwner: jest.fn().mockResolvedValue(undefined) }));
+jest.mock('../src/session', () => ({ endingFor: (r?: string) => (r === 'ACCOUNT_DELETED' ? 'DELETED' : 'EXPIRED'), endSession: jest.fn().mockResolvedValue(undefined), finishPendingWipe: jest.fn().mockResolvedValue(false), sendLogouts: jest.fn().mockResolvedValue(undefined), SHARES_OF: 'echo-shares-of', rememberOwner: jest.fn().mockResolvedValue(undefined) }));
 jest.mock('../src/offline', () => ({ heldCaptures: jest.fn().mockResolvedValue({ count: 0, endingSoon: 0, nextRemovalAt: null }), discardHeldCaptures: jest.fn().mockResolvedValue(0), setOwner: jest.fn(), owner: jest.fn(() => '1'), offline: jest.fn().mockResolvedValue(null), onReplay: jest.fn(() => () => undefined), queue: jest.fn().mockResolvedValue('QUEUED'), replay: jest.fn().mockResolvedValue(null), wipeOffline: jest.fn(), loadWithSnapshot: jest.fn(async (_n: string, l: () => Promise<unknown>) => ({ data: await l(), savedAt: null })) }));
 const mockMe = { userId: 7, handle: 'chiru', privacy: { taste: true, ads: false, partner: false, sensitive: false, ghost: false }, gpc: false, needsChoice: false, needsTerms: false };
 jest.mock('../src/api', () => ({
@@ -22,6 +22,8 @@ jest.mock('../src/api', () => ({
 const { discardHeldCaptures, heldCaptures, queue, setOwner } = require('../src/offline') as { discardHeldCaptures: jest.Mock; heldCaptures: jest.Mock; queue: jest.Mock; setOwner: jest.Mock };
 const { setReminder } = require('../src/notifications') as { setReminder: jest.Mock };
 const { endSession, finishPendingWipe, rememberOwner } = require('../src/session') as { endSession: jest.Mock; finishPendingWipe: jest.Mock; rememberOwner: jest.Mock };
+const { drainSharedFiles } = require('../src/shareInbox') as { drainSharedFiles: jest.Mock };
+const { store } = require('../src/api') as { store: { get: jest.Mock; set: jest.Mock } };
 const { api, ApiError } = require('../src/api') as { api: jest.Mock; ApiError: new (s: number, c: string, r?: string) => Error };
 /* eslint-enable @typescript-eslint/no-require-imports */
 const apiDefault = api.getMockImplementation()!; // a test that changes the API's answers must not leak into the next
@@ -31,6 +33,29 @@ beforeEach(() => {
   jest.clearAllMocks(); api.mockImplementation(apiDefault); mockMe.privacy.ghost = false; mockMe.needsTerms = false; mockMe.needsChoice = false; heldCaptures.mockResolvedValue({ count: 0, endingSoon: 0, nextRemovalAt: null });
   jest.spyOn(Linking, 'getInitialURL').mockResolvedValue(LINK);
   jest.spyOn(Linking, 'addEventListener').mockImplementation(((_t: string, h: (e: { url: string }) => void) => { urlHandler = h; return { remove: () => undefined }; }) as never);
+});
+
+describe('iOS shares waiting at a sign-in (Claude Security candidate 41)', () => {
+  const SHARE = { url: 'https://youtu.be/abc', text: null, title: 'Private note' };
+  beforeEach(() => { (Linking.getInitialURL as jest.Mock).mockResolvedValue(null); drainSharedFiles.mockImplementationOnce(async (save: (p: object) => Promise<unknown>) => { await save(SHARE); return 1; }); });
+  afterEach(() => { drainSharedFiles.mockReset(); drainSharedFiles.mockResolvedValue(0); store.get.mockResolvedValue(null); });
+  it('one made while nobody, or someone else, was signed in is shown first, never saved by itself', async () => {
+    for (const of of [null, '8']) {
+      store.get.mockImplementation(async (k: string) => (k === 'echo-shares-of' ? of : null));
+      if (of) drainSharedFiles.mockImplementationOnce(async (save: (p: object) => Promise<unknown>) => { await save(SHARE); return 1; });
+      const v = await render(<App />);
+      expect(await screen.findByText('Save to your log?')).toBeTruthy();
+      expect(queue).not.toHaveBeenCalled();
+      await waitFor(() => expect(store.set).toHaveBeenCalledWith('echo-shares-of', '7'));
+      await v.unmount();
+    }
+  });
+  it('one made by the person who is signed in is saved straight away', async () => {
+    store.get.mockImplementation(async (k: string) => (k === 'echo-shares-of' ? '7' : null));
+    await render(<App />);
+    await waitFor(() => expect(queue).toHaveBeenCalledWith('POST', '/v1/capture', { url: 'https://youtu.be/abc', title: 'Private note' }, 'Private note'));
+    expect(screen.queryByText('Save to your log?')).toBeNull();
+  });
 });
 
 describe('shares arriving as links', () => {

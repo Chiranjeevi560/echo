@@ -9,8 +9,10 @@
                scripts/hooks/pre-commit runs the gitleaks scan of the staged change first.
    pre-push    git hook: refuses a push while a CI run on the branch is queued or running (cancel-in-progress would
                cancel it), and runs npm run check.
-   install     points git at scripts/hooks (npm's prepare step runs it).
-   status      prints whether this checkout's hooks are on; --strict exits 1 when they are not (npm run check).
+   install     copies the hooks and this file into the repository's own .git folder and points git there (npm's prepare
+               step runs it), so checking out a branch never changes the hooks git runs (candidate 16 of the scan triage).
+   status      prints whether this checkout's hooks are on and the same as the tracked ones; --strict exits 1 when they
+               are not (npm run check).
 
    The rules, each from a break on record (docs/WORK_LOG.md):
    - git stash, in any form but list and show: it swept uncommitted work away (2026-12-07). Copy the file aside.
@@ -18,13 +20,17 @@
      work away with no copy.
    - git add -A, --all, -u, ., :/ or *, and git commit -a: files are committed by name, never by sweep (a scraped
      page with keys was committed unscanned, 2026-12-07).
-   - --no-verify on commit or push, and moving core.hooksPath anywhere but scripts/hooks: they switch the hooks off.
+   - --no-verify on commit or push, and setting core.hooksPath by hand: they switch the hooks off.
    - git push while a CI run on that branch is queued or in progress: the advisor's push cancelled run 47602462395.
      When GitHub cannot be asked, the push is refused too (fail closed). */
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
+/** Where the hooks are written and reviewed; git runs the installed copies (installedHooks). */
 export const HOOKS_PATH = 'scripts/hooks';
+/** Each installed file, and the tracked file it is a copy of. */
+export const HOOK_FILES: Record<string, string> = { 'pre-commit': `${HOOKS_PATH}/pre-commit`, 'pre-push': `${HOOKS_PATH}/pre-push`, 'guards.mts': 'scripts/guards/guards.ts' };
 /** CI run states that mean a run has not finished (GitHub Actions' run statuses). */
 export const UNFINISHED = new Set(['queued', 'in_progress', 'waiting', 'requested', 'pending']);
 
@@ -44,9 +50,14 @@ export interface Ctx {
  *  opened up, so a rule cannot be stepped round by wrapping. Not a full shell parser: it errs towards finding git. */
 export function commands(line: string): string[][] {
   const out: string[][] = [];
-  let words: string[] = [], word = '', quote: string | null = null, has = false;
+  let words: string[] = [], word = '', quote: string | null = null, has = false, tick = false;
   const end = () => { if (has) words.push(word); word = ''; has = false; };
-  const flush = () => { end(); if (words.length) out.push(words); words = []; };
+  const flush = () => { end(); if (words.length > 1 || (words.length && words[0] !== '$()')) out.push(words); words = []; };
+  // A command whose own name is a substitution ($(echo git) stash, `which git` push) keeps a stand-in for that name, so
+  // what follows is read as its arguments, not as a command called "stash" (scan candidate 48).
+  const named: boolean[] = [];
+  const opens = () => { const first = !words.length && !has; flush(); named.push(first); };
+  const closes = () => { flush(); if (named.pop()) { word = '$()'; has = true; } };
   for (let i = 0; i < line.length; i++) {
     const c = line[i]!;
     if (quote) {
@@ -58,8 +69,11 @@ export function commands(line: string): string[][] {
     if (c === "'" || c === '"') { quote = c; has = true; continue; }
     if (c === '\\' && i + 1 < line.length) { word += line[++i]; has = true; continue; }
     if (c === ' ' || c === '\t') { end(); continue; }
-    if (c === '\n' || c === ';' || c === '|' || c === '&' || c === '(' || c === ')' || c === '`') { flush(); continue; }
-    if (c === '$' && line[i + 1] === '(') { flush(); i++; continue; }
+    if (c === '\n' || c === ';' || c === '|' || c === '&') { flush(); continue; }
+    if (c === '$' && line[i + 1] === '(') { opens(); i++; continue; }
+    if (c === '(') { flush(); named.push(false); continue; }
+    if (c === ')') { closes(); continue; }
+    if (c === '`') { if (tick) closes(); else opens(); tick = !tick; continue; }
     word += c; has = true;
   }
   flush();
@@ -120,55 +134,66 @@ export function gitCall(words: string[]): { global: string[]; sub: string; args:
   return i < words.length ? { global, sub: words[i]!, args: words.slice(i + 1) } : null;
 }
 
+/** Whether an option is this long one, whole or cut short: git takes any prefix that fits one option only (--no-verif,
+ *  --forc), with or without a value. Three letters are enough to be judged as the whole (two, for --all). */
+const long = (o: string, full: string) => { const name = o.split('=')[0]!; return name.length >= Math.min(5, full.length - 1) && full.startsWith(name); };
+/** Whether a cluster of short options holds this letter (-uf is -u -f). */
+const short = (o: string, letter: string) => new RegExp(`^-[a-zA-Z]*${letter}`).test(o) && !o.startsWith('--');
+/** The git commands a rule below judges: a command whose name is worked out at run time may be git, so it may not carry them. */
+const JUDGED = new Set(['stash', 'add', 'commit', 'push', 'merge', 'rebase', 'config', 'checkout', 'restore', 'switch', 'reset', 'clean']);
 const SWEEPS = new Set(['-A', '--all', '-u', '--update', '.', ':/', ':/.', '*', '--no-ignore-removal']);
 /** Why this command line is refused, or null when it may run. */
 export function refusal(line: string, ctx: Ctx): string | null {
   for (const w of commands(line)) {
     // Git configuration set through the environment, wherever it is assigned (a prefix, export, env): refused whole.
     if (w.some((x) => CONFIG_ENV.test(x))) return 'setting git configuration through GIT_CONFIG_* is refused: it can switch the hooks off or alias a refused command (ADR 0031)';
+    const name = w[afterPrefixes(w)] ?? '';
+    if (/[$`]/.test(name) && w.some((x) => JUDGED.has(x))) return `the command ${name} is worked out at run time, and may be git: write git out (ADR 0031)`;
+    const merge = ghRefusal(w);
+    if (merge) return merge;
     const g = gitCall(w);
     if (!g) continue;
     const { global, sub, args } = g, opts = args.filter((a) => a.startsWith('-')), rest = (a: string[]) => a.filter((x) => !x.startsWith('-'));
     const hooks = global.findIndex((x, i) => global[i - 1] === '-c' && /^core\.hookspath=/i.test(x));
-    if (hooks >= 0 && global[hooks] !== `core.hooksPath=${HOOKS_PATH}`) return `git -c core.hooksPath switches the hooks off; they stay at ${HOOKS_PATH} (ADR 0031)`;
+    if (hooks >= 0) return 'git -c core.hooksPath switches the hooks off; npm run hooks sets them (ADR 0031)';
     // An alias made on the command line, or configuration read from the environment, hides the real command.
     if (global.some((x, i) => global[i - 1] === '-c' && /^alias\./i.test(x))) return 'git -c alias.* is refused: it can run a refused command under another name (ADR 0031)';
     if (global.some((x) => x.startsWith('--config-env'))) return 'git --config-env is refused: it sets configuration where no rule can see it (ADR 0031)';
     if (sub === 'stash' && !['list', 'show'].includes(args[0] ?? '')) {
       return 'git stash is refused (owner rule 2026-12-07: it swept uncommitted work away). Copy the file aside, and restore from the copy (ADR 0031)';
     }
-    if (sub === 'add' && args.some((a) => SWEEPS.has(a) || /^-[a-zA-Z]*A/.test(a))) return 'git add -A, --all, -u or . is refused: add files by name (ADR 0031)';
-    if (sub === 'commit' && opts.some((a) => a === '--all' || /^-[a-zA-Z]*a/.test(a) && !a.startsWith('--'))) return 'git commit -a is refused: add files by name, then commit (ADR 0031)';
-    if ((sub === 'commit' || sub === 'push' || sub === 'merge' || sub === 'rebase') && opts.some((a) => a === '--no-verify' || (sub === 'commit' && /^-[a-zA-Z]*n/.test(a) && !a.startsWith('--')))) {
+    if (sub === 'add' && args.some((a) => SWEEPS.has(a) || /^-[a-zA-Z]*[Au]/.test(a) || long(a, '--all') || long(a, '--update'))) return 'git add -A, --all, -u or . is refused: add files by name (ADR 0031)';
+    if (sub === 'commit' && opts.some((a) => long(a, '--all') || short(a, 'a'))) return 'git commit -a is refused: add files by name, then commit (ADR 0031)';
+    if ((sub === 'commit' || sub === 'push' || sub === 'merge' || sub === 'rebase') && opts.some((a) => long(a, '--no-verify') || (sub === 'commit' && short(a, 'n')))) {
       return `git ${sub} --no-verify switches the hooks off (ADR 0031)`;
     }
     if (sub === 'config' && rest(args).some((a) => /^alias\./i.test(a)) && rest(args).length > 1) return 'making a git alias is refused: it can run a refused command under another name (ADR 0031)';
     if (sub === 'config' && args.some((a) => /^core\.hookspath$/i.test(a))) {
       const v = rest(args).filter((a) => !/^core\.hookspath$/i.test(a));
-      if (opts.some((o) => /^--(unset|unset-all|remove-section)$/.test(o)) || (v[0] !== undefined && v[0] !== HOOKS_PATH)) return `core.hooksPath stays ${HOOKS_PATH} (ADR 0031)`;
+      if (opts.some((o) => /^--(unset|unset-all|remove-section)$/.test(o)) || v[0] !== undefined) return 'core.hooksPath is set by npm run hooks only (ADR 0031)';
     }
     if (sub === 'checkout' || sub === 'restore') {
       const dd = args.indexOf('--');
       const staged = sub === 'restore' && opts.includes('--staged') && !opts.includes('--worktree') && !opts.includes('-W');
       if (!staged) {
         const paths = dd >= 0 ? args.slice(dd + 1) : sub === 'restore' ? rest(args).filter((a) => !/^--source/.test(a)) : rest(args).filter((a) => existsSync(a) || a === '.' || a === ':/');
-        const whole = paths.some((p) => p === '.' || p === ':/') || (sub === 'checkout' && opts.some((o) => o === '-f' || o === '--force'));
+        const whole = paths.some((p) => p === '.' || p === ':/') || (sub === 'checkout' && opts.some((o) => short(o, 'f') || long(o, '--force')));
         const lost = whole ? ctx.dirty([]) : paths.length ? ctx.dirty(paths) : [];
         if (lost.length) return `git ${sub} would overwrite uncommitted work in ${lost.slice(0, 5).join(', ')}. Copy the file aside first (ADR 0031)`;
       }
     }
     // git switch -f / --discard-changes throws work away like git checkout -f (S6-L1).
-    if (sub === 'switch' && opts.some((o) => o === '--discard-changes' || o === '--force' || (/^-[a-zA-Z]*f/.test(o) && !o.startsWith('--')))) {
+    if (sub === 'switch' && opts.some((o) => long(o, '--discard-changes') || long(o, '--force') || short(o, 'f'))) {
       const lost = ctx.dirty([]);
       if (lost.length) return `git switch --discard-changes would overwrite uncommitted work in ${lost.slice(0, 5).join(', ')}. Copy the file aside first (ADR 0031)`;
     }
-    if (sub === 'reset' && args.includes('--hard') && ctx.dirty([]).length) return `git reset --hard would throw away uncommitted work in ${ctx.dirty([]).slice(0, 5).join(', ')} (ADR 0031)`;
-    if (sub === 'clean' && opts.some((o) => o === '--force' || /^-[a-zA-Z]*f/.test(o)) && !opts.some((o) => o === '--dry-run' || (/^-[a-zA-Z]*n/.test(o) && !o.startsWith('--')))) {
+    if (sub === 'reset' && opts.some((o) => long(o, '--hard')) && ctx.dirty([]).length) return `git reset --hard would throw away uncommitted work in ${ctx.dirty([]).slice(0, 5).join(', ')} (ADR 0031)`;
+    if (sub === 'clean' && opts.some((o) => long(o, '--force') || short(o, 'f')) && !opts.some((o) => o === '--dry-run' || short(o, 'n'))) {
       const gone = ctx.untracked();
       if (gone.length) return `git clean -f would delete ${gone.length} untracked file(s), e.g. ${gone.slice(0, 3).join(', ')}; move them to a holding folder instead (ADR 0031)`;
     }
     if (sub === 'push') {
-      if (opts.some((o) => o === '--force' || o === '-f' || o.startsWith('--force-with-lease') || o === '--mirror' || o === '--delete' || o === '-d')) return 'a forced, mirror or delete push is refused (ADR 0031)';
+      if (opts.some((o) => short(o, 'f') || short(o, 'd') || ['--force', '--force-with-lease', '--force-if-includes', '--mirror', '--delete', '--prune'].some((x) => long(o, x)))) return 'a forced, mirror or delete push is refused (ADR 0031)';
       // A refspec that starts with + forces, and one that starts with : deletes the remote branch (S6-L1).
       if (rest(args).slice(1).some((r) => r.startsWith('+') || r.startsWith(':'))) return 'a forced, mirror or delete push is refused: a refspec with + forces and one with : deletes (ADR 0031)';
       let running: string | null;
@@ -176,6 +201,17 @@ export function refusal(line: string, ctx: Ctx): string | null {
       if (running) return `a CI run on ${ctx.branch()} has not finished (${running}); a push now would cancel it (cancel-in-progress). Wait for it (ADR 0031)`;
     }
   }
+  return null;
+}
+
+/** Why a gh command is refused: one that merges past the required checks, or writes the rules that require them (scan
+ *  candidate 42). A plain gh pr merge passes: GitHub itself refuses it until every required check is green. */
+function ghRefusal(words: string[]): string | null {
+  const at = afterPrefixes(words), args = words.slice(at + 1);
+  if (base(words[at] ?? '') !== 'gh') return null;
+  if (args.includes('merge') && args.includes('pr') && args.some((a) => long(a, '--admin') || long(a, '--auto'))) return 'gh pr merge --admin or --auto is refused: a pull request is merged by hand once every required check is green (ADR 0031)';
+  const writes = args.some((a, i) => (/^(-X|--method)$/.test(args[i - 1] ?? '') && a.toUpperCase() !== 'GET') || (/^(-X|--method=)./.test(a) && !/GET$/i.test(a)) || /^(-[fF]|--field|--raw-field|--input)/.test(a));
+  if (args[0] === 'api' && writes && args.some((a) => /(^|\/)(rulesets|protection|actions\/permissions)(\/|$|\?)/.test(a))) return 'changing the rules of the default branch through gh api is refused: the ruleset is a reviewed file (ADR 0031)';
   return null;
 }
 
@@ -218,8 +254,17 @@ export const realCtx: Ctx = {
 
 /** Whether this process runs on a GitHub Actions runner, by the variables the runner sets (best effort, nit n3). */
 export const onActions = (env: NodeJS.ProcessEnv): boolean => env.GITHUB_ACTIONS === 'true' && !!env.RUNNER_OS && !!env.GITHUB_RUN_ID;
-/** Whether this checkout's git hooks are Echo's. */
-export const hooksOn = (): boolean => { try { return sh('git', ['config', '--get', 'core.hooksPath']).trim() === HOOKS_PATH; } catch { return false; } };
+/** Where the hooks git runs are kept: the .git folder every worktree shares, which no branch can change. A tracked folder
+ *  let a checked-out branch bring its own post-checkout hook, which git then ran at once (scan candidate 16). */
+export const installedHooks = (): string => join(sh('git', ['rev-parse', '--path-format=absolute', '--git-common-dir']).trim(), 'echo-hooks');
+/** Whether git runs Echo's hooks, and they are the ones tracked here. */
+export const hooksOn = (): boolean => {
+  try {
+    const dir = installedHooks();
+    return sh('git', ['config', '--get', 'core.hooksPath']).trim() === dir
+      && Object.entries(HOOK_FILES).every(([f, from]) => readFileSync(join(dir, f), 'utf8') === readFileSync(from, 'utf8'));
+  } catch { return false; }
+};
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const mode = process.argv[2];
@@ -242,10 +287,16 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     const r = spawnSync('npm', ['run', 'check'], { stdio: 'inherit' });
     if (r.status !== 0) { console.error('pre-push: refused, npm run check failed (ADR 0031)'); process.exit(1); }
   } else if (mode === 'install') {
-    if (existsSync('.git')) { sh('git', ['config', 'core.hooksPath', HOOKS_PATH]); console.log(`git hooks: ${HOOKS_PATH}`); }
+    if (existsSync('.git')) {
+      const dir = installedHooks();
+      mkdirSync(dir, { recursive: true });
+      for (const [f, from] of Object.entries(HOOK_FILES)) { writeFileSync(join(dir, f), readFileSync(from)); chmodSync(join(dir, f), 0o755); }
+      sh('git', ['config', 'core.hooksPath', dir]);
+      console.log(`git hooks: installed from ${HOOKS_PATH}`);
+    }
   } else if (mode === 'status') {
     const on = hooksOn();
-    console.log(on ? `git hooks: on (${HOOKS_PATH})` : `git hooks: OFF; run npm run hooks to turn them on (ADR 0031)`);
+    console.log(on ? 'git hooks: on' : `git hooks: OFF, or not the ones in ${HOOKS_PATH}; read the difference, then npm run hooks installs them (ADR 0031)`);
     // CI checks out a fresh copy with no hooks; there the CI jobs themselves are the guard. Only GitHub Actions' own
     // variables count (nit n3: CI=true alone is a word anyone can type); this is best effort, not a proof of CI.
     if (!on && process.argv[3] === '--strict' && !onActions(process.env)) process.exit(1);

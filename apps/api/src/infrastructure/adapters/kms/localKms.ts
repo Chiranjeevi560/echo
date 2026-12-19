@@ -31,8 +31,8 @@ export function localKms(master: Buffer = randomBytes(32)): KmsPort {
 }
 
 /** Which KMS the server uses (ADR 0019): ECHO_KMS_LOCAL_KEY (32 bytes, base64url) for the local KMS with a kept key.
- *  Production refuses to start without one, since a random key would make every earlier sealed field unreadable and
- *  every subject hash different after a restart. Elsewhere a random key is used. */
+ *  Without one only development and tests start, on a random key: it would make every earlier sealed field unreadable
+ *  and every subject hash different after a restart. An unset or misspelt NODE_ENV is treated as production (candidate 34). */
 export function kmsDecision(env: Record<string, string | undefined>): KmsPort {
   const raw = env.ECHO_KMS_LOCAL_KEY;
   if (raw) {
@@ -40,6 +40,6 @@ export function kmsDecision(env: Record<string, string | undefined>): KmsPort {
     if (key.length !== 32) throw new Error('ECHO_KMS_LOCAL_KEY must be 32 bytes, base64url');
     return localKms(key);
   }
-  if (env.NODE_ENV === 'production') throw new Error('ECHO_KMS_LOCAL_KEY is required in production until the cloud KMS adapter (D08-22) is configured');
+  if (env.NODE_ENV !== 'development' && env.NODE_ENV !== 'test') throw new Error('ECHO_KMS_LOCAL_KEY is required in production (anywhere but NODE_ENV=development or test) until the cloud KMS adapter (D08-22) is configured');
   return localKms();
 }

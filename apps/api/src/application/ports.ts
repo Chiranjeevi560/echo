@@ -18,7 +18,9 @@ export interface DatabasePort {
 }
 
 export interface PushMessage { token: string; title: string; body: string; data?: Record<string, string> }
-export type PushResult = { ok: true } | { ok: false; reason: 'INVALID_TOKEN' | 'RATE_LIMITED' | 'FAILED' };
+/** INVALID_TOKEN: the phone is gone, drop its token. REFUSED: this message will never be accepted, do not repeat it.
+ *  RATE_LIMITED and FAILED: worth another try. */
+export type PushResult = { ok: true } | { ok: false; reason: 'INVALID_TOKEN' | 'REFUSED' | 'RATE_LIMITED' | 'FAILED' };
 export interface PushNotificationPort { send(messages: readonly PushMessage[]): Promise<PushResult[]> }
 
 export interface ObjectStoragePort {
