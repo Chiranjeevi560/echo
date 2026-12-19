@@ -61,6 +61,18 @@ export function newRoot(prefix = 'er-'): string {
   return root;
 }
 
+/** Stops a whole process group and returns once it is gone: SIGTERM, two seconds, then SIGKILL. */
+const groupAlive = (pid: number) => { try { process.kill(-pid, 0); return true; } catch { return false; } };
+function stopGroup(pid: number): void {
+  for (const [signal, waits] of [['SIGTERM', 40], ['SIGKILL', 100]] as const) {
+    try { process.kill(-pid, signal); } catch { return; } // no such group: it is over
+    for (let i = 0; i < waits && groupAlive(pid); i++) pause(50);
+  }
+}
+/** Stops the children a runner recorded in `root`, with all they started. A number now held by another process is left
+ *  alone; one whose leader has ended may still have its group. */
+const stopKids = (root: string) => { for (const k of readJson<{ pid: number; started: string }[]>(join(root, KIDS)) ?? []) if (!alive(k.pid) || same(k)) stopGroup(k.pid); };
+
 /** Stops every server under `root`, and under every root it links to, and removes them all. Never call it on the
  *  shared temp folder. */
 export function reap(root: string, seen = new Set<string>()): { stopped: number; removed: number } {
@@ -75,6 +87,7 @@ export function reap(root: string, seen = new Set<string>()): { stopped: number;
         const inner = readFileSync(join(dir, e.name), 'utf8');
         // A link leads only to the root it is named after, beside this one, and only when that is ours.
         if (`${basename(inner)}.root` !== e.name || dirname(inner) !== dirname(root) || !ours(inner)) continue;
+        stopKids(inner); // what still writes there would put files back while they are deleted
         const r = reap(inner, seen);
         stopped += r.stopped;
         rmSync(inner, { recursive: true, force: true });
@@ -102,7 +115,8 @@ export function run(cmd: string, args: string[], opts: SpawnOptions & { capture?
     c.stderr?.on('data', (d) => { out += d; });
     if (c.pid) { children.add(c.pid); childStarts.set(c.pid, startedAt(c.pid)); recordChildren(); }
     const done = () => { if (c.pid) { children.delete(c.pid); childStarts.delete(c.pid); recordChildren(); } };
-    c.on('close', (status) => { done(); resolve({ status, out }); });
+    // A test run that stops early leaves processes behind (an initdb half way): they go before anything is cleaned up.
+    c.on('close', (status) => { if (c.pid) stopGroup(c.pid); done(); resolve({ status, out }); });
     c.on('error', () => { done(); resolve({ status: null, out }); });
   });
 }
@@ -163,9 +177,7 @@ export function sweepStale(dir = tmpdir()): { swept: string[]; restored: string[
   for (const root of roots) {
     const owner = ownerOf(root);
     if (!owner || same(owner) || linked.has(root)) continue;
-    for (const k of readJson<{ pid: number; started: string }[]>(join(root, KIDS)) ?? []) {
-      if (same(k)) { try { process.kill(-k.pid, 'SIGKILL'); } catch { /* already gone */ } }
-    }
+    stopKids(root);
     const journal = readJson<Journal>(join(root, JOURNAL));
     const r = restoreMutant(root);
     if (r === 'restored') out.restored.push(journal!.file);

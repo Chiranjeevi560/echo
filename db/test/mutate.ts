@@ -335,7 +335,7 @@ const M: ([string, string, string] | [string, string, string, string])[] = [
   [RAP, 'if (!owner || same(owner) || linked.has(root)) continue;', 'if (!owner || linked.has(root)) continue;'],
   [RAP, 'if (!owner || same(owner) || linked.has(root)) continue;', 'if (!owner || same(owner)) continue;'],
   [RAP, 'const same = (p: { pid: number; started: string }) => alive(p.pid) && startedAt(p.pid) === p.started;', 'const same = (p: { pid: number; started: string }) => alive(p.pid);'],
-  [RAP, "if (same(k)) { try { process.kill(-k.pid, 'SIGKILL'); }", "if (same(k)) { try { process.kill(-k.pid, 0); }"],
+  [RAP, '    stopKids(root);\n', ''], [RAP, 'if (!alive(k.pid) || same(k)) stopGroup(k.pid);', 'stopGroup(k.pid);'], [RAP, 'stopKids(inner);', ''], [RAP, 'if (c.pid) stopGroup(c.pid);', ''], [RAP, "['SIGKILL', 100]] as const", '] as const'],
   [RAP, '  sweepStale();\n  const root = newRoot();', '  const root = newRoot();'],
   [RAP, 'if (RECORDS.has(e)) continue; ', ''],
   [RAP, "    if (restoreMutant(root) === 'edited') throw new Error(`${file} was edited during the run; its original is journalled in ${root}`);\n", ''],
