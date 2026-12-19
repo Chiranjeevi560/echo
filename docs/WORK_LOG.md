@@ -2836,7 +2836,7 @@ candidates one verdict, the Mediums first, with a failing test before each fix.
 - **The triage** (`docs/reviews/claude-security-triage.md`): 39 real, 5 duplicates, 1 false alarm, 3 owned by slice 9.
   ADR 0033 holds the decisions; ADRs 0019, 0030 and 0031 are amended.
 - Migration `0017_scan_findings.sql`.
-- CI runs 20 mutation shards, up from 16. 872 planted bugs are defined.
+- CI runs 20 mutation shards, up from 16. 877 planted bugs are defined.
 
 **Checked**
 - Red first, on a clean copy of the old code: 16 of 17 database tests, 21 of 22 API tests, and the hook, sweep and phone
@@ -2868,6 +2868,15 @@ candidates one verdict, the Mediums first, with a failing test before each fix.
 - The same run failed the `check` and `database in IST` jobs on one test of mine (a client that never reads is cut off). It
   passed on macOS, whose socket buffers are small; Linux held the whole 5 MB, so the server's 256 KB bound was never
   reached. The test now sends up to 22 MB. The bound itself is unchanged.
+- The second CI run (50521898493) failed in five mutation shards, none with a surviving planted bug: the runner itself
+  stopped with ENOENT or ENOTEMPTY while deleting a test server's folder. A test run that stops at its first failure
+  leaves an `initdb` still writing. The race is older than this slice; the new database tests start more servers, so it
+  now showed. The runner now stops everything a command started, and everything an inner runner recorded, before it
+  deletes. Two tests failed first, one with CI's own ENOTEMPTY. Nothing is retried and no error is ignored.
+- My push from a linked worktree damaged the local repository. Git sets `GIT_DIR` for a hook there, so the tests that make
+  scratch repositories acted on the real one: `core.bare=true`, a junk commit on the local `slice7/findings` and a branch
+  `pr`. The push was refused, so nothing reached GitHub, and no work was lost. The three were put back from the reflog
+  and a copy of the config. The pre-push hook now clears git's variables before the check, with a test that failed first.
 - The self-audit found a fault in this change: the daily cap was charged before the request was judged, so a phone that
   kept trying could use up its next day too. It is now charged in the transaction that stores the row (`app.spend_day`).
 

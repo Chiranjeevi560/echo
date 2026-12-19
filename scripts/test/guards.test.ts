@@ -218,6 +218,17 @@ describe('the git hooks, run in a scratch repository', () => {
     expect(push({ FAKE_GH: '[{"databaseId":6,"status":"completed","workflowName":"ci"}]' }).status).toBe(0);
     expect(git(['ls-remote', 'origin']).stdout).toMatch(/refs\/heads\/main/);
   });
+  it('pre-push from a linked worktree: the check does not run with git pointed at the real repository', () => {
+    // Git sets GIT_DIR for a hook there. Passed on, every git command of a test's own scratch repository would act on
+    // this one: it set core.bare, made commits and a branch in it (2026-12-19).
+    const side = join(dir, '..', 'side'), seen = join(dir, '..', 'npm.env');
+    expect(git(['worktree', 'add', '-q', '-b', 'side', side]).status).toBe(0);
+    try {
+      fake('npm', `env | grep '^GIT_[DWI][IN]' > "${seen}"; env | grep -c '^GIT_DIR=' >> "${seen}"; exit 0`);
+      const r = spawnSync('git', ['push', '-q', 'origin', 'side'], { cwd: side, encoding: 'utf8', env: env() });
+      expect([r.status, readFileSync(seen, 'utf8').trim()]).toEqual([0, '0']);
+    } finally { git(['worktree', 'remove', '--force', side]); }
+  });
 });
 
 describe('the default branch ruleset as code (ADR 0031)', async () => {

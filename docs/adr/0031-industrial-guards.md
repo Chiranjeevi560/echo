@@ -118,6 +118,8 @@ land-blocking checks make a rule impossible to break rather than asking people t
   ruleset has the rule only once the product owner runs `node scripts/guards/ruleset.ts --apply`; until then `--check`
   says so. A second person's review of workflow files stays with D11-19.
 - **The temp sweep (candidates 17, 18, 44)** touches only folders this user owns and nobody else can open.
+- **A push from a linked worktree** runs the check without git's own variables (`GIT_DIR` and its kin). With them set, the
+  tests' scratch repositories were the real one: a push on 2026-12-19 set `core.bare` and made commits and a branch in it.
 - **Job names are read as YAML**, so quoting, anchors and flow style cannot hide a second `scorecard` (S6R2-L2).
 - **Shards.** Planted bugs are dealt by measured cost (`db/test/mutation-costs.json`), not round-robin, and there are 20
   shards. The same shard differs by runner: shard 2 took 24.6 and 34.9 minutes in two runs, shard 12 took 28.8 and 36.2.

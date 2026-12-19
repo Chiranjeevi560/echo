@@ -4,4 +4,7 @@
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 cd "$(git rev-parse --show-toplevel)"
+# In a linked worktree git sets GIT_DIR and its kin for a hook. The check runs tests that make repositories of their own,
+# and with those set their git commands would act on this one. From here git finds the repository by the folder.
+unset $(git rev-parse --local-env-vars)
 exec node "$here/guards.mts" pre-push

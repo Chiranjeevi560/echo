@@ -336,7 +336,7 @@ const M: ([string, string, string] | [string, string, string, string])[] = [
   [RAP, 'if (!owner || same(owner) || linked.has(root)) continue;', 'if (!owner || linked.has(root)) continue;'],
   [RAP, 'if (!owner || same(owner) || linked.has(root)) continue;', 'if (!owner || same(owner)) continue;'],
   [RAP, 'const same = (p: { pid: number; started: string }) => alive(p.pid) && startedAt(p.pid) === p.started;', 'const same = (p: { pid: number; started: string }) => alive(p.pid);'],
-  [RAP, "if (same(k)) { try { process.kill(-k.pid, 'SIGKILL'); }", "if (same(k)) { try { process.kill(-k.pid, 0); }"],
+  [RAP, '    stopKids(root);\n', ''], [RAP, 'if (!alive(k.pid) || same(k)) stopGroup(k.pid);', 'stopGroup(k.pid);'], [RAP, 'stopKids(inner);', ''], [RAP, 'if (c.pid) stopGroup(c.pid);', ''], [RAP, "['SIGKILL', 100]] as const", '] as const'],
   [RAP, '  sweepStale();\n  const root = newRoot();', '  const root = newRoot();'],
   [RAP, 'if (RECORDS.has(e)) continue; ', ''],
   [RAP, "    if (restoreMutant(root) === 'edited') throw new Error(`${file} was edited during the run; its original is journalled in ${root}`);\n", ''],
@@ -617,7 +617,7 @@ const M: ([string, string, string] | [string, string, string, string])[] = [
   [GRD, "stdio: ['ignore', 'pipe', 'pipe'], timeout: CALL_TIMEOUT_MS })", "stdio: ['ignore', 'pipe', 'pipe'] })"],
   [PCH, '--exit-code 1 . || { echo "pre-commit: refused, gitleaks found', '--exit-code 1 . || true || { echo "pre-commit: refused, gitleaks found'],
   [PCH, 'if [ -e "$f" ]; then', 'if false; then'], [PCH, 'unset GITLEAKS_CONFIG GITLEAKS_CONFIG_TOML', ':'],
-  [PCH, 'if ! command -v "$GITLEAKS" >/dev/null 2>&1; then', 'if false; then'], [PPH, 'exec node "$here/guards.mts" pre-push', 'exit 0'],
+  [PCH, 'if ! command -v "$GITLEAKS" >/dev/null 2>&1; then', 'if false; then'], [PPH, 'exec node "$here/guards.mts" pre-push', 'exit 0'], [PPH, 'unset $(git rev-parse --local-env-vars)', ''],
   // The ruleset as code (ADR 0031) and Option A (ADR 0032): CodeQL on every pull request, dependency review.
   // Nit n6 of the slice 6 review: checks skipped on branch creation, and merge methods the file does not allow.
   [RS, 'if (w.parameters!.do_not_enforce_on_create === false && l.parameters?.do_not_enforce_on_create !== false) errors.push(', 'if (false) errors.push('],
