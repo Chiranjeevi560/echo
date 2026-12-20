@@ -149,7 +149,7 @@ describe('6, 7, 10, 28 and 33: what the security log says happened', () => {
     expect((await owner.query("SELECT count(*)::int n FROM app.security_events WHERE event_type = 'BAD_ORIGIN' AND subject IS NOT NULL")).rows[0].n).toBe(0);
     await call(s, 'GET', '/v1/me', { ck: u.ck, headers: cross }); await call(s, 'GET', '/v1/me', { ck: u.ck, headers: cross });
     for (const site of ['same-origin', 'none']) expect((await call(s, 'GET', '/v1/me', { ck: u.ck, headers: { 'sec-fetch-site': site } })).statusCode).toBe(200);
-    expect((await call(s, 'GET', '/v1/auth/methods', { ck: u.ck, headers: { 'sec-fetch-site': 'cross-site', 'x-forwarded-for': '203.0.113.72' } })).statusCode).toBe(200); // public: the sign-in provider's way back
+    expect((await call(s, 'GET', '/v1/auth/methods', { ck: u.ck, headers: { 'sec-fetch-site': 'cross-site', 'x-forwarded-for': '203.0.113.72' } })).statusCode).toBe(200);  // public, and needs no session
     await s.close();
   });
 });

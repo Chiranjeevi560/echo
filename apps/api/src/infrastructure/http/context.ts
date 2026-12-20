@@ -59,7 +59,8 @@ declare module 'fastify' {
     /** The event a route's own outcome names, over its table entry; NONE when the request is no event. */
     securityOutcome: import('../../domain/securityEvents.ts').SecurityOutcome | null }
   interface FastifyInstance { routeTable: import('./openapi.ts').RouteInfo[]; securityLog: import('./securityLog.ts').SecurityLog; rateStats(): { wideRefusals: number }; reportRate(): void }
-  interface FastifyContextConfig { public?: boolean; rate?: RateClass; stepUp?: boolean; extension?: boolean; probe?: boolean; static?: boolean;
+  interface FastifyContextConfig { public?: boolean;
+    /** Another site is meant to send people here, signed in: the sign-in provider's way back. */ fromAnotherSite?: boolean; rate?: RateClass; stepUp?: boolean; extension?: boolean; probe?: boolean; static?: boolean;
     /** false: never store this route's responses (they hold secrets). */ idempotent?: boolean; deprecated?: DeprecationNotice }
 }
 export const hash = (t: string): Buffer => createHash('sha256').update(t).digest();

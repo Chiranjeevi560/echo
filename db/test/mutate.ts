@@ -665,7 +665,7 @@ const M: ([string, string, string] | [string, string, string, string])[] = [
   [V17, 'CREATE INDEX rate_windows_over_idx ON app.rate_windows (((win + 2) * secs));', ''], [V17, 'CREATE INDEX auth_flows_expires_at_idx ON app.auth_flows (expires_at);', ''],
   [DET, 'slice(0, SUBJECT_PAGES)', 'slice(0)'], [SEV, "method === 'HEAD' ? 'GET'", "method === 'HEAD' ? 'HEAD'"], [I, "req.securityOutcome = 'NONE'", 'void 0'],
   [SLOG, 'left.add(req); if (known.has(req)) record(req, rep);', 'left.add(req);'], [SLOG, 'if (logged.has(req)) return;', ''], [SLOG, 'known.add(req); if (left.has(req)) record(req, rep);', 'known.add(req);'],
-  [S, 'if (forged || crossRead) req.session = null;', 'if (forged) req.session = null;'], [S, ': crossRead && !cfg.public;', ': false;'],
+  [S, 'if (forged || (crossRead && !cfg.fromAnotherSite)) req.session = null;', 'if (forged || crossRead) req.session = null;'], [S, 'if (forged || (crossRead && !cfg.fromAnotherSite)) req.session = null;', 'if (forged) req.session = null;'], [H, '.catch((e: unknown) => { req.session = null; throw e; })', ''], [S, ': crossRead && !cfg.public;', ': false;'],
   [FEEDM, 'const full = (uid: number) => (open.get(uid) ?? 0) >= MAX_STREAMS || total >= maxOpen;', 'const full = (uid: number) => (open.get(uid) ?? 0) >= MAX_STREAMS;'], [FEEDM, 'turn = turns(STREAM_READS)', 'turn = turns(1000)'],
   [FEEDM, 'if (stop.signal.aborted) return; // the client left during the read (candidate 20)', ''], [FEEDM, 'if (res.writableLength > MAX_BACKLOG) { stop.abort(); res.destroy(); }', ''],
   [FEEDM, 'if (stop.signal.aborted || !(await live())) return;', 'if (stop.signal.aborted) return;'], [FEEDM, 'void turn(live).then(', 'void turn(async () => true).then('],

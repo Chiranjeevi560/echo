@@ -124,12 +124,13 @@ export function buildServer(opts: Options) {
     // Cross-site forgery needs a browser carrying our cookie, and browsers always send Origin on such writes. A native
     // app sends neither, so a write with no Origin is refused only when it carries a cookie. A read another site sent the
     // browser to (Sec-Fetch-Site: cross-site) is refused too, as Google's resource isolation policy does, except at
-    // public routes (the sign-in provider sends people back there). What another site made the browser do, at any route, is
-    // not the person's doing: it is counted and logged by address, never as them (candidate 33).
+    // public routes. What another site made the browser do is not the person's doing: it is counted and logged by address,
+    // never as them (candidate 33). That policy exempts endpoints meant for other sites: the sign-in provider's way back
+    // keeps its session, or no one could confirm it is them there (S7-H1). Its one-use flow cookie and state protect it.
     const from = req.headers.origin;
     const crossRead = !bearer && !write && req.session !== null && req.url !== '/share' && req.headers['sec-fetch-site'] === 'cross-site';
     const forged = write ? !bearer && req.url !== '/share' && (from ? from !== origin : Boolean(req.headers.cookie)) : crossRead && !cfg.public;
-    if (forged || crossRead) req.session = null;
+    if (forged || (crossRead && !cfg.fromAnotherSite)) req.session = null;
     const cls: RateClass = cfg.rate ?? (write ? 'write' : 'read');
     const [max, secs] = limits[cls] ?? LIMITS[cls];
     // Signing in is limited by address even when the request carries a session (candidate 3): otherwise each account an
