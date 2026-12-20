@@ -308,4 +308,11 @@ line; Ghost Mode, blocks, mutes, export and delete are wired to each.
 
 ## Unscheduled
 
-Nothing. Every owner decision so far is in a wave.
+From the recheck of slice 7 (2026-12-20), for the next boundary:
+
+- **Older tests that import the number they check**, so the number can change and the test still passes. Each needs a plain
+  number and a planted bug. The security-log tests (`AGGREGATE_KEYS`, `FIRST_ROWS`, `MAX_REPEATS`, `POOL_DEFAULT`,
+  `POOL_LIMIT`, `QUEUE_MAX`, `WIDE_*`, `WRITERS`, `CLOSE_DEADLINE_MS`, `LOSS_PAGE_EVERY_MS`); `offline.test.ts`
+  (`HELD_LIMIT_MS`, `HELD_WARN_MS`, `KEY_LIFETIME_MS`); `kernels.test.ts` (`COLLISION_WINDOW_MS`); the browser tests
+  (`TOLERANCE`, `CARD_TOLERANCE`); `score-rules.test.ts` (`SHARD_BUDGET`).
+- **Before launch, check the live mail forwarder:** it must sign every DKIM-Signature field of a forwarded mail.

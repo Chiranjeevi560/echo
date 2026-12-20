@@ -79,8 +79,9 @@ land-blocking checks make a rule impossible to break rather than asking people t
   `GIT_CONFIG_*` or `GIT_CONFIG_PARAMETERS` (wherever it is assigned) or `--config-env`, an alias made with
   `git -c alias.*` or `git config alias.*`, a push refspec that starts with `+` (forced) or `:` (delete), and
   `git switch -f` or `--discard-changes` over uncommitted work.
-- **S6-L2.** The Claude Code hook fails closed: Claude Code runs a command on any exit but 2, so input that is not a
-  tool call and any error while judging (git or gh failing, or answering nonsense) now exit 2 with the reason. Every
+- **S6-L2.** Once it has started, the Claude Code hook fails closed: Claude Code runs a command on any exit but 2, so input
+  that is not a tool call and any error while judging (git or gh failing, or answering nonsense) now exit 2 with the reason.
+  A guard that could not start still let the command run (corrected below, R-L2). Every
   git and gh call the guards make has a 20-second deadline (`CALL_TIMEOUT_MS`), inside the hook's 60 seconds.
 - **S6-L4.** `npm run check` (`scripts/supply-chain.ts`) fails unless each required check of the ruleset is posted by
   exactly one job across all workflows (matrix names expanded; a name it cannot read is refused), so a pull request
@@ -133,6 +134,28 @@ land-blocking checks make a rule impossible to break rather than asking people t
   `gh api` writes to `pulls/<n>/merge` and `merges`, and a GraphQL call that is a mutation or whose query it cannot read (a
   file, standard input, `--input`, a shell variable).
 - **`env -S` inside a cluster of flags** (`env -iS 'git stash'`) was refused already, but no test noticed the rule; one does now.
+
+### Amendment: the recheck of slice 7 (2026-12-20)
+
+- **Ordinary shell forms (R-L1).** The guard now looks past shell keywords (`if`, `while`, `!`, `{`, `function f {`),
+  wrappers (`timeout`, `caffeinate`, `setsid`, `ionice`, `watch`) and redirections wherever they stand, and opens what `find -exec`
+  runs and what `<<<` hands to a shell. It refuses a `gh api` write whose path is worked out at run time, any write to
+  `git/refs`, a percent-encoded or `?`-tailed merge path, `gh alias set` and `import`, and a `curl` or `wget` write to
+  `api.github.com`. It refuses shell commands that replace or delete its own files (`.claude/settings.json`,
+  `scripts/guards/guards.ts`, the hooks and their installed copy). Those change in an editor, in a reviewed commit.
+- **A guard that cannot start (R-L2).** S6-L2 said the hook fails closed. It did not when `node` could not run the file: no
+  file, a syntax error or an old Node exits 1, and Claude Code then runs the command. The hook's command is to end in
+  `|| exit 2`. It is also to be asked about Monitor, the app's terminal tool and the git tools of MCP servers; a git tool
+  that does more than read is refused, because the guard cannot see its command. `CLAUDE_HOOK` in `guards.ts` holds the exact
+  matcher and command, and tests run it. `.claude/settings.json` changes only with the product owner's yes.
+- **The limits that remain.** The guard reads text. It does not see into another interpreter's string (`python3 -c`,
+  `node -e`), text piped into a shell (`echo … | sh`), a script run from a file, a subcommand held in a variable
+  (`git $SUB`), shell functions and aliases defined earlier, a file of its own reached after `cd`, a `curl` whose host is a
+  variable, a `gh` extension, or an interpreter that writes a file. The ruleset, CI and review are the line behind it.
+- **A planted bug is caught only on confirmed evidence (R-M1, R-L4).** The runner runs the named test again on the planted
+  code, where it must fail, and on the clean code, where it must pass, and prints both answers. If either is wrong it
+  judges afresh, at most three times, and then counts the bug as survived. A failure that came only from a hook is no
+  catch, in Vitest, Jest or Playwright. These reruns test a catch; they never turn a failing suite green (ADR 0016).
 
 ## Consequences
 
