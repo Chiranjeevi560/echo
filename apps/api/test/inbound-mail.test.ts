@@ -9,17 +9,19 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { dkimSign, sealMessage } from 'mailauth';
 import { afterAll, describe, expect, it, vi } from 'vitest';
-import { judgeMail, KEEP_MS, nextTry, type ProvenMail, type Reading, readWaiting } from '../src/application/inboundMail.ts';
+import { judgeMail, nextTry, type ProvenMail, type Reading, readWaiting } from '../src/application/inboundMail.ts';
 import { type InboundMailPort, MailKeyError, type MailKeysPort } from '../src/application/ports.ts';
-import { mailbox, mailDate, MailRefused, MAX_DEPTH, MAX_MAIL, MAX_PARTS, MAX_SIGNATURES, readMail, wordsOf } from '../src/domain/mime.ts';
-import { askable, MAX_AGE_MS, SENDERS, senderVerdict } from '../src/domain/realSender.ts';
+import { mailbox, mailDate, MailRefused, readMail, wordsOf } from '../src/domain/mime.ts';
+import { askable, SENDERS, senderVerdict } from '../src/domain/realSender.ts';
 import { dnsMailKeys } from '../src/infrastructure/adapters/mail/dnsKeys.ts';
 import { mailProof } from '../src/infrastructure/adapters/mail/mailProof.ts';
-import { MAX_NAMES, SHARE_MS, sharedMailKeys } from '../src/infrastructure/adapters/mail/sharedKeys.ts';
+import { sharedMailKeys } from '../src/infrastructure/adapters/mail/sharedKeys.ts';
 import { storedInbox } from '../src/infrastructure/adapters/mail/storedInbox.ts';
 import { memoryInbox, memoryMailKeys, memoryStorage } from '../src/infrastructure/adapters/memory/index.ts';
 import { fsStorage } from '../src/infrastructure/adapters/storage/fsStorage.ts';
 
+// Limits are written here as plain numbers, never imported: a test that reads the number it checks moves with it (R-M2).
+const HOUR = 3_600_000, DAY = 24 * HOUR, MIB = 1_048_576;
 const NOW = new Date('2026-12-19T10:00:00Z');
 const pair = (bits = 2048) => { const k = generateKeyPairSync('rsa', { modulusLength: bits }); return { pem: k.privateKey.export({ type: 'pkcs8', format: 'pem' }) as string, txt: `v=DKIM1; k=rsa; p=${k.publicKey.export({ type: 'spki', format: 'der' }).toString('base64')}` }; };
 const K = { brand: pair(), evil: pair(), google: pair(), ms: pair(), weak: pair(768) };
@@ -96,19 +98,20 @@ describe('who sent it (IN-01): the sender\'s own signature', () => {
     }
   });
   it('refuses an old mail and one from the future, and gives every copy of one mail the same key (S7-M3)', async () => {
-    const day = 24 * 3_600_000, sent = Date.parse('2026-12-19T09:00:00Z'), old = await sign(mail()), keys = memoryMailKeys(records());
-    expect(await reason(old, keys, new Date(sent + MAX_AGE_MS))).toBe('ACCEPTED DKIM');
+    const sent = Date.parse('2026-12-19T09:00:00Z'), old = await sign(mail()), keys = memoryMailKeys(records());
+    expect(await reason(old, keys, new Date(sent + 3 * DAY))).toBe('ACCEPTED DKIM');
+    expect(await reason(old, keys, new Date(sent - HOUR))).toBe('ACCEPTED DKIM'); // clocks differ a little
     keys.asked.length = 0;
-    for (const at of [sent + MAX_AGE_MS + 1000, sent + 1800 * day, sent - 2 * 3_600_000]) expect(await reason(old, keys, new Date(at))).toBe('STALE');
+    for (const at of [sent + 3 * DAY + 1000, sent + 4 * DAY, sent + 1800 * DAY, sent - HOUR - 1000]) expect(await reason(old, keys, new Date(at))).toBe('STALE');
     expect(keys.asked).toEqual([]); // and no key was asked for
     const key = async (raw: string) => { const v = await judge(raw); return v.ok ? v.mail.key : v.reason; };
     expect([await key(old), await key(await sign(mail())), await key(await sign(mail({ id: '<a2@zomato.com>' })))]).toEqual(['zomato.com <a1@zomato.com>', 'zomato.com <a1@zomato.com>', 'zomato.com <a2@zomato.com>']);
   });
   it('checks ten signatures at most, and refuses a mail with more before any key is asked for', async () => {
     const keys = memoryMailKeys(records()), one = (await sign(mail(), { selector: 'gone' })).slice(0, -mail().length);
-    expect(await reason(one.repeat(MAX_SIGNATURES - 1) + await sign(mail()), keys)).toBe('ACCEPTED DKIM');
+    expect(await reason(one.repeat(9) + await sign(mail()), keys)).toBe('ACCEPTED DKIM');
     keys.asked.length = 0;
-    expect([await reason(one.repeat(MAX_SIGNATURES) + await sign(mail()), keys), keys.asked]).toEqual(['TOO_LARGE', []]);
+    expect([await reason(one.repeat(10) + await sign(mail()), keys), keys.asked]).toEqual(['TOO_LARGE', []]);
   });
   it('refuses an expired signature, SHA-1, a key of 768 bits, a key marked as a test, and a key that is gone', async () => {
     expect(await reason(await sign(mail(), { expires: new Date('2026-12-19T09:30:00Z') }))).toBe('UNSIGNED');
@@ -165,8 +168,13 @@ describe('who forwarded it (IN-02): an ARC seal', () => {
     expect(await reason(await seal(await broken(), SAW, { selector: 'test' }))).toBe('UNSIGNED');
   });
   it('refuses a chain sealed long ago, though the mail says it is new (S7-M3)', async () => {
-    expect(await reason(await seal(await broken(), SAW, { at: new Date(NOW.getTime() - MAX_AGE_MS - 1000) }))).toBe('STALE');
-    expect(await reason(await seal(await broken(), SAW, { at: new Date(NOW.getTime() - MAX_AGE_MS + 1000) }))).toBe('ACCEPTED ARC');
+    expect(await reason(await seal(await broken(), SAW, { at: new Date(NOW.getTime() - 3 * DAY - 1000) }))).toBe('STALE');
+    expect(await reason(await seal(await broken(), SAW, { at: new Date(NOW.getTime() - 3 * DAY + 1000) }))).toBe('ACCEPTED ARC');
+  });
+  it('a chain is as old as its last seal, not its first: the last forwarder is the one that vouches for it now (R-M2)', async () => {
+    const twice = async (first: number, last: number) => reason(await seal(await seal(await broken(), SAW, { at: new Date(NOW.getTime() - first) }), SAW, { i: 2, cv: 'pass', at: new Date(NOW.getTime() - last) }));
+    expect(await twice(4 * DAY, HOUR)).toBe('ACCEPTED ARC');
+    expect(await twice(HOUR, 4 * DAY)).toBe('STALE');
   });
   const FIELDS = ['from', 'subject', 'date', 'message-id', 'content-type'], whole = { domain: 'zomato.com', signed: FIELDS, whole: true };
   const proof = { dkim: [], claimed: [], sealedBy: ['google.com'], unsure: false, arc: { sealers: ['google.com'], sealedAt: NOW, message: { domain: 'google.com', signed: [...FIELDS, 'dkim-signature'], whole: true }, server: 'mx.google.com', passed: ['zomato.com'] } };
@@ -202,13 +210,13 @@ describe('how it is read (IN-03)', () => {
   });
   it('refuses a mail over 1 MB, and headers or parts past their limits', () => {
     const at = (n: number) => { const m = mail({ body: '~' }); return m.replace('~', 'x'.repeat(n - m.length + 1)); };
-    expect([at(MAX_MAIL).length, read(at(MAX_MAIL)).length > 1e6, read(at(MAX_MAIL + 1))]).toEqual([MAX_MAIL, true, 'TOO_LARGE']);
+    expect([at(MIB).length, read(at(MIB)).length > 1e6, read(at(MIB + 1))]).toEqual([MIB, true, 'TOO_LARGE']);
     expect(read(mail({ head: `X-A: ${'a'.repeat(65_536)}\n` }))).toBe('TOO_LARGE');
     expect(read(mail({ head: 'X-A: b\n'.repeat(200) }))).toBe('TOO_LARGE');
     const at2 = (n: number) => read(crlf(`From: a@zomato.com\n${nest(n)}`));
-    expect([at2(MAX_DEPTH - 1), at2(MAX_DEPTH), at2(1000)]).toEqual(['deep', 'TOO_DEEP', 'TOO_DEEP']);
+    expect([at2(4), at2(5), at2(1000)]).toEqual(['deep', 'TOO_DEEP', 'TOO_DEEP']);
     const many = (n: number) => read(multi('mixed', ...Array.from({ length: n }, () => 'Content-Type: text/plain\n\nx')));
-    expect([many(MAX_PARTS - 1).length, many(MAX_PARTS), many(MAX_PARTS + 5)]).toEqual([37, 'TOO_MANY_PARTS', 'TOO_MANY_PARTS']);
+    expect([many(19).length, many(20), many(25)]).toEqual([37, 'TOO_MANY_PARTS', 'TOO_MANY_PARTS']);
   });
   it('refuses attachments, by type, by name or by place, and a mail inside the mail', () => {
     const ok = 'Content-Type: text/plain\n\nhi';
@@ -217,7 +225,8 @@ describe('how it is read (IN-03)', () => {
   });
   it('reads a date with its zone, and refuses one that does not exist', () => {
     expect(['Sat, 19 Dec 2026 14:30:00 +0530', '19 Dec 2026 09:00 GMT', 'Sat, 19 Dec 2026 02:00:00 -0700 (MST)'].map((d) => mailDate(d).toISOString())).toEqual(['2026-12-19T09:00:00.000Z', '2026-12-19T09:00:00.000Z', '2026-12-19T09:00:00.000Z']);
-    for (const d of ['31 Feb 2026 09:00:00 +0000', '19 Foo 2026 09:00:00 +0000', '19 Dec 2026 25:00:00 +0000', '19 Dec 2026 09:61:00 +0000', '2026-12-19T09:00:00Z', '19 Dec 2026 09:00:00', '']) expect(() => mailDate(d)).toThrow(MailRefused);
+    expect(mailDate('19 Dec 2026 09:00:00 +0059').toISOString()).toBe('2026-12-19T08:01:00.000Z'); // the last minute an hour has (R-L3)
+    for (const d of ['31 Feb 2026 09:00:00 +0000', '19 Foo 2026 09:00:00 +0000', '19 Dec 2026 25:00:00 +0000', '19 Dec 2026 09:61:00 +0000', '19 Dec 2026 09:00:00 +0060', '19 Dec 2026 09:00:00 -0599', '2026-12-19T09:00:00Z', '19 Dec 2026 09:00:00', '']) expect(() => mailDate(d)).toThrow(MailRefused);
     for (const m of [mail({ date: 'today' }), mail({ id: 'a1' }), mail({ id: '<a b@zomato.com>' })]) expect(read(m)).toBe('MALFORMED');
   });
   it('refuses what two readers could read two ways', () => {
@@ -307,10 +316,10 @@ describe('the ports: the real ones and the fakes keep one contract', () => {
     const under = memoryMailKeys(new Map([['known.zomato.com', 'k']]), new Set(['slow.zomato.com'])), keys = sharedMailKeys(under, () => t), ask = (n: string) => keys.txt(n).catch((e: MailKeyError) => e.missing);
     for (const n of ['known.zomato.com', 'KNOWN.zomato.com', 'slow.zomato.com', 'slow.zomato.com', 'gone.zomato.com', 'gone.zomato.com']) await ask(n);
     expect(under.asked).toEqual(['known.zomato.com', 'slow.zomato.com', 'gone.zomato.com']);
-    t = SHARE_MS - 1; await ask('known.zomato.com'); expect(under.asked.length).toBe(3);
-    t = SHARE_MS; await ask('known.zomato.com'); expect(under.asked.length).toBe(4);
-    for (let i = 0; i < MAX_NAMES; i++) await ask(`n${i}.zomato.com`);
-    under.asked.length = 0; await ask(`n${MAX_NAMES - 1}.zomato.com`); await ask('known.zomato.com');
+    t = 299_999; await ask('known.zomato.com'); expect(under.asked.length).toBe(3);
+    t = 300_000; await ask('known.zomato.com'); expect(under.asked.length).toBe(4);
+    for (let i = 0; i < 1000; i++) await ask(`n${i}.zomato.com`);
+    under.asked.length = 0; await ask('n0.zomato.com'); await ask('known.zomato.com');
     expect(under.asked).toEqual(['known.zomato.com']); // the oldest was forgotten
   });
   it.each([['memory', () => memoryInbox()], ['object storage', () => storedInbox(memoryStorage())], ['files', () => storedInbox(fsStorage(join(dir, 'a')))]] as [string, () => InboundMailPort][])('inbox: %s', async (_n, make) => {
@@ -327,7 +336,7 @@ describe('the ports: the real ones and the fakes keep one contract', () => {
     const next = await box.waiting(later);
     expect(next.map((x) => x.at.getTime())).toEqual([3000, 2000]);
     expect(Buffer.from((await box.read(next[1]!.id))!).toString()).toBe('second');
-    await expect(box.deliver(new Uint8Array(MAX_MAIL + 1), NOW)).rejects.toThrow('mail too large');
+    await expect(box.deliver(new Uint8Array(MIB + 1), NOW)).rejects.toThrow('mail too large');
     expect((await box.waiting(NOW)).length).toBe(2);
   });
   it('a stored mail is named only by the inbox: no other object can be read or deleted through it', async () => {
@@ -345,7 +354,7 @@ describe('reading what waits', () => {
     const inbox = memoryInbox(), got: ProvenMail[] = [];
     for (const m of [await buf(), await buf({}, { domain: 'evil.example', key: K.evil.pem }), Buffer.from('rubbish')]) await inbox.deliver(m, NOW);
     expect(await run({ inbox, accept: async (m) => { got.push(m); } })).toEqual({ ACCEPTED: 1, UNALIGNED: 1, MALFORMED: 1 });
-    expect([got.map((m) => m.sender), await inbox.waiting(later(KEEP_MS))]).toEqual([['zomato.com'], []]);
+    expect([got.map((m) => m.sender), await inbox.waiting(later(DAY))]).toEqual([['zomato.com'], []]);
   });
   it('mail that waits holds up no other: a run goes on past it, to as many as it may settle', async () => {
     const inbox = memoryInbox(), got: ProvenMail[] = [], proofs = mailProof(memoryMailKeys(records(), new Set(['slow._domainkey.zomato.com'])));
@@ -375,26 +384,40 @@ describe('reading what waits', () => {
     expect([await run({ inbox, accept, runMs: 0 }), (await inbox.waiting(NOW)).length]).toEqual([{}, 9]);
     expect([await run({ inbox, accept, lanes: 3 }), most]).toEqual([{ ACCEPTED: 9 }, 3]);
   });
+  it('by itself a run takes mail for 45 seconds, and a mail waits 5 seconds for its keys (R-L3)', async () => {
+    const inbox = memoryInbox(); let ahead = 0, read = 0;
+    for (let i = 0; i < 4; i++) await inbox.deliver(await buf({ id: `<m${i}@zomato.com>` }), NOW);
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => ahead), limits = vi.spyOn(AbortSignal, 'timeout');
+    try {
+      // The clock stands still but for what a mail takes: 0, 44.999 s, then 45 s, when no other is begun.
+      const accept = async () => { ahead = [0, 44_999, 45_000, 45_000][read++]!; };
+      expect(await run({ inbox, lanes: 1, accept })).toEqual({ ACCEPTED: 3 });
+      expect(limits.mock.calls).toEqual([[5000], [5000], [5000]]);
+    } finally { clock.mockRestore(); limits.mockRestore(); }
+    expect((await inbox.waiting(NOW)).length).toBe(1);
+  });
   it('a mail that cannot be deleted is given again under the same key, so the reader can tell, and stops no other', async () => {
     const inbox = memoryInbox(), keys: string[] = [], accept = async (m: ProvenMail) => { keys.push(m.key); };
     await inbox.deliver(await buf(), NOW); await inbox.deliver(await buf({ id: '<a2@zomato.com>' }), NOW);
     const first = (await inbox.waiting(NOW))[0]!.id, stuck = { ...inbox, discard: async (id: string) => { if (id === first) throw new Error('storage down'); await inbox.discard(id); } };
+    log.error.mockClear();
     expect(await run({ inbox: stuck, accept })).toEqual({ FAILED: 1, ACCEPTED: 1 });
+    expect(log.error.mock.calls).toEqual([[{ error: 'Error', code: null }, 'a forwarded mail could not be put back or deleted']]); // and it is said (R-L3)
     expect(await run({ inbox, accept }, 1)).toEqual({ ACCEPTED: 1 });
     expect(keys.sort()).toEqual(['zomato.com <a1@zomato.com>', 'zomato.com <a1@zomato.com>', 'zomato.com <a2@zomato.com>']);
   });
   it('tries a waiting mail again ever later, an hour apart at most, and never past its day', () => {
     const gap = (ms: number) => nextTry(NOW, later(ms)).getTime() - later(ms).getTime();
-    expect([gap(0), gap(120_000), gap(5 * 3_600_000), gap(KEEP_MS - 1000)]).toEqual([60_000, 120_000, 3_600_000, 1000]);
+    expect([gap(0), gap(120_000), gap(5 * 3_600_000), gap(DAY - 1000)]).toEqual([60_000, 120_000, 3_600_000, 1000]);
   });
   it.each([['a key that cannot be had', 'WAITING', { proofs: down() }], ['a reader that fails', 'FAILED', { accept: async () => { throw Object.assign(new TypeError('Paneer Biryani for a@zomato.com'), { code: 'E1' }); } }]] as [string, string, Partial<Reading>][])('%s: the mail is kept for a day and no longer', async (_n, out, o) => {
     const inbox = memoryInbox();
     await inbox.deliver(await buf(), NOW);
     expect(await run({ inbox, ...o }, 0)).toEqual({ [out]: 1 });
-    expect(await run({ inbox, ...o }, KEEP_MS - 1)).toEqual({ [out]: 1 });
+    expect(await run({ inbox, ...o }, DAY - 1)).toEqual({ [out]: 1 });
     log.error.mockClear();
-    expect(await run({ inbox, ...o }, KEEP_MS)).toEqual({ EXPIRED: 1 });
-    expect(await inbox.waiting(later(2 * KEEP_MS))).toEqual([]);
+    expect(await run({ inbox, ...o }, DAY)).toEqual({ EXPIRED: 1 });
+    expect(await inbox.waiting(later(2 * DAY))).toEqual([]);
     // Echo's own fault is logged by its kind, and so is a mail given up; never a word of the mail (S7-L4).
     expect(log.error.mock.calls).toEqual([...(out === 'FAILED' ? [[{ error: 'TypeError', code: 'E1' }, 'a forwarded mail could not be read; it is tried again']] : []), [{ after: out }, 'a forwarded mail was given up after a day']]);
   });
