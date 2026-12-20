@@ -176,6 +176,10 @@ describe('who forwarded it (IN-02): an ARC seal', () => {
     for (const arc of [{ message: { ...proof.arc.message, domain: 'microsoft.com' } }, { server: 'mx.microsoft.com' }, { message: { ...proof.arc.message, whole: false } }, { message: { ...proof.arc.message, signed: ['to', 'dkim-signature'] } }, { message: { ...proof.arc.message, signed: FIELDS } },
       { sealers: [] }, { sealers: ['evil.example', 'google.com'] }, { sealers: ['google.com', 'evil.example'] }, { sealedAt: null }])
       expect(senderVerdict(from, { ...proof, arc: { ...proof.arc, ...arc } }, NOW).ok).toBe(false);
+    // A signature may name a field the mail does not have (RFC 6376 section 5.4); the mail must have it all the same.
+    const signed = { ...proof, arc: null, dkim: [whole] };
+    expect(senderVerdict(from, signed, NOW)).toEqual({ ok: true, sender: 'zomato.com', by: 'DKIM' });
+    for (const gone of FIELDS.slice(1)) expect([gone, senderVerdict({ ...from, fields: FIELDS.filter((f) => f !== gone) }, signed, NOW)]).toEqual([gone, { ok: false, reason: 'PARTLY_SIGNED' }]);
     for (const claims of [[], [{ ...whole, domain: 'evil.example' }], [{ ...whole, whole: false }], [whole, whole]]) expect(senderVerdict({ ...from, claims }, proof, NOW).ok).toBe(false);
   });
 });

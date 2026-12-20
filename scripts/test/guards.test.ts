@@ -79,7 +79,7 @@ describe('the rules (ADR 0031)', () => {
     expect(refusal('git switch --discard-changes main', ctx())).toBeNull(); // nothing to lose
   });
   it('refuses a prefix written as a path, and env -S inside a cluster of flags (slice 6 recheck 2, nit 1)', () => {
-    for (const cmd of ['/usr/bin/env git stash', "/usr/bin/env -S 'git stash'", "env -vS 'git stash'", "env -iS 'git stash'", "env -iS'git stash'", "/usr/bin/sudo -u me /usr/bin/env -i git stash", "env -iS 'nice -n 5' git stash", "env -S 'nice -n 5' git stash"])
+    for (const cmd of ['/usr/bin/env git stash', "/usr/bin/env -S 'git stash'", "env -vS 'git stash'", "env -iS 'git stash'", "env -iS'git stash'", "/usr/bin/sudo -u me /usr/bin/env -i git stash", "env -iS 'git -P' stash", "env -S 'git -P' stash"])
       expect([cmd, refusal(cmd, ctx())]).toEqual([cmd, expect.stringMatching(/^git stash is refused/)]);
     for (const cmd of ['/usr/bin/env git status', "env -vS 'git status'", '/usr/bin/env node scripts/check.ts'])
       expect([cmd, refusal(cmd, ctx())]).toEqual([cmd, null]);

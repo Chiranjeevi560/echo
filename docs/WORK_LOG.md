@@ -2934,3 +2934,28 @@ candidates one verdict, the Mediums first, with a failing test before each fix.
 - A receipt with a PDF attached is refused whole, as ADR 0026 says. If real receipts carry PDFs, the product owner should
   look at that rule again.
 - Each listed domain must be checked against a real receipt. District is left out until its sending domain is known.
+
+## 2026-12-20 — Wave 5A, slice 7: fixes of the independent review (in progress)
+
+**Asked.** Fix every finding of `docs/reviews/wave-5a-slice-7.md` (2 High, 4 Medium, 8 Low, 7 nits) on PR 15. No merge.
+
+**Done**
+- S7-H2 (`fb7715d`), S7-H1 (`dd85985`), S7-M1 to M3, L1 and L4 (`06647f7`), the tests of S7-M4 with L2, L3, L5, L6 and L9
+  (`77c163f`, migration `0018_worker_notes.sql`). D08-07 and D11-07 are back to PARTIAL.
+- `http/proxies.ts:18`'s planted bug changed nothing (Node's address list reads `::ffff:` addresses alike), so another
+  bug in the same file replaces it.
+
+**Checked**
+- The changed Vitest files and all 160 phone tests pass. 1,002 planted bugs are defined, 0 stale.
+- A quick check in plain copies of the code, over 102 new or once-surviving planted bugs, was stopped part way by the usage
+  limit: 34 caught, 2 survived. Both got a stronger test; those two were not planted again.
+
+**Went wrong**
+- A DNS wait of 1.2 s still ended after 5 s: Node looks at its DNS timers once a second. It is 900 ms now.
+- My first test for the guard's `env -iS` line did not depend on that line.
+
+**Open**
+- The true first number, from CI run 50575660764 on `fb7715d`, then a test for each survivor.
+- The rest of the 102, `npm run check`, `npm run e2e`, the self-audit, the push.
+- S7-L8's other cells, nits 3, 6 and 7, D05-22's text, ADR 0031 (guard, ruleset applied), `mutation-costs.json`.
+- `.claude/settings.json` is not committed: the product owner decides.
