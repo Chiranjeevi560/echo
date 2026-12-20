@@ -7,6 +7,13 @@
 import { basename } from 'node:path';
 
 export const RUNNER_TESTS = ['scripts/test/mutation-list.test.ts'] as const;
+/** The judge's own test starts real runners for half a minute, and run for every planted bug it doubled the cost of a CI
+ *  shard (run 50649912680). It tests only the files below, so it is asked only about those. Leaving it out can lose a
+ *  catch, never make a false one. */
+export const JUDGE_TEST = 'db/test/judge.test.ts';
+export const JUDGE_FILES = ['db/test/judge.ts', 'db/test/reaper.ts', 'scripts/mutation-verdict.ts', 'scripts/mutation-hooks/'] as const;
+/** The tests with no say about a planted bug in this file. */
+export const notAsked = (file: string): string[] => [...RUNNER_TESTS, ...(JUDGE_FILES.some((f) => file.startsWith(f)) ? [] : [JUDGE_TEST])];
 
 /** One test: the file it is in and its whole name. */
 export interface Named { file: string; name: string }

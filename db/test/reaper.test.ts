@@ -3,9 +3,9 @@
 // Each case cleans up after itself even when the cleanup code under test is broken (the mutation runner breaks it on
 // purpose), so a mutated run cannot leak either.
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { newRoot, ours, reap, run, stopServer, sweepStale } from './reaper.ts';
 
@@ -269,6 +269,15 @@ describe('two sweeps at once (recheck of slice 7, nit 4)', () => {
       writeFileSync(claim, JSON.stringify({ pid: 999_999, started: 'x' }));
       expect([sweepStale(base).swept, existsSync(root)]).toEqual([[root], false]);
     } finally { rmSync(base, { recursive: true, force: true }); }
+  });
+  it('a swept root is out of sight before its deletion starts: one that stops half way leaves nothing to take', () => {
+    const base = mkdtempSync(join(tmpdir(), 'er-base-')), root = mkdtempSync(join(base, 'er-')), stuck = join(root, 'sweeper-99.json');
+    try {
+      writeFileSync(join(root, 'owner.json'), JSON.stringify({ pid: 999_999, started: 'x' }));
+      mkdirSync(stuck); writeFileSync(join(stuck, 'x'), ''); chmodSync(stuck, 0o500); // its file cannot be deleted
+      expect(() => sweepStale(base)).toThrow();
+      expect(readdirSync(base).filter((e) => e.startsWith('er-'))).toEqual([]);
+    } finally { for (const d of [root, join(base, `gone-${basename(root)}`)]) if (existsSync(d)) chmodSync(join(d, 'sweeper-99.json'), 0o700); rmSync(base, { recursive: true, force: true }); }
   });
   it('runners that all find a dead sweeper take its root over once', async () => {
     const base = mkdtempSync(join(tmpdir(), 'er-base-')), roots = Array.from({ length: 30 }, () => mkdtempSync(join(base, 'er-')));

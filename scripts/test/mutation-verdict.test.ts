@@ -1,7 +1,9 @@
 // A planted bug is caught only when a named test fails on it (review of slice 7, S7-H2), and does so twice, and passes
 // without it (R-M1). A hook's failure is no test's (R-L4).
+import { readFileSync } from 'node:fs';
+import { dirname, relative, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { type Answer, answerOf, browserResults, confirmed, failure, type Named, otherFailure, type Ran, said, unitResults, type Verdict, verdict, withoutHooks } from '../mutation-verdict.ts';
+import { type Answer, answerOf, browserResults, confirmed, failure, type Named, notAsked, otherFailure, type Ran, said, unitResults, type Verdict, verdict, withoutHooks } from '../mutation-verdict.ts';
 
 const unit = (status: string, message = '') => JSON.stringify({ testResults: [{ name: '/x/a.test.ts', message: '', assertionResults: [{ status: 'passed', fullName: 'fine' }] }, { name: '/x/b.test.ts', message, assertionResults: [{ status, fullName: 'group does it' }] }] });
 const ran = (o: Partial<Ran> = {}): Ran => ({ status: 1, late: false, tests: [], other: 'SyntaxError', ...o });
@@ -64,5 +66,15 @@ describe('a catch is believed once it is confirmed (R-M1)', () => {
       const r = await run([catches, catches, catches, catches], Array.from({ length: 20 }, (_, i) => (i % 2 ? clean : planted)));
       expect([r.v, r.asked.length]).toEqual([{ caught: false, why: `not confirmed: b.test.ts > group does it failed, then ${planted} on the planted code and ${clean} on the clean code` }, 12]);
     }
+  });
+});
+
+describe('which tests are asked about a planted bug', () => {
+  it("the judge's own slow test is asked only about the files it imports, and about all of them", () => {
+    const list = 'scripts/test/mutation-list.test.ts', judge = 'db/test/judge.test.ts';
+    for (const f of ['apps/api/src/domain/mime.ts', 'scripts/guards/guards.ts', 'db/test/pg.ts', 'db/migrations/0017_scan_findings.sql']) expect([f, notAsked(f)]).toEqual([f, [list, judge]]);
+    for (const f of ['db/test/judge.ts', 'db/test/reaper.ts', 'scripts/mutation-verdict.ts', 'scripts/mutation-hooks/jest.mjs']) expect([f, notAsked(f)]).toEqual([f, [list]]);
+    const imported = (f: string): string[] => [...readFileSync(f, 'utf8').matchAll(/from '(\.[^']+)'/g)].map((m) => relative('.', resolve(dirname(f), m[1]!)));
+    for (const f of new Set([...imported(judge), ...imported('db/test/judge.ts')])) expect([f, notAsked(f)]).toEqual([f, [list]]);
   });
 });

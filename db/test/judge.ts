@@ -3,7 +3,7 @@
    the real Vitest, Jest and Playwright. */
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
-import { type Answer, answerOf, browserResults, confirmed, failure, type Named, otherFailure, type Ran, type Result, RUNNER_TESTS, unitResults, type Verdict, verdict, withoutHooks } from '../../scripts/mutation-verdict.ts';
+import { type Answer, answerOf, browserResults, confirmed, failure, type Named, notAsked, otherFailure, type Ran, type Result, unitResults, type Verdict, verdict, withoutHooks } from '../../scripts/mutation-verdict.ts';
 import { reap, run as sh, tryMutant } from './reaper.ts';
 
 /** Each run has a time limit: ten times what the slowest suite takes, so only a hang meets it (S7-L9). */
@@ -18,7 +18,7 @@ export const PHONE = 'phone:';
 /** What the runners run: this repository's tests, unless a test of the judge says otherwise. */
 export interface Project { vitest: string[]; jest: string[]; phoneDir: string; web: string; phone: string }
 const ECHO: Project = {
-  vitest: RUNNER_TESTS.map((t) => `--exclude=${t}`), jest: [], phoneDir: 'apps/mobile',
+  vitest: [], jest: [], phoneDir: 'apps/mobile',
   web: 'npm run build >/dev/null 2>&1 && npx playwright test e2e/web.spec.ts --project=chromium',
   phone: 'npm run -w @echo/mobile export:web >/dev/null 2>&1 && npx playwright test e2e/mobile.spec.ts --project=chromium',
 };
@@ -51,7 +51,7 @@ export function judgeIn(root: string, p: Project = ECHO, say: (line: string) => 
   const browserRun = (grep: string, pattern: string, bail: boolean) => judged('sh', () => ['-c', `${grep.startsWith(PHONE) ? p.phone : p.web} --reporter="json,$ADAPTER"${bail ? ' -x' : ''} -g "$PATTERN"`], browserResults,
     { env: (f) => ({ PATTERN: pattern, ADAPTER: `${ADAPTERS}/playwright.ts`, ECHO_REPORTS_DIR: mkdtempSync(join(root, 'mutate-e2e-')), PLAYWRIGHT_JSON_OUTPUT_FILE: f }) });
 
-  const vitest = () => suite(vitestRun), jest = () => suite(jestRun);
+  const vitest = (file: string) => suite((more) => vitestRun([...notAsked(file).map((t) => `--exclude=${t}`), ...more])), jest = () => suite(jestRun);
   const browser = async (grep: string, bail = true): Promise<Verdict> => verdict(await browserRun(grep, grep.startsWith(PHONE) ? grep.slice(PHONE.length) : grep, bail));
   return {
     vitest, jest, browser,

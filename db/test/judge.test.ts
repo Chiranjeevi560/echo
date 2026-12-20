@@ -32,7 +32,7 @@ describe('a group', () => {
   const test = `npx playwright test a.spec.ts -c ${dir}`;
   const j = judgeIn(root, { vitest: ['--root', dir, '--globals'], jest: ['--config', JSON.stringify({ rootDir: phone, transform: {}, testMatch: ['**/*.test.ts'] })], phoneDir: phone, web: test, phone: test }, (l) => { lines.push(l); });
   try {
-    const all = runner === 'playwright' ? () => j.browser('a group') : runner === 'jest' ? j.jest : j.vitest;
+    const all = runner === 'playwright' ? () => j.browser('a group') : runner === 'jest' ? j.jest : () => j.vitest(code);
     // The project itself is sound: before the bug is planted every test passes (an unlucky one would spend its luck here).
     if (!mode.endsWith('unlucky')) expect(await all()).toEqual({ caught: false, why: 'every test passed' });
     const v = await j.tried(code, 'wrong', all, runner === 'playwright' ? 'a group' : undefined);

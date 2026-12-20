@@ -717,7 +717,7 @@ const M: ([string, string, string] | [string, string, string, string])[] = [
   // How a catch is confirmed (R-M1), and a hook's failure told from a test's (R-L4).
   [MV, "if (planted === 'failed' && clean === 'passed') return v;", 'return v;'], [MV, "if (planted === 'failed' && clean === 'passed') return v;", "if (clean === 'passed') return v;"], [MV, "if (planted === 'failed' && clean === 'passed') return v;", "if (planted === 'failed') return v;"],
   [MV, 'const ROUNDS = 3;', 'const ROUNDS = 1;'], [MV, 'for (const alone of [true, false])', 'for (const alone of [true])'], [MV, "x.tests?.some((t) => t.status === 'skipped')", 'false'], [MV, "r.state === 'failed' && hook.has(said(r))", 'false'],
-  [JDG, "code === 'planted' ? tryMutant(root, f, src, mutant, once) : once()", 'once()'], [JDG, "name.replaceAll(' ', '(?: > | )')", 'name'], [JDG, "t.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&')", 't'],
+  [JDG, "code === 'planted' ? tryMutant(root, f, src, mutant, once) : once()", 'once()'], [MV, '...(JUDGE_FILES.some((f) => file.startsWith(f)) ? [] : [JUDGE_TEST])', ''], [MV, '(JUDGE_FILES.some((f) => file.startsWith(f)) ? [] : [JUDGE_TEST])', '[JUDGE_TEST]'], [JDG, "name.replaceAll(' ', '(?: > | )')", 'name'], [JDG, "t.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&')", 't'],
   ['scripts/mutation-hooks/vitest.ts', '(r.errors?.length ?? 0) > hooks) return;', 'true) return;'], ['scripts/mutation-hooks/playwright.ts', 'if (hooks && r.errors.length <= hooks)', 'if (false)'], ['scripts/mutation-hooks/jest.mjs', '!event.test.errors.length || this.own.has(event.test)', 'true'],
   // The command guard's ordinary shell forms, GitHub writes, its own files, and the tools it judges (R-L1, R-L2).
   [GRD, "while (KEYWORDS.has(words[i] ?? '')) i++;", ''], [GRD, "words[0] === 'function' && words[2] === '{' ? 3 : 0", '0'], [GRD, "'timeout', 'gtimeout', 'caffeinate',", "'gtimeout',"], [GRD, "if (/^g?timeout$/.test(prefix ?? '')", 'if (false'],
@@ -744,7 +744,7 @@ const child = async (cmd: string, args: string[], opts: Parameters<typeof sh>[2]
 const { vitest, jest, browser, tried } = judgeIn(ROOT);
 const judge = async (file: string): Promise<Verdict> => {
   if (file.startsWith('apps/mobile/')) return jest();
-  const v = await vitest();
+  const v = await vitest(file);
   return v.caught ? v : jest();
 };
 const good = (v: Verdict): boolean => !v.caught && v.why === 'every test passed';
@@ -805,7 +805,7 @@ for (const [f, from, to, web] of HARMLESS) {
   const gs = greps.filter((g) => !g.startsWith(PHONE));
   if (web && !gs.length) continue;
   const src = readFileSync(f, 'utf8');
-  const v = await tried(f, src.replace(from, () => to), () => web ? browser(gs.join('|'), false) : f.startsWith('apps/mobile/') ? jest() : vitest(), web ? '' : undefined);
+  const v = await tried(f, src.replace(from, () => to), () => web ? browser(gs.join('|'), false) : f.startsWith('apps/mobile/') ? jest() : vitest(f), web ? '' : undefined);
   if (!good(v)) throw new Error(`a harmless change to ${f} did not survive, so this run proves nothing: ${v.caught ? said(v.by) : v.why}`);
   console.log('harmless', f, ':: survived, as it must');
 }
