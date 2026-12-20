@@ -216,8 +216,8 @@ function ghRefusal(words: string[]): string | null {
   // One GraphQL address reads and writes alike, so the query decides: a mutation, or one this cannot see (a file, standard
   // input, no query at all), can change a ruleset or turn on auto-merge (review of slice 7, S7-L6).
   if (args[0] === 'api' && args.some((a) => /^(\/|https:\/\/api\.github\.com\/)?graphql$/.test(a))) {
-    const query = args.map((a) => /^(?:-[fF]|--(?:raw-)?field=)?query=(.*)$/s.exec(a)?.[1]).find((q) => q !== undefined);
-    if (query === undefined || /^[@$`]/.test(query) || /\bmutation\b/i.test(query) || args.some((a) => /^--input/.test(a))) return 'a gh api graphql call that writes, or whose query cannot be read here, is refused: it can change a ruleset or merge (ADR 0031)';
+    const queries = args.map((a) => /^(?:-[fF]|--(?:raw-)?field=)?query=(.*)$/s.exec(a)?.[1]).filter((q) => q !== undefined); // a later one replaces an earlier one
+    if (!queries.length || queries.some((q) => /^[@$`]/.test(q) || /\bmutation\b/i.test(q)) || args.some((a) => /^--input/.test(a))) return 'a gh api graphql call that writes, or whose query cannot be read here, is refused: it can change a ruleset or merge (ADR 0031)';
   }
   return null;
 }

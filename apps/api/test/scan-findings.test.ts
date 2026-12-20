@@ -14,7 +14,8 @@ import { turns } from '../src/domain/turns.ts';
 import { securityEvent } from '../src/domain/securityEvents.ts';
 import { kmsDecision, localKms } from '../src/infrastructure/adapters/kms/localKms.ts';
 import { pgDatabase } from '../src/infrastructure/adapters/postgres/database.ts';
-import { mostlyRefused, startWorker } from '../src/infrastructure/adapters/postgres/worker.ts';
+import { mostlyRefused, REFUSED_WINDOW_MS, refusedPushes } from '../src/domain/refusedPushes.ts';
+import { startWorker } from '../src/infrastructure/adapters/postgres/worker.ts';
 import { expoPush } from '../src/infrastructure/adapters/push/expoPush.ts';
 import { hash, type Options } from '../src/infrastructure/http/context.ts';
 import { fromProxy, proxyDecision } from '../src/infrastructure/http/proxies.ts';
@@ -154,6 +155,15 @@ describe('6, 7, 10, 28 and 33: what the security log says happened', () => {
     const gone = [await call(app, 'DELETE', `/v1/devices/${device}`, { ck: v.ck, headers: key }), await call(app, 'DELETE', `/v1/devices/${device}`, { ck: v.ck, headers: key })];
     expect(gone.map((r) => [r.statusCode, r.headers['idempotent-replayed']])).toEqual([[200, undefined], [200, 'true']]);
     expect([(await rows(gone[0]!.headers['x-request-id'])).length, (await rows(gone[1]!.headers['x-request-id'])).length]).toEqual([1, 0]);
+  });
+  it('33: the way back from the provider, when another site sends it until its limit, is refused and not logged as the person', async () => {
+    const base = 'http://localhost:9', u = await user(), s = server({ limits: { ...ROOMY, auth: [1, 3600] }, oauth: { issuer: base, clientId: 'client', authorizationEndpoint: base, tokenEndpoint: base, jwksUri: base } });
+    const back = () => call(s, 'GET', '/v1/auth/oauth/callback?code=x&state=y', { ck: u.ck, headers: { 'sec-fetch-site': 'cross-site', 'x-forwarded-for': '203.0.113.75' } });
+    await back(); const r = await back();
+    expect(r.statusCode).toBe(429);
+    await s.securityLog.idle();
+    expect(await rows(r.headers['x-request-id'])).toEqual([{ event_type: 'RATE_LIMITED', status: 429, named: false }]);
+    await s.close();
   });
   it('33: what another site makes a browser do is refused, and is neither logged nor counted as the person', async () => {
     const u = await user(), s = server({ limits: { ...ROOMY, read: [2, 3600], write: [2, 3600] } });
@@ -368,7 +378,8 @@ describe('11 and 15: the worker\'s stages do not wait for one another', () => {
     await quiet();
     const pages: { rule: string; count: number; summary: string; runbook: string }[] = [], a = await user(), b = await user(); await friends(a, b); await phone(b, 'refusedxxxxx');
     let sent = 0;
-    const w = startWorker(pool, undefined, 30, { send: async (ms) => { sent += ms.length; return ms.map(() => ({ ok: false as const, reason: 'REFUSED' as const })); } }, { pager: { page: async (p) => { pages.push(p); } }, rota: ROTA });
+    let down = true; // the pager fails once: the page is sent again at the next pass
+    const w = startWorker(pool, undefined, 30, { send: async (ms) => { sent += ms.length; return ms.map(() => ({ ok: false as const, reason: 'REFUSED' as const })); } }, { pager: { page: async (p) => { if (p.rule === 'PUSH_REFUSED' && down) { down = false; throw new Error('pager down'); } pages.push(p); } }, rota: ROTA });
     const push = () => pages.filter((p) => p.rule === 'PUSH_REFUSED');
     await card(a); expect(await until(() => sent === 1)).toBe(true); await pause(100);
     expect(push()).toEqual([]);
@@ -376,10 +387,29 @@ describe('11 and 15: the worker\'s stages do not wait for one another', () => {
     try { await c.query('BEGIN'); await c.query("INSERT INTO app.outbox_events (topic, user_id, payload) SELECT 'CARD_PUBLISHED', $1, '{\"entity_id\": 1}' FROM generate_series(1, 6)", [a.id]); await c.query('COMMIT'); } finally { c.release(); }
     expect(await until(() => push().length > 0)).toBe(true);
     await card(a, 6); expect(await until(() => sent === 13)).toBe(true); await pause(100);
-    expect(push().map((p) => [p.count, p.summary, p.runbook])).toEqual([[6, 'the push service refused 6 of 6 notifications; they are not tried again', 'docs/runbooks/push-refused.md']]);
+    expect(push().map((p) => [p.count, p.summary, p.runbook])).toEqual([[7, 'the push service refused 7 of 7 notifications; they are not tried again', 'docs/runbooks/push-refused.md']]); // the second try says all that was refused by then
     expect(existsSync(push()[0]!.runbook)).toBe(true);
     await w.stop();
     expect([{ answered: 10, refused: 5 }, { answered: 11, refused: 5 }, { answered: 4, refused: 4 }].map(mostlyRefused)).toEqual([true, false, false]);
+  });
+  it('refusals a few at a time are an outage too; it is paged once a window, again if the page failed, and old successes do not hide it (S7-L3)', () => {
+    const from = new Date(0), later = new Date(60_000), one = { answered: 1, refused: 1 }, none = { answered: 0, refused: 0 }, all = { answered: 6, refused: 6 };
+    const slow = refusedPushes();
+    expect([0, 1, 2, 3].map((i) => slow.add(one, i ? later : from, i * 60_000))).toEqual([null, null, null, null]);
+    expect(slow.add(one, later, 240_000)).toEqual({ answered: 5, refused: 5, from });
+    expect(slow.add(none, later, 300_000)).toEqual({ answered: 5, refused: 5, from }); // the page failed: it is still owed
+    slow.paged(300_000);
+    expect(slow.add(all, later, 360_000)).toBeNull(); // the same outage
+    expect(slow.add(none, later, 300_000 + REFUSED_WINDOW_MS - 1)).toBeNull();
+    expect(slow.add(none, later, 300_000 + REFUSED_WINDOW_MS)).toEqual({ ...all, from: later }); // what was refused since the last page
+    const busy = refusedPushes();
+    expect(busy.add({ answered: 1000, refused: 0 }, from, 0)).toBeNull();
+    expect(busy.add(all, later, 60_000)).toEqual({ ...all, from: later }); // one bad pass is enough, whatever went before
+    expect(busy.add({ answered: 100, refused: 0 }, later, 120_000)).toEqual({ ...all, from: later }); // and still owed after a page that failed
+    const after = refusedPushes();
+    after.add({ answered: 1000, refused: 0 }, from, 0);
+    for (let i = 0; i < 4; i++) expect(after.add(one, later, REFUSED_WINDOW_MS + i)).toBeNull();
+    expect(after.add(one, later, REFUSED_WINDOW_MS + 4)).toEqual({ answered: 5, refused: 5, from: later });
   });
 });
 

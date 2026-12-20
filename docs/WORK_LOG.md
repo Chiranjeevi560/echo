@@ -2935,27 +2935,44 @@ candidates one verdict, the Mediums first, with a failing test before each fix.
   look at that rule again.
 - Each listed domain must be checked against a real receipt. District is left out until its sending domain is known.
 
-## 2026-12-20 — Wave 5A, slice 7: fixes of the independent review (in progress)
+## 2026-12-20 — Wave 5A, slice 7: fixes of the independent review
 
 **Asked.** Fix every finding of `docs/reviews/wave-5a-slice-7.md` (2 High, 4 Medium, 8 Low, 7 nits) on PR 15. No merge.
 
 **Done**
 - S7-H2 (`fb7715d`), S7-H1 (`dd85985`), S7-M1 to M3, L1 and L4 (`06647f7`), the tests of S7-M4 with L2, L3, L5, L6 and L9
   (`77c163f`, migration `0018_worker_notes.sql`). D08-07 and D11-07 are back to PARTIAL.
-- `http/proxies.ts:18`'s planted bug changed nothing (Node's address list reads `::ffff:` addresses alike), so another
-  bug in the same file replaces it.
+- **The true first number: 906 of 932 planted bugs caught, 26 survived** (CI run 50575660764 on `fb7715d`). Two of the 26
+  were replaced: `http/proxies.ts:18`'s changed nothing (Node's address list reads `::ffff:` addresses alike), and
+  `db/test/reaper.ts`'s `stopAll` one broke the syntax, so no test could run on it. `inboundMail.ts`'s aimed at a line that
+  S7-M2 rewrote; new ones stand at the rule's new place. The other 23 are caught by tests of behaviour.
+- S7-L8: each cell names its CI run. Other matrix cells citing a count of planted bugs use runs from before `a303a6e`, so
+  they stand. The crosswalks name controls and follow their status.
+- Nit 3: matrix row D08-25 for sessions and passkeys, slice 9. It is NOT_STARTED, so the score goes from 36 to 35. ASVS V6.5.6
+  and V7.5.2 point at it instead of D08-07. Nit 6: the sender lists and the one-day wait have an owner and a first review date
+  (2027-03-20, the builder's proposal). Nit 7: full stops. Nit 8: this entry.
+- ADR 0031: the live ruleset has the CodeQL rule. The advisor applied it and reported the product owner's yes.
+- The self-audit (security, concurrency, performance, continuity) found three more faults, fixed with tests:
+  - Refused pushes were judged one pass at a time, so four lost a minute paged no one, and a page that failed was not sent
+    again (`domain/refusedPushes.ts`).
+  - The guard read only the first `query=` of a GraphQL call, and a second one replaces it.
+  - A sign-in way back that another site sent until its limit was logged as the person.
 
 **Checked**
-- The changed Vitest files and all 160 phone tests pass. 1,002 planted bugs are defined, 0 stale.
-- A quick check in plain copies of the code, over 102 new or once-surviving planted bugs, was stopped part way by the usage
-  limit: 34 caught, 2 survived. Both got a stronger test; those two were not planted again.
+- On the final code: `npm run check` exit 0 (Vitest 863 passed, 2 skipped, which need pgvector and run in CI; Jest 162 of 162)
+  and `npm run e2e` 54 of 54.
+- In plain copies of the code (not the real runner): every new or once-surviving planted bug is caught by a named test.
+  1,009 are defined, 0 stale. The real count comes from CI.
+- `node scripts/guards/ruleset.ts --check`: the live ruleset is at least as strict as the file.
 
 **Went wrong**
 - A DNS wait of 1.2 s still ended after 5 s: Node looks at its DNS timers once a second. It is 900 ms now.
-- My first test for the guard's `env -iS` line did not depend on that line.
+- My first test for the guard's `env -iS` line did not depend on that line. Six of my planted bugs survived the first try in the
+  copies, and two of the audit's; each got a stronger test.
+- I took an empty security log in a new test for a matter of timing. The test's second server had its own key and could not
+  read the day's. It shares the key now.
 
 **Open**
-- The true first number, from CI run 50575660764 on `fb7715d`, then a test for each survivor.
-- The rest of the 102, `npm run check`, `npm run e2e`, the self-audit, the push.
-- S7-L8's other cells, nits 3, 6 and 7, D05-22's text, ADR 0031 (guard, ruleset applied), `mutation-costs.json`.
-- `.claude/settings.json` is not committed: the product owner decides.
+- A full green CI run on these commits, then D08-07 and D11-07 can be judged again, and a new reviewer's check before any merge.
+- `.claude/settings.json` is not committed: it is agent configuration, and the product owner's yes reached the builder only
+  through the advisor.

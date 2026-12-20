@@ -125,6 +125,15 @@ land-blocking checks make a rule impossible to break rather than asking people t
   shards. The same shard differs by runner: shard 2 took 24.6 and 34.9 minutes in two runs, shard 12 took 28.8 and 36.2.
   So the budget needs headroom beyond the dealing.
 
+### Amendment: the review of slice 7 (2026-12-20)
+
+- **The live ruleset has the CodeQL rule.** The advisor ran `node scripts/guards/ruleset.ts --apply`, reporting the product
+  owner's yes; `--check` in the builder's session then said the live ruleset is at least as strict as the file (exit 0).
+- **Merges and rules through the API (S7-L6).** The guard allowed what the last amendment said it refused. It now refuses
+  `gh api` writes to `pulls/<n>/merge` and `merges`, and a GraphQL call that is a mutation or whose query it cannot read (a
+  file, standard input, `--input`, a shell variable).
+- **`env -S` inside a cluster of flags** (`env -iS 'git stash'`) was refused already, but no test noticed the rule; one does now.
+
 ## Consequences
 
 - After the ruleset is applied, the builder, the advisor and Dependabot all land through pull requests; a direct push

@@ -3,8 +3,9 @@
 Owner: the person on call (`docs/runbooks/on-call.json`). Page: `PUSH_REFUSED`. Model: Google's SRE book, "Monitoring
 Distributed Systems" (page on what people notice).
 
-**What it means.** The push service refused at least half of the messages of one worker pass, and at least five, for what
-they are (HTTP 400, 413 or 422, or `MessageTooBig`). They are not tried again, so people are not getting notifications. One
+**What it means.** The push service refused at least half of the messages of one worker pass, or of all passes in up to 15
+minutes, and at least five, for what they are (HTTP 400, 413 or 422, or `MessageTooBig`). It is paged at most once in 15
+minutes, and again at the next pass if the page could not be sent. They are not tried again, so people are not getting notifications. One
 refused message now and then is not paged; it is in the log and in `app.outbox_events.last_error`.
 
 1. Look at what went out last: a release that changed `TEXT` or the message data in

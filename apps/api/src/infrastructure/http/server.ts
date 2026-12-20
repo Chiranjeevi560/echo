@@ -162,6 +162,7 @@ export function buildServer(opts: Options) {
       }
     }
     if (refused) {
+      if (crossRead) req.session = null; // refused before its flow was looked at: not the person's doing, so not logged as them
       rep.header('retry-after', String(secs));
       throw new HttpError(429, 'SLOW_DOWN');
     }

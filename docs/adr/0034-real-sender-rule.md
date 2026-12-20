@@ -19,8 +19,8 @@ know the sender, and must read the mail without being attacked by it.
 2. **The signature must cover what Echo reads:** the whole body (no `l=`), and `From`, `Subject`, `Date`, `Message-ID` and
    `Content-Type`, which every mail must have; `MIME-Version` and `Content-Transfer-Encoding` when present. A forwarder
    says the sender's signature held, not how much it covered, so behind an ARC seal every aligned `DKIM-Signature` in the
-   mail must itself cover all this, and the forwarder must have signed every such field. Ten signatures at most. Keys under 1024 bits, SHA-1, expired signatures and keys
-   marked as tests do not count.
+   mail must itself cover all this, and the forwarder must have signed every such field. Ten signatures at most. Keys under
+   1024 bits, SHA-1, expired signatures and keys marked as tests do not count.
 3. **Echo asks for keys only of listed senders and allowlisted forwarders.** A mail cannot make the server look up a name
    its author chose.
 4. **A forward made by hand is refused.** It comes from the person, and nothing in it proves the original.
@@ -53,4 +53,6 @@ know the sender, and must read the mail without being attacked by it.
   sending domain is known.
 - **To check on a real forwarded mail before launch:** which fields Gmail's ARC message signature names. If it leaves out
   `Content-Type`, a mail that only the seal can prove is refused; one whose own signature survived is not affected.
+- The product owner owns the two lists and the one-day wait, and reviews them before launch and then every quarter, first on
+  2027-03-20 (D05-22).
 - If real receipts turn out to carry PDFs, decision 6 is the one to look at again, with the product owner.

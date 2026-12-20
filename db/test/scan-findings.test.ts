@@ -169,6 +169,17 @@ describe('30: the shared catalogue forgets what nothing refers to', () => {
     await api.query("SELECT app.run_job('PURGE_ENTITIES')");
     expect(await left()).toBe(0);
   });
+  it('a first page with nothing to delete does not hold the walk there: the next run goes on from its end', async () => {
+    const old = async () => (await owner.query("SELECT 1 FROM app.cultural_entities WHERE slug = 'walk/old'")).rowCount;
+    await owner.query(`INSERT INTO app.cultural_entities (entity_id, domain, slug, canonical_url, created_at) OVERRIDING SYSTEM VALUE
+      SELECT i, 'MUSIC', CASE i WHEN 2001 THEN 'walk/old' ELSE 'walk/' || i END, 'https://x.example/w', now() - CASE i WHEN 2001 THEN interval '2 days' ELSE interval '0' END FROM generate_series(1, 2001) i`);
+    await owner.query("UPDATE app.jobs SET cursor = 0 WHERE name = 'PURGE_ENTITIES'");
+    await api.query("SELECT app.run_job('PURGE_ENTITIES')"); // 2,000 entries made today: all stay
+    expect(await old()).toBe(1);
+    await api.query("SELECT app.run_job('PURGE_ENTITIES')");
+    expect(await old()).toBe(0);
+    await owner.query("DELETE FROM app.cultural_entities WHERE slug LIKE 'walk/%'");
+  });
   it('an entry that anything at all refers to stays, and every such reference is found through an index', async () => {
     const a = await mk(), e: number[] = [], REFS = ["INSERT INTO app.captures (user_id, entity_id, proof, title, intensity, sensitive, source, captured_at) VALUES ($1,$2,'LOGGED','t',1,false,'APP',now())",
       "INSERT INTO app.draft_inbox (user_id, entity_id, draft_day, slot, anomaly_type, anomaly_score, proof, title, explanation) VALUES ($1,$2,current_date + 2,1,'HABIT_BREAK',1,'LOGGED','t','{}')",

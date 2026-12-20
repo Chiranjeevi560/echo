@@ -99,7 +99,7 @@ describe('the rules (ADR 0031)', () => {
       'gh api --method=DELETE repos/o/r/branches/main/protection', 'sudo gh api -XDELETE repos/o/r/rulesets/1', 'gh api -X PUT repos/o/r/actions/permissions/workflow -F x=true',
       'gh api -X PUT repos/o/r/pulls/15/merge', 'gh api --method=PUT /repos/o/r/pulls/15/merge -f merge_method=merge', 'gh api repos/o/r/merges -f base=main -f head=x', // S7-L6
       "gh api graphql -f query='mutation { enablePullRequestAutoMerge(input: {pullRequestId: \"x\"}) { clientMutationId } }'", "gh api /graphql --raw-field query='mutation M { updateRepositoryRuleset }'", "gh api graphql --field=query='MUTATION { x }'", "gh api graphql -fquery='mutation { x }'",
-      'gh api graphql -F query=@q.graphql', 'gh api graphql --input q.json', 'gh api graphql', 'gh api graphql -f query="$Q"', "gh api https://api.github.com/graphql -f query='mutation { x }'"])
+      'gh api graphql -F query=@q.graphql', 'gh api graphql --input q.json', "gh api graphql -f query='{ viewer { login } }' -f query='mutation { x }'", "gh api graphql -f query='query { viewer { login } }' --input q.json", 'gh api graphql', 'gh api graphql -f query="$Q"', "gh api https://api.github.com/graphql -f query='mutation { x }'"])
       expect([cmd, refusal(cmd, ctx())]).toEqual([cmd, expect.stringMatching(/refused/)]);
     for (const cmd of ['gh pr merge 11 --merge', 'gh api repos/o/r/rulesets', 'gh api repos/o/r/rulesets/1 --jq .rules', 'gh api -X GET repos/o/r/rulesets', 'gh pr view 11', 'gh api repos/o/r/issues -f title=x', 'gh api repos/o/r/pulls/15/merge', "gh api graphql -f query='query($n: Int!) { viewer { login } }' -F n=15"])
       expect([cmd, refusal(cmd, ctx())]).toEqual([cmd, null]);

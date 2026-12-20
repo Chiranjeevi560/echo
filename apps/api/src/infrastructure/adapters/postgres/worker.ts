@@ -1,6 +1,7 @@
 import type pg from 'pg';
 import type { PagerPort, PushMessage, PushNotificationPort } from '../../../application/ports.ts';
 import { evaluate, LAG_PAGE_AFTER_MS, MAX_CLAIMS_PER_TICK, onCall, type Rota } from '../../../domain/detection.ts';
+import { refusedPushes, type Tally } from '../../../domain/refusedPushes.ts';
 
 interface Log { info(o: object, m: string): void; error(o: object, m: string): void }
 /** PURGE_ENTITIES reads this many entries a run (migration 0017). A page that was mostly deletions means more of the same
@@ -40,11 +41,6 @@ const TEXT: Record<string, (author: string) => string> = {
 };
 /** Events delivered at the same time by one server. */
 export const LANES = 4;
-/** What one pass did: messages the push service answered, and those it refused for what they are (S7-L3). */
-export interface Tally { answered: number; refused: number }
-/** A pass is paged when at least this many messages were refused and they are half or more of those answered. */
-export const REFUSED_PAGE_MIN = 5;
-export const mostlyRefused = (t: Tally): boolean => t.refused >= REFUSED_PAGE_MIN && t.refused * 2 >= t.answered;
 /** Delivers the outbox until nothing is due (D01-10), one transaction per event, LANES events at a time. The row is
  *  claimed with SKIP LOCKED and stays locked until its COMMIT, so a crash before COMMIT leaves it for the next run: at
  *  least once, never lost. One event per transaction keeps a slow push from holding many rows, and from being undone by
@@ -112,8 +108,6 @@ async function deliverOne(pool: pg.Pool, push: PushNotificationPort, log: Log | 
 }
 
 export const RUNBOOK = 'docs/runbooks/cert-in-incident.md', PUSH_RUNBOOK = 'docs/runbooks/push-refused.md';
-/** One outage, one page: a server pages refused pushes at most this often. */
-export const PUSH_PAGE_EVERY_MS = 15 * 60_000;
 /** Judges the security log's next window with the detection rules (LR-03) and pages the person on call for each rule
  *  that fires. The window is claimed in the same transaction as the pages are sent: a page that fails rolls the claim
  *  back, so the window is judged again on the next tick (at least once, never lost). Returns the pages sent. */
@@ -189,7 +183,8 @@ export async function detectAll(pool: pg.Pool, pager: PagerPort, rota: Rota, at:
  *  others from running (candidates 11 and 15), and detection, which watches for attacks, never waits for pushes. A tick
  *  still running when the next is due is left to finish. stop() waits for it. */
 export function startWorker(pool: pg.Pool, log?: Log, everyMs = 60_000, push?: PushNotificationPort, detection?: { pager: PagerPort; rota: Rota }): { stop(): Promise<void> } {
-  let current: Promise<void> = Promise.resolve(), stopped = false, running = false, pagedAt = -Infinity;
+  let current: Promise<void> = Promise.resolve(), stopped = false, running = false;
+  const watch = refusedPushes();
   const stage = async (name: string, work: () => Promise<unknown>) => {
     if (!stopped) await work().catch((e: Error) => log?.error({ err: e, stage: name }, 'a worker stage failed; it is tried again next tick'));
   };
@@ -202,11 +197,12 @@ export function startWorker(pool: pg.Pool, log?: Log, everyMs = 60_000, push?: P
       if (!push) return;
       const from = new Date(), tally: Tally = { answered: 0, refused: 0 };
       await stage('outbox', () => deliverOutbox(pool, push, log, undefined, tally));
-      if (detection && mostlyRefused(tally) && performance.now() - pagedAt >= PUSH_PAGE_EVERY_MS) await stage('push page', async () => {
+      const outage = watch.add(tally, from, performance.now());
+      if (detection && outage) await stage('push page', async () => {
         const to = new Date();
-        await detection.pager.page({ rule: 'PUSH_REFUSED', dedup: 'PUSH_REFUSED', severity: 'page', count: tally.refused, from, to, onCall: onCall(detection.rota, to).primary, runbook: PUSH_RUNBOOK,
-          summary: `the push service refused ${tally.refused} of ${tally.answered} notifications; they are not tried again` });
-        pagedAt = performance.now();
+        await detection.pager.page({ rule: 'PUSH_REFUSED', dedup: 'PUSH_REFUSED', severity: 'page', count: outage.refused, from: outage.from, to, onCall: onCall(detection.rota, to).primary, runbook: PUSH_RUNBOOK,
+          summary: `the push service refused ${outage.refused} of ${outage.answered} notifications; they are not tried again` });
+        watch.paged(performance.now());
       });
     })().finally(() => { running = false; });
   };
