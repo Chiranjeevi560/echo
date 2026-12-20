@@ -2974,5 +2974,5 @@ candidates one verdict, the Mediums first, with a failing test before each fix.
 
 **Open**
 - A full green CI run on these commits, then D08-07 and D11-07 can be judged again, and a new reviewer's check before any merge.
-- `.claude/settings.json` is not committed: it is agent configuration, and the product owner's yes reached the builder only
-  through the advisor.
+- `.claude/settings.json` was held back until the product owner said yes in the builder's own session (2026-12-20). It is
+  committed unchanged (one `PreToolUse` check, as in ADR 0031 decision 4), and goes up with the next push, once CI is idle.
