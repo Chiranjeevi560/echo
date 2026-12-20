@@ -260,7 +260,7 @@ describe('a runner killed outright', () => {
 
 describe('two sweeps at once (recheck of slice 7, nit 4)', () => {
   it('a root another live runner is sweeping is left to it; one whose sweeper is gone too is taken over', () => {
-    const base = mkdtempSync(join(tmpdir(), 'er-base-')), root = mkdtempSync(join(base, 'er-')), claim = join(root, 'sweeper.json');
+    const base = mkdtempSync(join(tmpdir(), 'er-base-')), root = mkdtempSync(join(base, 'er-')), claim = join(root, 'sweeper-0.json');
     const started = spawnSync('ps', ['-o', 'lstart=', '-p', String(process.pid)], { encoding: 'utf8' }).stdout.trim();
     try {
       writeFileSync(join(root, 'owner.json'), JSON.stringify({ pid: 999_999, started: 'x' })); mkdirSync(join(root, 'echopg-x'));
@@ -270,6 +270,17 @@ describe('two sweeps at once (recheck of slice 7, nit 4)', () => {
       expect([sweepStale(base).swept, existsSync(root)]).toEqual([[root], false]);
     } finally { rmSync(base, { recursive: true, force: true }); }
   });
+  it('runners that all find a dead sweeper take its root over once', async () => {
+    const base = mkdtempSync(join(tmpdir(), 'er-base-')), roots = Array.from({ length: 30 }, () => mkdtempSync(join(base, 'er-')));
+    const script = `import { claim } from ${JSON.stringify(new URL('./reaper.ts', import.meta.url).pathname)}; while (Date.now() < Number(process.env.AT)); console.log(JSON.stringify({ got: ${JSON.stringify(roots)}.filter((r) => claim(r)) })); setTimeout(() => {}, 4000);`; // all stay alive until the last has answered
+    try {
+      for (const r of roots) writeFileSync(join(r, 'sweeper-0.json'), JSON.stringify({ pid: 999_999, started: 'x' }));
+      const at = String(Date.now() + 1500), all = Array.from({ length: 4 }, () => start(['--input-type=module', '-e', script], { AT: at }));
+      const got = (await Promise.all(all.map((s) => s.ready))).flatMap((r) => r.got as unknown as string[]);
+      expect(got.sort()).toEqual(roots.sort());
+      expect(roots.filter((r) => !readFileSync(join(r, 'sweeper-0.json'), 'utf8').includes('999999'))).toEqual([]); // a dead sweeper's claim is passed over, never deleted
+    } finally { rmSync(base, { recursive: true, force: true }); }
+  }, 30_000);
   it('runners that start together sweep each leftover root once, and none of them fails', async () => {
     const base = mkdtempSync(join(tmpdir(), 'er-base-')), roots = Array.from({ length: 12 }, () => mkdtempSync(join(base, 'er-')));
     const script = `import { sweepStale } from ${JSON.stringify(new URL('./reaper.ts', import.meta.url).pathname)}; while (Date.now() < Number(process.env.AT)); console.log(JSON.stringify(sweepStale(${JSON.stringify(base)})));`;

@@ -30,8 +30,8 @@ export const ours = (dir: string): boolean => { try { const s = lstatSync(dir); 
 const writeWhole = (path: string, text: string) => { writeFileSync(`${path}.tmp`, text); renameSync(`${path}.tmp`, path); };
 const readJson = <T>(path: string): T | null => { try { return JSON.parse(readFileSync(path, 'utf8')) as T; } catch { return null; } };
 /** The records a root keeps for the sweep; reap leaves them, only the end of the run or the sweep removes them. */
-const OWNER = 'owner.json', JOURNAL = 'current.json', KIDS = 'children.json', SWEEPER = 'sweeper.json';
-const RECORDS = new Set([SWEEPER, OWNER, JOURNAL, KIDS, `${OWNER}.tmp`, `${JOURNAL}.tmp`, `${KIDS}.tmp`]);
+const OWNER = 'owner.json', JOURNAL = 'current.json', KIDS = 'children.json';
+const RECORDS = new Set([OWNER, JOURNAL, KIDS, `${OWNER}.tmp`, `${JOURNAL}.tmp`, `${KIDS}.tmp`]);
 
 /** Stops the postmaster that serves `data`, if it is still running. Only a process whose command line names this
  *  data folder is signalled, so a recycled pid never hits an unrelated process. SIGQUIT is Postgres's immediate
@@ -100,7 +100,7 @@ export function reap(root: string, seen = new Set<string>()): { stopped: number;
     }
   };
   stopAll(root);
-  for (const e of readdirSync(root)) { if (RECORDS.has(e)) continue; rmSync(join(root, e), { recursive: true, force: true }); removed++; }
+  for (const e of readdirSync(root)) { if (RECORDS.has(e) || /^sweeper-\d+\.json$/.test(e)) continue; rmSync(join(root, e), { recursive: true, force: true }); removed++; }
   return { stopped, removed };
 }
 
@@ -175,16 +175,17 @@ export async function tryMutant<T>(root: string, file: string, original: string,
   }
 }
 
-/** Takes a leftover root for this process to sweep. Two runners that start together would otherwise delete under each
- *  other's feet (recheck of slice 7, nit 4). A sweeper that died on the way is replaced. */
-function claim(root: string): boolean {
-  const file = join(root, SWEEPER), me = JSON.stringify({ pid: process.pid, started: startedAt(process.pid) });
-  const take = () => { try { writeFileSync(file, me, { flag: 'wx' }); return true; } catch { return false; } }; // taken, or the root is gone
-  if (take()) return true;
-  const by = readJson<{ pid: number; started: string }>(file);
-  if (!by || same(by)) return false;
-  rmSync(file, { force: true });
-  return take();
+/** Takes a leftover root for this process to sweep, and returns its claim; null when another has it. Two runners that start
+ *  together would otherwise delete under each other's feet (recheck of slice 7, nit 4). A claim whose sweeper died is never
+ *  deleted: the next number is taken instead, and the system lets only one process create each file. */
+export function claim(root: string): string | null {
+  const me = JSON.stringify({ pid: process.pid, started: startedAt(process.pid) });
+  for (let n = 0; ; n++) {
+    const file = join(root, `sweeper-${n}.json`);
+    try { writeFileSync(file, me, { flag: 'wx' }); return file; } catch { /* taken, or the root is gone */ }
+    const by = readJson<{ pid: number; started: string }>(file);
+    if (!by || same(by)) return null;
+  }
 }
 /** Repairs what runners that were killed outright left behind: for every root in `dir` whose owner is gone, stops the
  *  children it recorded (only if still the same processes), restores its mutant, stops its servers and removes it.
@@ -200,13 +201,14 @@ export function sweepStale(dir = tmpdir()): { swept: string[]; restored: string[
   for (const root of roots) {
     const owner = ownerOf(root);
     if (!owner || same(owner) || linked.has(root)) continue;
-    if (!claim(root)) continue;
+    const mine = claim(root);
+    if (!mine) continue;
     stopKids(root);
     const journal = readJson<Journal>(join(root, JOURNAL));
     const r = restoreMutant(root);
     if (r === 'restored') out.restored.push(journal!.file);
     reap(root);
-    if (r === 'edited') { rmSync(join(root, SWEEPER), { force: true }); out.kept.push(root); continue; }
+    if (r === 'edited') { rmSync(mine, { force: true }); out.kept.push(root); continue; }
     rmSync(root, { recursive: true, force: true });
     out.swept.push(root);
   }
