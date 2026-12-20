@@ -2971,6 +2971,9 @@ candidates one verdict, the Mediums first, with a failing test before each fix.
   copies, and two of the audit's; each got a stronger test.
 - I took an empty security log in a new test for a matter of timing. The test's second server had its own key and could not
   read the day's. It shares the key now.
+- CI run 50602266178 on `d3aac3f` failed codeql-gate: alert #16 (`js/resource-exhaustion`, high) in
+  `inbound-mail.test.ts`. The test's own DNS server made an answer of whatever size the name asked for. It now knows three
+  fixed answers. The alert was not dismissed and the gate not touched.
 
 **Open**
 - A full green CI run on these commits, then D08-07 and D11-07 can be judged again, and a new reviewer's check before any merge.

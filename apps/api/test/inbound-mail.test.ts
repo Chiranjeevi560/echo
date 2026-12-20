@@ -265,7 +265,8 @@ describe('how it is read (IN-03)', () => {
 describe('the ports: the real ones and the fakes keep one contract', () => {
   const dir = mkdtempSync(join(tmpdir(), 'echo-inbox-'));
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
-  // A DNS server on this machine that knows one name; `slow` never answers.
+  // A DNS server on this machine that knows these names and no other; `slow` never answers.
+  const KNOWN = new Map([['known.zomato.com', Buffer.from('v=DKIM1; p=abc')], ['long4096.zomato.com', Buffer.alloc(4096, 'a')], ['long4097.zomato.com', Buffer.alloc(4097, 'a')]]);
   const dns = createSocket('udp4');
   let slowAsked = 0;
   const answer = (q: Buffer, tcp: boolean): Buffer | null => {
@@ -273,9 +274,9 @@ describe('the ports: the real ones and the fakes keep one contract', () => {
     while (q[i]) { labels.push(q.subarray(i + 1, i + 1 + q[i]!).toString()); i += q[i]! + 1; }
     const name = labels.join('.'), question = q.subarray(12, i + 5);
     if (name.startsWith('slow')) { slowAsked++; return null; }
-    const long = /^long(\d+)\./.exec(name)?.[1], txt = name === 'known.zomato.com' ? Buffer.from('v=DKIM1; p=abc') : long ? Buffer.alloc(Number(long), 'a') : null;
+    const txt = KNOWN.get(name) ?? null;
     // A long answer does not fit in a datagram: the reader is told to ask again over TCP, as a real server does.
-    if (long && !tcp) return Buffer.concat([Buffer.from([q[0]!, q[1]!, 0x83, 0x80, 0, 1, 0, 0, 0, 0, 0, 0]), question]);
+    if (txt && txt.length > 512 && !tcp) return Buffer.concat([Buffer.from([q[0]!, q[1]!, 0x83, 0x80, 0, 1, 0, 0, 0, 0, 0, 0]), question]);
     const pieces = txt ? Array.from({ length: Math.ceil(txt.length / 255) }, (_, k) => txt.subarray(k * 255, (k + 1) * 255)) : [], data = Buffer.concat(pieces.flatMap((x) => [Buffer.from([x.length]), x]));
     const head = Buffer.from([q[0]!, q[1]!, 0x81, txt ? 0x80 : 0x83, 0, 1, 0, txt ? 1 : 0, 0, 0, 0, 0]);
     return Buffer.concat([head, question, ...(txt ? [Buffer.from([0xc0, 12, 0, 16, 0, 1, 0, 0, 0, 60, data.length >> 8, data.length & 255]), data] : [])]);
