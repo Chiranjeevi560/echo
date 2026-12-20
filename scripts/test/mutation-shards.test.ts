@@ -30,7 +30,7 @@ describe('mutation shards dealt by measured cost', () => {
     expect(costOf(bug('new.ts', 'x'), costs)).toBe(30);
     expect(costOf(bug('apps/mobile/new.ts', 'x'), costs)).toBe(9);
     expect(costOf(bug('new.ts', 'x', 'another web test'), costs)).toBe(80);
-    expect([a, bug('apps/mobile/b.ts', 'p'), bug('a.ts', 'w', 'web test')].map((m) => costOf(m, {}))).toEqual([13, 2, 30]);
+    expect([a, bug('apps/mobile/b.ts', 'p'), bug('a.ts', 'w', 'web test')].map((m) => costOf(m, {}))).toEqual([40, 2, 30]);
   });
   it('refuses a shard count that is not one', () => {
     for (const n of [0, -1, 1.5, NaN]) expect(() => deal([], n, {})).toThrow(/cannot deal/);

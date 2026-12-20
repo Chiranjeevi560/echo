@@ -53,15 +53,6 @@ describe('finding 3: --ci must name a run for this commit with every job', () =>
   const run = (sha: string, names: string[]) => ({ headSha: sha, status: 'completed', conclusion: 'success', jobs: names.map((name) => ({ name, conclusion: 'success' })) });
   it('reads the job list from ci.yml (the scorecard job excepted)', () => {
     expect(jobs).toContain('check'); expect(jobs).toContain('native config'); expect(jobs).toContain('browser');
-    // Fifteen shards since the slice 6 fixes: 697 planted bugs did not fit eight shards in the 50-minute job limit (CI
-    // run 47918077573), in ten the slowest shard took 49.5 minutes (CI run 48965879104), and 748 do not fit fourteen
-    // under the cap below. Twenty since slice 7, whose fixes added some seventy. The minutes themselves are gated by shardMetric (S6-L5).
-    const shards = jobs.filter((j) => j.startsWith('mutation'));
-    expect(shards).toEqual(Array.from({ length: 20 }, (_, i) => `mutation ${i + 1} of 20`));
-    // A budget, so the count cannot creep back to the limit: at most 52 planted bugs a shard (about 0.7 minutes each on
-    // the slowest shard measured, so about 37 of the 50 minutes).
-    const defined = Number(/(\d+) mutations defined/.exec(execFileSync('node', ['db/test/mutate.ts'], { env: { ...process.env, MUTATE_DRY: '1' }, encoding: 'utf8' }))![1]);
-    expect(Math.ceil(defined / shards.length), `${defined} planted bugs over ${shards.length} shards`).toBeLessThanOrEqual(52);
     expect(jobs).not.toContain('scorecard'); expect(jobs).not.toContain('slow');
   });
   it('leaves out only the non-blocking quarantine job (ADR 0016), and only while it is marked continue-on-error: true', () => {

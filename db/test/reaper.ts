@@ -111,18 +111,25 @@ const childStarts = new Map<number, string>();
 let guarded: string | null = null;
 const recordChildren = () => { if (guarded && existsSync(guarded)) writeWhole(join(guarded, KIDS), JSON.stringify([...children].map((pid) => ({ pid, started: childStarts.get(pid) ?? '' })))); };
 /** Runs a command without blocking the event loop, so a signal to the runner is handled at once rather than after
- *  the child finishes. Resolves with the exit status (null when killed) and, when asked, the captured output. */
-export function run(cmd: string, args: string[], opts: SpawnOptions & { capture?: boolean } = {}): Promise<{ status: number | null; out: string }> {
+ *  the child finishes. Resolves with the exit status (null when killed), the captured output when asked, and whether it
+ *  was stopped at `limitMs`. It is over when the command itself ends, not when its pipes close: a process it left behind
+ *  may hold those for ever (review of slice 7, S7-L2). */
+export function run(cmd: string, args: string[], { limitMs, ...opts }: SpawnOptions & { capture?: boolean; limitMs?: number } = {}): Promise<{ status: number | null; out: string; late: boolean }> {
   return new Promise((resolve) => {
     const c = spawn(cmd, args, { ...opts, detached: true, stdio: opts.capture ? ['ignore', 'pipe', 'pipe'] : 'ignore' });
-    let out = '';
+    let out = '', late = false;
+    const limit = limitMs === undefined ? undefined : setTimeout(() => { late = true; if (c.pid) stopGroup(c.pid); }, limitMs);
     c.stdout?.on('data', (d) => { out += d; });
     c.stderr?.on('data', (d) => { out += d; });
     if (c.pid) { children.add(c.pid); childStarts.set(c.pid, startedAt(c.pid)); recordChildren(); }
-    const done = () => { if (c.pid) { children.delete(c.pid); childStarts.delete(c.pid); recordChildren(); } };
+    const done = () => { clearTimeout(limit); if (c.pid) { children.delete(c.pid); childStarts.delete(c.pid); recordChildren(); } };
     // A test run that stops early leaves processes behind (an initdb half way): they go before anything is cleaned up.
-    c.on('close', (status) => { if (c.pid) stopGroup(c.pid); done(); resolve({ status, out }); });
-    c.on('error', () => { done(); resolve({ status: null, out }); });
+    c.on('exit', () => {
+      if (c.pid) stopGroup(c.pid);
+      setTimeout(() => { c.stdout?.destroy(); c.stderr?.destroy(); }, 2000).unref(); // held by one that left the group
+    });
+    c.on('close', (status) => { done(); resolve({ status, out, late }); });
+    c.on('error', () => { done(); resolve({ status: null, out, late }); });
   });
 }
 /** Stops every child group still running: SIGTERM first, then SIGKILL for any that do not go. */
@@ -159,7 +166,7 @@ export function restoreMutant(root: string): 'none' | 'restored' | 'clean' | 'ed
 /** Tests one mutant: journals and writes it, runs `check`, and always puts the file back. The mutation runner and the
  *  fixture of `reaper.test.ts` both go through this, so the kill tests exercise the runner's own path. A file edited
  *  during the check is not overwritten: the run stops and the journal keeps the original. */
-export async function tryMutant(root: string, file: string, original: string, mutant: string, check: () => Promise<boolean>): Promise<boolean> {
+export async function tryMutant<T>(root: string, file: string, original: string, mutant: string, check: () => Promise<T>): Promise<T> {
   try {
     writeMutant(root, file, original, mutant);
     return await check();

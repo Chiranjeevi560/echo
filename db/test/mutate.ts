@@ -5,6 +5,7 @@ import { guardRoot, reap, run as sh, tryMutant } from './reaper.ts';
 import { fingerprint, REPORTS, writeReport } from '../../scripts/report.ts';
 import { COSTS, costGroup, costKey, deal } from '../../scripts/mutation-shards.ts';
 import { shadowedBy } from '../../scripts/mutation-targets.ts';
+import { failedSpec, failedTest, otherFailure, type Ran, RUNNER_TESTS, type Verdict, verdict } from '../../scripts/mutation-verdict.ts';
 const A = 'packages/shared/src/math/anomalyCusumEwma.ts', C = 'packages/shared/src/math/collisionStacker.ts', G = 'packages/shared/src/privacy/sensitiveCategoryGuard.ts',
   Q = 'db/migrations/0001_core.sql', T = 'db/migrations/0002_identity_telemetry.sql', S = 'apps/api/src/infrastructure/http/server.ts', H = 'apps/api/src/modules/identity/auth.ts', O = 'ROUTES', R = 'apps/api/src/infrastructure/adapters/postgres/database.ts', P = 'apps/extension/src/plays.ts',
   F = 'db/migrations/0004_safety.sql', D = 'apps/api/src/domain/devAuth.ts', K = 'apps/mobile/src/capture.ts',
@@ -700,23 +701,54 @@ const M: ([string, string, string] | [string, string, string, string])[] = [
    OOM killer) the next runner's start puts the file back (sweepStale, review of Wave 5A slices 1 to 3, M4). */
 const ROOT = guardRoot();
 const child = async (cmd: string, args: string[], opts: Parameters<typeof sh>[2] = {}) => { try { return await sh(cmd, args, opts); } finally { reap(ROOT); } };
-const vitest = async () => (await child('npx', ['vitest', 'run', '--bail=1'])).status === 0;
-const jest = async () => (await child('npx', ['jest', '--ci', '--bail'], { cwd: 'apps/mobile' })).status === 0;
-const passes = async (file = '') => (file.startsWith('apps/mobile/') || await vitest()) && await jest();
+/* A planted bug is caught only by a test that fails on it, and the run names that test (scripts/mutation-verdict.ts).
+   Each run has a time limit: ten times what the slowest suite takes, so only a hang meets it (S7-L9). */
+const LIMIT = 15 * 60_000;
+const judged = async (cmd: string, args: string[], report: string, read: (text: string | null) => string | null, opts: Parameters<typeof sh>[2] = {}): Promise<Ran> => {
+  try {
+    const { status, late } = await sh(cmd, args, { ...opts, limitMs: LIMIT });
+    const text = existsSync(report) ? readFileSync(report, 'utf8') : null;
+    return { status, late, test: read(text), other: otherFailure(text) };
+  } finally { reap(ROOT); }
+};
+const reportFile = () => join(mkdtempSync(join(ROOT, 'judge-')), 'report.json');
+const suite = async (cmd: string[], cwd?: string): Promise<Verdict> => {
+  const once = (bail: string[]) => { const f = reportFile(); return judged('npx', [...cmd, ...bail, `--outputFile=${f}`], f, failedTest, cwd ? { cwd } : {}); };
+  const first = await once(['--bail=1']);
+  // A file that fails to load can end the run before any test fails, so the rest of the suite is asked too.
+  return verdict(first.status === 0 || first.late || first.test !== null ? first : await once([]));
+};
+const vitest = () => suite(['vitest', 'run', '--reporter=json', ...RUNNER_TESTS.map((t) => `--exclude=${t}`)]);
+const jest = () => suite(['jest', '--ci', '--json'], 'apps/mobile');
+const judge = async (file: string): Promise<Verdict> => {
+  if (file.startsWith('apps/mobile/')) return jest();
+  const v = await vitest();
+  return v.caught ? v : jest();
+};
 /* Browser-caught mutations: rebuild the web app from the mutated source, then run the named tests. A grep that starts
    with "phone:" rebuilds the phone app's web build instead and runs the phone tests. Their reports go to a scratch
    folder and the reporter is the console only, so nothing measured on mutated code reaches reports/. */
 const PHONE = 'phone:';
-const browser = async (grep: string, bail = true) => {
+const browser = async (grep: string, bail = true): Promise<Verdict> => {
   const phone = grep.startsWith(PHONE), g = phone ? grep.slice(PHONE.length) : grep;
   const cmd = phone ? `npm run -w @echo/mobile export:web >/dev/null 2>&1 && npx playwright test e2e/mobile.spec.ts` : `npm run build >/dev/null 2>&1 && npx playwright test e2e/web.spec.ts`;
+  const report = reportFile();
   // The scratch reports folder sits in the root, so the reap after this child removes it.
-  return (await child('sh', ['-c', `${cmd} --project=chromium --reporter=line${bail ? ' -x' : ''} -g ${JSON.stringify(g)}`], { env: { ...process.env, ECHO_REPORTS_DIR: mkdtempSync(join(ROOT, 'mutate-e2e-')) } })).status === 0;
+  return verdict(await judged('sh', ['-c', `${cmd} --project=chromium --reporter=json${bail ? ' -x' : ''} -g ${JSON.stringify(g)}`], report, failedSpec, { env: { ...process.env, ECHO_REPORTS_DIR: mkdtempSync(join(ROOT, 'mutate-e2e-')), PLAYWRIGHT_JSON_OUTPUT_FILE: report } }));
 };
+const good = (v: Verdict): boolean => !v.caught && v.why === 'every test passed';
+/* Changes that cannot alter any behaviour, one for each way a planted bug is judged. They must survive on every run: if
+   one is "caught", something fails on any edit at all and no count can be believed, so the run stops (S7-H2). */
+const HARMLESS: [file: string, from: string, to: string, browser?: true][] = [
+  [RSN, 'Did this mail really come from', 'Did this letter really come from'],
+  [V17, '-- 1. The security log\'s retention', '-- 1. The security journal\'s retention'],
+  [MAPI, '/* Telemetry. Nothing', '/* The telemetry. Nothing'],
+  ['apps/web/build.ts', '// The service worker\'s cache', '// The service worker\'s own cache', true],
+];
 // MUTATE_DRY=1 lists the defined count and any mutation whose text is no longer in its file, without running tests.
 if (process.env.MUTATE_DRY === '1') {
   const MODS = ['identity/http', 'identity/auth', 'privacy/http', 'ingestion/http', 'feed/http', 'safety/http', 'taste-graph/http', 'release/http'].map((m) => `apps/api/src/modules/${m}.ts`);
-  const missing = M.filter(([f, from]) => !(f === O ? MODS : [f]).some((x) => { try { return readFileSync(x, 'utf8').includes(from); } catch { return false; } }));
+  const missing = [...M, ...HARMLESS].filter(([f, from]) => !(f === O ? MODS : [f]).some((x) => { try { return readFileSync(x, 'utf8').includes(from); } catch { return false; } }));
   // A mutated SQL function body that a later migration re-creates never runs, so it would survive in CI.
   const shadowed = M.filter((m) => !missing.includes(m) && shadowedBy(m[0], m[1]) !== null);
   // A planted bug whose text holds an action pinned by SHA goes stale on Dependabot's next bump of that action, and
@@ -747,21 +779,33 @@ const run = shard ? deal(wanted, Number(shard[2]), JSON.parse(readFileSync(COSTS
 // The browser tests this run relies on must pass on the unmodified code first, like the unit suites above.
 const greps = [...new Set(run.map((m) => m[3]).filter((g): g is string => !!g))];
 for (const [kind, gs] of [['web', greps.filter((g) => !g.startsWith(PHONE))], ['phone', greps.filter((g) => g.startsWith(PHONE)).map((g) => g.slice(PHONE.length))]] as const) {
-  if (gs.length && !await browser(`${kind === 'phone' ? PHONE : ''}${gs.join('|')}`, false)) throw new Error(`the unmodified code must pass the ${kind} browser tests first: ${gs.join(' | ')}`);
+  if (gs.length && !good(await browser(`${kind === 'phone' ? PHONE : ''}${gs.join('|')}`, false))) throw new Error(`the unmodified code must pass the ${kind} browser tests first: ${gs.join(' | ')}`);
 }
 let survived = 0;
 const survivors: string[] = [];
+/** The test that noticed each one. */
+const caughtBy: { bug: string; by: string }[] = [];
 /** What each planted bug took, for the next deal of the shards. */
 const seconds: { group: string; key: string; s: number }[] = [];
 // O ("ROUTES") means whichever HTTP module holds the text; the routes were split into modules in Wave 2A.
 const MODULES = ['identity/http', 'identity/auth', 'privacy/http', 'ingestion/http', 'feed/http', 'safety/http', 'taste-graph/http', 'release/http'].map((m) => `apps/api/src/modules/${m}.ts`)
   .filter((m) => { try { readFileSync(m); return true; } catch { return false; } });
+for (const [f, from, to, web] of HARMLESS) {
+  const gs = greps.filter((g) => !g.startsWith(PHONE));
+  if (web && !gs.length) continue;
+  const src = readFileSync(f, 'utf8');
+  const v = await tryMutant(ROOT, f, src, src.replace(from, () => to), () => web ? browser(gs.join('|'), false) : f.startsWith('apps/mobile/') ? jest() : vitest());
+  if (!good(v)) throw new Error(`a harmless change to ${f} did not survive, so this run proves nothing: ${v.caught ? v.by : v.why}`);
+  console.log('harmless', f, ':: survived, as it must');
+}
 for (const planted of run) {
   const [where, from, to, grep] = planted, began = performance.now();
   const f = where === O ? (MODULES.find((m) => readFileSync(m, 'utf8').includes(from)) ?? MODULES[0]!) : where;
   const src = readFileSync(f, 'utf8');
   if (!src.includes(from)) { console.log('STALE   ', f, from); survived++; survivors.push(`STALE ${f} :: ${from.slice(0, 90)}`); continue; }
-  if (await tryMutant(ROOT, f, src, src.replace(from, () => to), () => grep ? browser(grep) : passes(f))) { survived++; survivors.push(`${f} :: ${from.slice(0, 90)}`); console.log('SURVIVED', f, '::', from.slice(0, 90)); }
+  const v = await tryMutant(ROOT, f, src, src.replace(from, () => to), () => grep ? browser(grep) : judge(f));
+  if (v.caught) { console.log('caught  ', f, '::', from.slice(0, 90), '\n          by', v.by); caughtBy.push({ bug: `${f} :: ${from.slice(0, 90)}`, by: v.by }); }
+  else { survived++; survivors.push(`${f} :: ${from.slice(0, 90)} (${v.why})`); console.log('SURVIVED', f, '::', from.slice(0, 90), `\n          ${v.why}`); }
   seconds.push({ group: costGroup(planted), key: costKey(planted), s: (performance.now() - began) / 1000 });
 }
 // Builds back to the unmodified code.
@@ -772,5 +816,5 @@ console.log(`${run.length - survived}/${run.length} mutations caught${only ? ' (
 const keep = shard ? new RegExp(`^mutation-\\d+-of-${shard[2]}\\.json$`) : /^mutation\.json$/;
 if (!only && existsSync(REPORTS)) for (const f of readdirSync(REPORTS)) if (/^mutation(-\d+-of-\d+)?\.json$/.test(f) && !keep.test(f)) rmSync(`${REPORTS}/${f}`);
 // The fingerprint was taken before the first mutation, so it names the unmodified code.
-writeReport(shard ? `mutation-${shard[1]}-of-${shard[2]}` : 'mutation', { total: run.length, caught: run.length - survived, survivors, filtered: Boolean(only), shard: shard ? [Number(shard[1]), Number(shard[2])] : null, defined: M.length, seconds });
+writeReport(shard ? `mutation-${shard[1]}-of-${shard[2]}` : 'mutation', { total: run.length, caught: run.length - survived, survivors, caughtBy, filtered: Boolean(only), shard: shard ? [Number(shard[1]), Number(shard[2])] : null, defined: M.length, seconds });
 if (survived) process.exitCode = 1;

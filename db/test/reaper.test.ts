@@ -58,6 +58,12 @@ describe('test Postgres cleanup', () => {
       expect([status, alive(pid)]).toEqual([3, false]);
     } finally { kill(pid); rmSync(root, { recursive: true, force: true }); }
   }, 30_000);
+  it('a command is over when it ends, though a process it left holds its output open; and it is stopped at its limit (S7-L2, S7-L9)', async () => {
+    const began = performance.now();
+    expect(await run('sh', ['-c', 'sleep 40 & echo done'], { capture: true })).toEqual({ status: 0, out: 'done\n', late: false });
+    expect(await run('sleep', ['40'], { limitMs: 200 })).toEqual({ status: null, out: '', late: true });
+    expect(performance.now() - began).toBeLessThan(20_000);
+  }, 60_000);
   it('reap stops the children an inner runner left before it deletes their folder, and no process that only has a child\'s old number', async () => {
     const outer = newRoot(), inner = newRoot(), other = spawn('sleep', ['30'], { detached: true });
     const c = spawn('sh', ['-c', 'while :; do mkdir -p "$INNER/echopg-x/d"; date > "$INNER/echopg-x/d/f$(date +%s)$$"; rm -f "$INNER/echopg-x/d/"*; date > "$INNER/echopg-x/d/f"; done'], { detached: true, stdio: 'ignore', env: { ...process.env, INNER: inner } });
