@@ -3,34 +3,36 @@
 import fc from 'fast-check';
 import { generateKeyPairSync } from 'node:crypto';
 import { createSocket } from 'node:dgram';
+import { createServer } from 'node:net';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { dkimSign, sealMessage } from 'mailauth';
 import { afterAll, describe, expect, it, vi } from 'vitest';
-import { judgeMail, KEEP_MS, type ProvenMail, readWaiting } from '../src/application/inboundMail.ts';
+import { judgeMail, KEEP_MS, nextTry, type ProvenMail, type Reading, readWaiting } from '../src/application/inboundMail.ts';
 import { type InboundMailPort, MailKeyError, type MailKeysPort } from '../src/application/ports.ts';
-import { mailbox, MailRefused, MAX_DEPTH, MAX_MAIL, MAX_PARTS, readMail, wordsOf } from '../src/domain/mime.ts';
-import { askable, SENDERS, senderVerdict } from '../src/domain/realSender.ts';
+import { mailbox, mailDate, MailRefused, MAX_DEPTH, MAX_MAIL, MAX_PARTS, MAX_SIGNATURES, readMail, wordsOf } from '../src/domain/mime.ts';
+import { askable, MAX_AGE_MS, SENDERS, senderVerdict } from '../src/domain/realSender.ts';
 import { dnsMailKeys } from '../src/infrastructure/adapters/mail/dnsKeys.ts';
 import { mailProof } from '../src/infrastructure/adapters/mail/mailProof.ts';
+import { MAX_NAMES, SHARE_MS, sharedMailKeys } from '../src/infrastructure/adapters/mail/sharedKeys.ts';
 import { storedInbox } from '../src/infrastructure/adapters/mail/storedInbox.ts';
 import { memoryInbox, memoryMailKeys, memoryStorage } from '../src/infrastructure/adapters/memory/index.ts';
 import { fsStorage } from '../src/infrastructure/adapters/storage/fsStorage.ts';
 
 const NOW = new Date('2026-12-19T10:00:00Z');
 const pair = (bits = 2048) => { const k = generateKeyPairSync('rsa', { modulusLength: bits }); return { pem: k.privateKey.export({ type: 'pkcs8', format: 'pem' }) as string, txt: `v=DKIM1; k=rsa; p=${k.publicKey.export({ type: 'spki', format: 'der' }).toString('base64')}` }; };
-const K = { brand: pair(), evil: pair(), google: pair(), weak: pair(768) };
+const K = { brand: pair(), evil: pair(), google: pair(), ms: pair(), weak: pair(768) };
 const records = () => new Map([
   ['s1._domainkey.zomato.com', K.brand.txt], ['s1._domainkey.mailer.zomato.com', K.brand.txt], ['weak._domainkey.zomato.com', K.weak.txt], ['test._domainkey.zomato.com', K.brand.txt.replace('k=rsa;', 'k=rsa; t=y;')],
-  ['s1._domainkey.evil.example', K.evil.txt], ['s1._domainkey.notzomato.com', K.evil.txt], ['arc._domainkey.google.com', K.google.txt], ['arc._domainkey.evil.example', K.evil.txt],
+  ['s1._domainkey.evil.example', K.evil.txt], ['s1._domainkey.notzomato.com', K.evil.txt], ['arc._domainkey.google.com', K.google.txt], ['arc._domainkey.microsoft.com', K.ms.txt], ['test._domainkey.google.com', K.google.txt.replace('k=rsa;', 'k=rsa; t=y;')], ['arc._domainkey.evil.example', K.evil.txt],
 ]);
 const crlf = (s: string) => s.replace(/\r?\n/g, '\r\n');
-const mail = (o: { from?: string; subject?: string; type?: string; body?: string; head?: string } = {}) => crlf(`${o.head ?? ''}From: ${o.from ?? 'Zomato <noreply@zomato.com>'}
+const mail = (o: { from?: string; subject?: string; type?: string; body?: string; head?: string; date?: string; id?: string } = {}) => crlf(`${o.head ?? ''}From: ${o.from ?? 'Zomato <noreply@zomato.com>'}
 To: someone@gmail.com
 Subject: ${o.subject ?? 'Your order from Meghana Foods'}
-Date: Sat, 19 Dec 2026 09:00:00 +0000
-Message-ID: <a1@zomato.com>
+Date: ${o.date ?? 'Sat, 19 Dec 2026 09:00:00 +0000'}
+Message-ID: ${o.id ?? '<a1@zomato.com>'}
 MIME-Version: 1.0
 Content-Type: ${o.type ?? 'text/plain; charset=utf-8'}
 
@@ -43,14 +45,14 @@ const sign = async (raw: string, { domain = 'zomato.com', selector = 's1', key =
   expect(r.errors).toEqual([]);
   return r.signatures + raw;
 };
-const seal = async (raw: string, results: string, { domain = 'google.com', key = K.google.pem, i = 1, cv = 'none' } = {}) =>
-  (await sealMessage(raw, { signingDomain: domain, selector: 'arc', privateKey: key, authResults: results, cv, i, signTime: NOW } as never)).toString('latin1') + raw;
+const seal = async (raw: string, results: string, { domain = 'google.com', key = K.google.pem, i = 1, cv = 'none', selector = 'arc', headers = undefined as string[] | undefined, at = NOW } = {}) =>
+  (await sealMessage(raw, { signingDomain: domain, selector, privateKey: key, authResults: results, cv, i, signTime: at, ...(headers ? { headerList: headers } : {}) } as never)).toString('latin1') + raw;
 const judge = (raw: string | Uint8Array, keys: MailKeysPort = memoryMailKeys(records()), at = NOW) => judgeMail(typeof raw === 'string' ? Buffer.from(raw) : raw, mailProof(keys), at);
 const reason = async (raw: string | Uint8Array, keys?: MailKeysPort, at?: Date) => { const v = await judge(raw, keys, at); return v.ok ? `ACCEPTED ${v.mail.by}` : v.reason; };
 
 describe('who sent it (IN-01): the sender\'s own signature', () => {
   it('accepts a listed sender\'s mail, signed by its domain or a name under it, and returns its words', async () => {
-    expect(await judge(await sign(mail()))).toEqual({ ok: true, mail: { sender: 'zomato.com', by: 'DKIM', subject: 'Your order from Meghana Foods', text: 'Paneer Biryani x 1\nTotal paid: Rs 320' } });
+    expect(await judge(await sign(mail()))).toEqual({ ok: true, mail: { key: 'zomato.com <a1@zomato.com>', sender: 'zomato.com', by: 'DKIM', subject: 'Your order from Meghana Foods', text: 'Paneer Biryani x 1\nTotal paid: Rs 320' } });
     expect(await reason(await sign(mail({ from: 'orders@mailer.zomato.com' })))).toBe('ACCEPTED DKIM');
     expect(await reason(await sign(mail(), { domain: 'mailer.zomato.com' }))).toBe('ACCEPTED DKIM');
   });
@@ -69,6 +71,8 @@ describe('who sent it (IN-01): the sender\'s own signature', () => {
   });
   it('refuses a sender that is not listed, before any key is asked for', async () => {
     const keys = memoryMailKeys(records());
+    // Not even for the listed domain its signature names.
+    expect(await reason(await sign(mail({ from: 'a@evil.example' })), keys)).toBe('NOT_LISTED');
     for (const from of ['a@evil.example', 'a@notzomato.com', 'a@zomato.com.evil.example', 'a@zomato.co']) expect(await reason(await sign(mail({ from }), { domain: 'evil.example', key: K.evil.pem }), keys)).toBe('NOT_LISTED');
     expect(keys.asked).toEqual([]);
   });
@@ -80,10 +84,31 @@ describe('who sent it (IN-01): the sender\'s own signature', () => {
     for (const [a, b] of [['Rs 320', 'Rs 990'], ['Meghana Foods', 'Other Foods'], ['noreply@', 'offers@']] as const) expect(await reason(s.replace(a, b))).toBe('UNSIGNED');
   });
   it('refuses a signature that leaves room: part of the body, or not the sender, subject or type', async () => {
-    const raw = mail(), all = ['from', 'subject', 'mime-version', 'content-type'];
+    const raw = mail({ head: 'Content-Transfer-Encoding: 7bit\n' }), all = ['from', 'subject', 'date', 'message-id', 'mime-version', 'content-type', 'content-transfer-encoding'];
     expect(await reason(await sign(raw, { headers: all }))).toBe('ACCEPTED DKIM');
-    for (const left of ['subject', 'mime-version', 'content-type']) expect([left, await reason(await sign(raw, { headers: all.filter((h) => h !== left) }))]).toEqual([left, 'PARTLY_SIGNED']);
+    for (const left of all.slice(1)) expect([left, await reason(await sign(raw, { headers: all.filter((h) => h !== left) }))]).toEqual([left, 'PARTLY_SIGNED']);
     expect(await reason((await sign(raw, { limit: 10 })) + 'And pay here: evil.example\r\n')).toBe('PARTLY_SIGNED');
+  });
+  it('refuses a mail an unsigned field was taken out of: what it must have, it must have signed (S7-L1)', async () => {
+    for (const gone of ['Subject', 'Date', 'Message-ID', 'Content-Type']) {
+      const raw = mail({ type: 'text/html', body: '<b>hi</b>' }), signed = await sign(raw, { headers: ['from', 'subject', 'date', 'message-id', 'mime-version', 'content-type'].filter((h) => h !== gone.toLowerCase()) });
+      expect([gone, await reason(signed.replace(new RegExp(`\\r\\n${gone}: .*(?=\\r\\n)`), ''))]).toEqual([gone, 'PARTLY_SIGNED']);
+    }
+  });
+  it('refuses an old mail and one from the future, and gives every copy of one mail the same key (S7-M3)', async () => {
+    const day = 24 * 3_600_000, sent = Date.parse('2026-12-19T09:00:00Z'), old = await sign(mail()), keys = memoryMailKeys(records());
+    expect(await reason(old, keys, new Date(sent + MAX_AGE_MS))).toBe('ACCEPTED DKIM');
+    keys.asked.length = 0;
+    for (const at of [sent + MAX_AGE_MS + 1000, sent + 1800 * day, sent - 2 * 3_600_000]) expect(await reason(old, keys, new Date(at))).toBe('STALE');
+    expect(keys.asked).toEqual([]); // and no key was asked for
+    const key = async (raw: string) => { const v = await judge(raw); return v.ok ? v.mail.key : v.reason; };
+    expect([await key(old), await key(await sign(mail())), await key(await sign(mail({ id: '<a2@zomato.com>' })))]).toEqual(['zomato.com <a1@zomato.com>', 'zomato.com <a1@zomato.com>', 'zomato.com <a2@zomato.com>']);
+  });
+  it('checks ten signatures at most, and refuses a mail with more before any key is asked for', async () => {
+    const keys = memoryMailKeys(records()), one = (await sign(mail(), { selector: 'gone' })).slice(0, -mail().length);
+    expect(await reason(one.repeat(MAX_SIGNATURES - 1) + await sign(mail()), keys)).toBe('ACCEPTED DKIM');
+    keys.asked.length = 0;
+    expect([await reason(one.repeat(MAX_SIGNATURES) + await sign(mail()), keys), keys.asked]).toEqual(['TOO_LARGE', []]);
   });
   it('refuses an expired signature, SHA-1, a key of 768 bits, a key marked as a test, and a key that is gone', async () => {
     expect(await reason(await sign(mail(), { expires: new Date('2026-12-19T09:30:00Z') }))).toBe('UNSIGNED');
@@ -100,31 +125,58 @@ describe('who sent it (IN-01): the sender\'s own signature', () => {
 
 describe('who forwarded it (IN-02): an ARC seal', () => {
   const SAW = 'mx.google.com; dkim=pass header.i=@zomato.com header.s=s1 header.b=abc; spf=pass smtp.mailfrom=x@zomato.com; dmarc=pass header.from=zomato.com';
-  it('accepts a mail whose own signature broke on the way when Gmail sealed that it saw one', async () => {
-    expect(await reason(await seal(mail(), SAW))).toBe('ACCEPTED ARC');
-    expect(await reason(await seal(mail(), 'mx.google.com; dkim=pass header.d=mailer.zomato.com'))).toBe('ACCEPTED ARC');
+  // The sender signed another subject, so on its own this mail proves nothing: only the forwarder saw it whole.
+  const broken = async (o: Sign = {}) => (await sign(mail({ subject: 'Before' }), o)).replace('Subject: Before', 'Subject: After');
+  it('accepts a mail whose own signature broke on the way when Gmail or Microsoft sealed that it saw one', async () => {
+    expect(await reason(await broken())).toBe('UNSIGNED');
+    expect(await reason(await seal(await broken(), SAW))).toBe('ACCEPTED ARC');
+    expect(await reason(await seal(await broken(), 'mx.google.com; dkim=pass header.d=mailer.zomato.com'))).toBe('ACCEPTED ARC');
+    expect(await reason(await seal(await broken(), SAW.replace('mx.google.com', 'mx.microsoft.com'), { domain: 'microsoft.com', key: K.ms.pem }))).toBe('ACCEPTED ARC');
+  });
+  it('refuses a sealed mail whose own signature left room: the forwarder says it held, not how much it covered (S7-M1)', async () => {
+    const part = ['from', 'date', 'message-id', 'mime-version', 'content-type'];
+    // An attacker changes the unsigned subject, or adds words past l=, and sends it through Gmail, which sees dkim=pass.
+    const subject = (await sign(mail(), { headers: part })).replace('Your order from Meghana Foods', 'Attacker subject');
+    const tail = (await sign(mail(), { limit: 10 })) + 'And pay here: evil.example\r\n';
+    for (const m of [subject, tail]) expect([await reason(m), await reason(await seal(m, SAW))]).toEqual(['PARTLY_SIGNED', 'PARTLY_SIGNED']);
+    // Nor when the partial signature is taken out after the seal, or hidden behind a made-up whole one.
+    const claim = 'DKIM-Signature: v=1; a=rsa-sha256; d=zomato.com; s=s1; h=from:subject:date:message-id:mime-version:content-type; bh=x; b=x\r\n';
+    const bare = ['from', 'subject', 'date', 'message-id', 'mime-version', 'content-type'], cut = (m: string) => m.replace(/DKIM-Signature: (?:.*\r\n)(?:[ \t].*\r\n)*/, '');
+    for (const headers of [bare, [...bare, 'dkim-signature']]) {
+      const m = await seal(subject, SAW, { headers });
+      for (const x of [m, cut(m), claim + m, claim + cut(m)]) expect(await reason(x)).not.toMatch(/ACCEPTED/);
+    }
+    expect(await reason(await seal(mail(), SAW))).toBe('PARTLY_SIGNED'); // no signature of the sender's own at all
   });
   it('refuses a chain sealed by anyone else, alone or before Gmail, and asks no one for that key', async () => {
     const keys = memoryMailKeys(records()), evil = { domain: 'evil.example', key: K.evil.pem };
-    expect(await reason(await seal(mail(), SAW, evil), keys)).toBe('UNTRUSTED_SEALER');
-    const first = await seal(mail(), SAW, evil);
+    expect(await reason(await seal(await broken(), SAW, evil), keys)).toBe('UNTRUSTED_SEALER');
+    const first = await seal(await broken(), SAW, evil);
     expect(await reason(await seal(first, SAW, { i: 2, cv: 'pass' }), keys)).toBe('UNTRUSTED_SEALER');
     expect(keys.asked.filter((x) => x.includes('evil'))).toEqual([]);
   });
-  it('refuses a seal that did not see the sender\'s signature', async () => {
+  it('refuses a seal that did not see the sender\'s signature, or whose result names two signers', async () => {
     for (const saw of ['mx.google.com; spf=pass smtp.mailfrom=x@zomato.com', 'mx.google.com; dkim=fail header.i=@zomato.com', 'mx.google.com; dkim=pass header.i=@evil.example', 'mx.google.com; dkim=fail (dkim=pass header.d=zomato.com) header.i=@evil.example',
-      'mx.google.com; dmarc=pass header.from=zomato.com', 'mx.evil.example; dkim=pass header.i=@zomato.com']) expect([saw, await reason(await seal(mail(), saw))]).toEqual([saw, 'UNSIGNED']);
+      'mx.google.com; dmarc=pass header.from=zomato.com', 'mx.evil.example; dkim=pass header.i=@zomato.com', 'mx.google.com; dkim=pass header.d=zomato.com header.i=@evil.example']) expect([saw, await reason(await seal(await broken(), saw))]).toEqual([saw, 'UNSIGNED']);
   });
-  it('refuses a mail changed after the seal, and a seal in Gmail\'s name with another key', async () => {
-    expect(await reason((await seal(mail(), SAW)).replace('Rs 320', 'Rs 990'))).toBe('UNSIGNED');
-    expect(await reason(await seal(mail(), SAW, { key: K.evil.pem }))).toBe('UNSIGNED');
+  it('refuses a mail changed after the seal, a seal in Gmail\'s name with another key, and a forwarder\'s key marked as a test', async () => {
+    expect(await reason((await seal(await broken(), SAW)).replace('Rs 320', 'Rs 990'))).toBe('UNSIGNED');
+    expect(await reason(await seal(await broken(), SAW, { key: K.evil.pem }))).toBe('UNSIGNED');
+    expect(await reason(await seal(await broken(), SAW, { selector: 'test' }))).toBe('UNSIGNED');
   });
-  const proof = { dkim: [], claimed: [], sealedBy: ['google.com'], unsure: false, arc: { sealers: ['google.com'], message: { domain: 'google.com', signed: ['from'], whole: true }, server: 'mx.google.com', passed: ['zomato.com'] } };
-  const from = { from: { domain: 'zomato.com' }, subject: '', fields: ['from'] };
+  it('refuses a chain sealed long ago, though the mail says it is new (S7-M3)', async () => {
+    expect(await reason(await seal(await broken(), SAW, { at: new Date(NOW.getTime() - MAX_AGE_MS - 1000) }))).toBe('STALE');
+    expect(await reason(await seal(await broken(), SAW, { at: new Date(NOW.getTime() - MAX_AGE_MS + 1000) }))).toBe('ACCEPTED ARC');
+  });
+  const FIELDS = ['from', 'subject', 'date', 'message-id', 'content-type'], whole = { domain: 'zomato.com', signed: FIELDS, whole: true };
+  const proof = { dkim: [], claimed: [], sealedBy: ['google.com'], unsure: false, arc: { sealers: ['google.com'], sealedAt: NOW, message: { domain: 'google.com', signed: [...FIELDS, 'dkim-signature'], whole: true }, server: 'mx.google.com', passed: ['zomato.com'] } };
+  const from = { from: { local: 'a', domain: 'zomato.com' }, subject: '', fields: FIELDS, date: NOW, claims: [whole] };
   it('needs the seal, the message signature and the results to be one forwarder\'s, and the whole mail covered', () => {
-    expect(senderVerdict(from, proof).ok).toBe(true);
-    for (const arc of [{ message: { ...proof.arc.message, domain: 'microsoft.com' } }, { server: 'mx.microsoft.com' }, { message: { ...proof.arc.message, whole: false } }, { message: { ...proof.arc.message, signed: ['to'] } }, { sealers: [] }, { sealers: ['evil.example', 'google.com'] }, { sealers: ['constructor'], server: 'x' }])
-      expect(senderVerdict(from, { ...proof, arc: { ...proof.arc, ...arc } }).ok).toBe(false);
+    expect(senderVerdict(from, proof, NOW).ok).toBe(true);
+    for (const arc of [{ message: { ...proof.arc.message, domain: 'microsoft.com' } }, { server: 'mx.microsoft.com' }, { message: { ...proof.arc.message, whole: false } }, { message: { ...proof.arc.message, signed: ['to', 'dkim-signature'] } }, { message: { ...proof.arc.message, signed: FIELDS } },
+      { sealers: [] }, { sealers: ['evil.example', 'google.com'] }, { sealers: ['google.com', 'evil.example'] }, { sealedAt: null }])
+      expect(senderVerdict(from, { ...proof, arc: { ...proof.arc, ...arc } }, NOW).ok).toBe(false);
+    for (const claims of [[], [{ ...whole, domain: 'evil.example' }], [{ ...whole, whole: false }], [whole, whole]]) expect(senderVerdict({ ...from, claims }, proof, NOW).ok).toBe(false);
   });
 });
 
@@ -159,8 +211,14 @@ describe('how it is read (IN-03)', () => {
     for (const p of ['Content-Type: application/pdf\n\nx', 'Content-Type: image/png\n\nx', 'Content-Type: message/rfc822\n\nFrom: a@zomato.com\n\nx', 'Content-Type: text/html; name="a.html"\n\nx', 'Content-Type: text/plain\nContent-Disposition: attachment\n\nx', 'Content-Type: text/plain\nContent-Disposition: inline; filename=a.txt\n\nx', 'Content-Type: text/calendar\n\nx'])
       expect([p, read(multi('mixed', ok, p))]).toEqual([p, 'ATTACHMENT']);
   });
+  it('reads a date with its zone, and refuses one that does not exist', () => {
+    expect(['Sat, 19 Dec 2026 14:30:00 +0530', '19 Dec 2026 09:00 GMT', 'Sat, 19 Dec 2026 02:00:00 -0700 (MST)'].map((d) => mailDate(d).toISOString())).toEqual(['2026-12-19T09:00:00.000Z', '2026-12-19T09:00:00.000Z', '2026-12-19T09:00:00.000Z']);
+    for (const d of ['31 Feb 2026 09:00:00 +0000', '19 Foo 2026 09:00:00 +0000', '19 Dec 2026 25:00:00 +0000', '19 Dec 2026 09:61:00 +0000', '2026-12-19T09:00:00Z', '19 Dec 2026 09:00:00', '']) expect(() => mailDate(d)).toThrow(MailRefused);
+    for (const m of [mail({ date: 'today' }), mail({ id: 'a1' }), mail({ id: '<a b@zomato.com>' })]) expect(read(m)).toBe('MALFORMED');
+  });
   it('refuses what two readers could read two ways', () => {
     const bad = [
+      mail().replace('charset=utf-8', 'charset=utf-8; charset=utf-8'), mail().replace('\r\nTo:', '\rTo:'), mail({ body: 'one~two' }).replace('~', '\n'), mail({ body: 'one~two' }).replace('~', '\r'),
       mail({ head: 'From: a@evil.example\n' }), mail({ head: 'Content-Type: text/html\n' }), mail({ head: 'Subject: x\n' }), mail().replace('\r\nTo:', '\nTo:'), mail({ body: 'a\0b' }), mail({ head: ' starts folded\n' }), mail({ head: 'no colon here\n' }),
       mail().replace(/From: .*\r\n/, ''), mail({ type: 'multipart/mixed', body: 'x' }), mail({ type: 'multipart/mixed; boundary=b1', body: '--b1\n\nnever closed' }), mail({ type: 'multipart/mixed; boundary=b1; boundary=b2', body: '--b1\n\nx\n--b1--' }),
       mail({ type: 'text/plain; charset*0=utf; charset*1=-8' }), mail({ body: 'x' }).replace('charset=utf-8', 'charset=utf-8\r\nContent-Transfer-Encoding: base64').replace('\r\n\r\nx', '\r\n\r\n%%%%'),
@@ -188,9 +246,9 @@ describe('how it is read (IN-03)', () => {
   });
   it('no mail from a domain outside the list is ever accepted, whatever its proof says', () => {
     const dom = fc.constantFrom('zomato.com', 'a.zomato.com', 'evil.example', 'xzomato.com', 'google.com', 'com', '');
-    const sig = fc.record({ domain: dom, signed: fc.constant(['from']), whole: fc.boolean() });
+    const sig = fc.record({ domain: dom, signed: fc.constant(['from', 'subject', 'date', 'message-id', 'content-type']), whole: fc.boolean() });
     fc.assert(fc.property(dom, fc.array(sig, { maxLength: 3 }), (d, dkim) => {
-      const v = senderVerdict({ from: { domain: d }, subject: '', fields: ['from'] }, { dkim, claimed: [], sealedBy: [], unsure: false, arc: null });
+      const v = senderVerdict({ from: { local: 'a', domain: d }, subject: '', fields: ['from', 'subject', 'date', 'message-id', 'content-type'], date: NOW, claims: [] }, { dkim, claimed: [], sealedBy: [], unsure: false, arc: null }, NOW);
       return v.ok === (['zomato.com', 'a.zomato.com'].includes(d) && dkim.some((x) => x.whole && ['zomato.com', 'a.zomato.com'].includes(x.domain)));
     }), { numRuns: 1000 });
   });
@@ -205,18 +263,24 @@ describe('the ports: the real ones and the fakes keep one contract', () => {
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
   // A DNS server on this machine that knows one name; `slow` never answers.
   const dns = createSocket('udp4');
-  dns.on('message', (q, who) => {
+  let slowAsked = 0;
+  const answer = (q: Buffer, tcp: boolean): Buffer | null => {
     let i = 12; const labels: string[] = [];
     while (q[i]) { labels.push(q.subarray(i + 1, i + 1 + q[i]!).toString()); i += q[i]! + 1; }
     const name = labels.join('.'), question = q.subarray(12, i + 5);
-    if (name.startsWith('slow')) return;
-    const txt = name === 'known.zomato.com' ? Buffer.from('v=DKIM1; p=abc') : null;
+    if (name.startsWith('slow')) { slowAsked++; return null; }
+    const long = /^long(\d+)\./.exec(name)?.[1], txt = name === 'known.zomato.com' ? Buffer.from('v=DKIM1; p=abc') : long ? Buffer.alloc(Number(long), 'a') : null;
+    // A long answer does not fit in a datagram: the reader is told to ask again over TCP, as a real server does.
+    if (long && !tcp) return Buffer.concat([Buffer.from([q[0]!, q[1]!, 0x83, 0x80, 0, 1, 0, 0, 0, 0, 0, 0]), question]);
+    const pieces = txt ? Array.from({ length: Math.ceil(txt.length / 255) }, (_, k) => txt.subarray(k * 255, (k + 1) * 255)) : [], data = Buffer.concat(pieces.flatMap((x) => [Buffer.from([x.length]), x]));
     const head = Buffer.from([q[0]!, q[1]!, 0x81, txt ? 0x80 : 0x83, 0, 1, 0, txt ? 1 : 0, 0, 0, 0, 0]);
-    dns.send(Buffer.concat([head, question, ...(txt ? [Buffer.from([0xc0, 12, 0, 16, 0, 1, 0, 0, 0, 60, 0, txt.length + 1, txt.length]), txt] : [])]), who.port, who.address);
-  });
-  const bound = new Promise<number>((r) => { dns.bind(0, '127.0.0.1', () => r(dns.address().port)); });
-  afterAll(() => { dns.close(); });
-  it.each([['memory', async () => memoryMailKeys(new Map([['known.zomato.com', 'v=DKIM1; p=abc']]), new Set(['slow.zomato.com']))], ['dns', async () => dnsMailKeys([`127.0.0.1:${await bound}`])]] as [string, () => Promise<MailKeysPort>][])('mail keys: %s', async (_n, make) => {
+    return Buffer.concat([head, question, ...(txt ? [Buffer.from([0xc0, 12, 0, 16, 0, 1, 0, 0, 0, 60, data.length >> 8, data.length & 255]), data] : [])]);
+  };
+  dns.on('message', (q, who) => { const a = answer(q, false); if (a) dns.send(a, who.port, who.address); });
+  const tcp = createServer((c) => { c.on('error', () => undefined); c.on('data', (d) => { const a = answer(d.subarray(2), true); if (a) c.write(Buffer.concat([Buffer.from([a.length >> 8, a.length & 255]), a])); }); });
+  const bound = new Promise<number>((r) => { dns.bind(0, '127.0.0.1', () => { const { port } = dns.address(); tcp.listen(port, '127.0.0.1', () => r(port)); }); });
+  afterAll(() => { dns.close(); tcp.close(); });
+  it.each([['memory', async () => memoryMailKeys(new Map([['known.zomato.com', 'v=DKIM1; p=abc']]), new Set(['slow.zomato.com']))], ['shared', async () => sharedMailKeys(memoryMailKeys(new Map([['known.zomato.com', 'v=DKIM1; p=abc']]), new Set(['slow.zomato.com'])))], ['dns', async () => dnsMailKeys([`127.0.0.1:${await bound}`])]] as [string, () => Promise<MailKeysPort>][])('mail keys: %s', async (_n, make) => {
     const keys = await make(), miss = (n: string) => keys.txt(n).then(() => 'found', (e: unknown) => (e instanceof MailKeyError ? e.missing : 'wrong error'));
     expect((await keys.txt('known.zomato.com')).map((r) => r.join(''))).toEqual(['v=DKIM1; p=abc']);
     expect(await miss('unknown.zomato.com')).toBe(true);
@@ -224,54 +288,109 @@ describe('the ports: the real ones and the fakes keep one contract', () => {
     // A name DNS cannot hold never will be there: were it a passing fault, anyone could make a mail wait a day.
     for (const n of [`${'a'.repeat(64)}.zomato.com`, 'a..zomato.com']) expect(await miss(n)).toBe(true);
   }, 20_000);
+  it('DNS: an answer over 4 KB is no key, and a server that never answers is asked twice and given up within the time a mail has', async () => {
+    const keys = dnsMailKeys([`127.0.0.1:${await bound}`]);
+    expect((await keys.txt('long4096.zomato.com')).flat().join('').length).toBe(4096);
+    await expect(keys.txt('long4097.zomato.com')).rejects.toMatchObject({ missing: true });
+    slowAsked = 0;
+    const began = performance.now();
+    await expect(keys.txt('slow.zomato.com')).rejects.toMatchObject({ missing: false });
+    expect([slowAsked, performance.now() - began < 5000]).toEqual([2, true]);
+  }, 20_000);
+  it('one answer serves every mail for five minutes, a failed one too, and the names kept are bounded (S7-M2)', async () => {
+    let t = 0;
+    const under = memoryMailKeys(new Map([['known.zomato.com', 'k']]), new Set(['slow.zomato.com'])), keys = sharedMailKeys(under, () => t), ask = (n: string) => keys.txt(n).catch((e: MailKeyError) => e.missing);
+    for (const n of ['known.zomato.com', 'KNOWN.zomato.com', 'slow.zomato.com', 'slow.zomato.com', 'gone.zomato.com', 'gone.zomato.com']) await ask(n);
+    expect(under.asked).toEqual(['known.zomato.com', 'slow.zomato.com', 'gone.zomato.com']);
+    t = SHARE_MS - 1; await ask('known.zomato.com'); expect(under.asked.length).toBe(3);
+    t = SHARE_MS; await ask('known.zomato.com'); expect(under.asked.length).toBe(4);
+    for (let i = 0; i < MAX_NAMES; i++) await ask(`n${i}.zomato.com`);
+    under.asked.length = 0; await ask(`n${MAX_NAMES - 1}.zomato.com`); await ask('known.zomato.com');
+    expect(under.asked).toEqual(['known.zomato.com']); // the oldest was forgotten
+  });
   it.each([['memory', () => memoryInbox()], ['object storage', () => storedInbox(memoryStorage())], ['files', () => storedInbox(fsStorage(join(dir, 'a')))]] as [string, () => InboundMailPort][])('inbox: %s', async (_n, make) => {
     const box = make(), b = (s: string) => Buffer.from(s);
     await box.deliver(b('second'), new Date(2000)); await box.deliver(b('first'), new Date(1000)); await box.deliver(b('third'), new Date(3000));
-    const w = await box.waiting();
+    const later = new Date(9000), w = await box.waiting(later);
     expect(w.map((x) => x.at.getTime())).toEqual([1000, 2000, 3000]);
     expect(Buffer.from((await box.read(w[0]!.id))!).toString()).toBe('first');
     await box.discard(w[0]!.id); await box.discard(w[0]!.id);
-    expect([await box.read(w[0]!.id), (await box.waiting()).length]).toEqual([null, 2]);
+    expect([await box.read(w[0]!.id), (await box.waiting(later)).length]).toEqual([null, 2]);
+    // Postponed: not due before its time, then behind mail not tried yet, and still as old as it was.
+    await box.postpone(w[1]!.id, new Date(2500)); await box.postpone(w[0]!.id, new Date(2500));
+    expect((await box.waiting(new Date(2499))).length).toBe(0);
+    const next = await box.waiting(later);
+    expect(next.map((x) => x.at.getTime())).toEqual([3000, 2000]);
+    expect(Buffer.from((await box.read(next[1]!.id))!).toString()).toBe('second');
     await expect(box.deliver(new Uint8Array(MAX_MAIL + 1), NOW)).rejects.toThrow('mail too large');
-    expect((await box.waiting()).length).toBe(2);
+    expect((await box.waiting(NOW)).length).toBe(2);
   });
   it('a stored mail is named only by the inbox: no other object can be read or deleted through it', async () => {
     const s = memoryStorage(); await s.put('exports/1.json', Buffer.from('x'), 'application/json');
-    for (const id of ['exports/1.json', 'inbound/../exports/1.json']) { await expect(storedInbox(s).read(id)).rejects.toThrow('bad mail id'); await expect(storedInbox(s).discard(id)).rejects.toThrow('bad mail id'); }
+    for (const id of ['exports/1.json', 'inbound/../exports/1.json']) { await expect(storedInbox(s).read(id)).rejects.toThrow('bad mail id'); await expect(storedInbox(s).discard(id)).rejects.toThrow('bad mail id'); await expect(storedInbox(s).postpone(id, NOW)).rejects.toThrow('bad mail id'); }
   });
 });
 
 describe('reading what waits', () => {
-  const at = (ms: number) => () => new Date(NOW.getTime() + ms);
+  const later = (ms: number) => new Date(NOW.getTime() + ms), log = { error: vi.fn<(o: object, msg: string) => void>() };
+  const run = (o: Partial<Reading> & Pick<Reading, 'inbox'>, at = 0) => readWaiting({ proofs: mailProof(memoryMailKeys(records())), accept: async () => undefined, log, now: () => later(at), ...o });
+  const down = () => mailProof(memoryMailKeys(records(), new Set(['s1._domainkey.zomato.com'])));
+  const buf = async (o: Parameters<typeof mail>[0] = {}, s: Sign = {}) => Buffer.from(await sign(mail(o), s));
   it('accepts or refuses each mail once and deletes it at once, whatever the verdict', async () => {
-    const box = memoryInbox(), got: ProvenMail[] = [];
-    for (const m of [await sign(mail()), await sign(mail(), { domain: 'evil.example', key: K.evil.pem }), 'rubbish']) await box.deliver(Buffer.from(m), NOW);
-    expect(await readWaiting(box, mailProof(memoryMailKeys(records())), async (m) => { got.push(m); }, at(0))).toEqual({ ACCEPTED: 1, UNALIGNED: 1, MALFORMED: 1 });
-    expect([got.map((m) => m.sender), await box.waiting()]).toEqual([['zomato.com'], []]);
+    const inbox = memoryInbox(), got: ProvenMail[] = [];
+    for (const m of [await buf(), await buf({}, { domain: 'evil.example', key: K.evil.pem }), Buffer.from('rubbish')]) await inbox.deliver(m, NOW);
+    expect(await run({ inbox, accept: async (m) => { got.push(m); } })).toEqual({ ACCEPTED: 1, UNALIGNED: 1, MALFORMED: 1 });
+    expect([got.map((m) => m.sender), await inbox.waiting(later(KEEP_MS))]).toEqual([['zomato.com'], []]);
   });
   it('mail that waits holds up no other: a run goes on past it, to as many as it may settle', async () => {
-    const box = memoryInbox(), keys = mailProof(memoryMailKeys(records(), new Set(['slow._domainkey.zomato.com']))), got: ProvenMail[] = [];
-    const slow = Buffer.from(await sign(mail(), { selector: 'slow' })), good = Buffer.from(await sign(mail()));
-    for (let i = 0; i < 3; i++) await box.deliver(slow, new Date(NOW.getTime() - 1000));
-    for (let i = 0; i < 3; i++) await box.deliver(good, NOW);
-    expect(await readWaiting(box, keys, async (m) => { got.push(m); }, at(0), 2)).toEqual({ WAITING: 3, ACCEPTED: 2 });
+    const inbox = memoryInbox(), got: ProvenMail[] = [], proofs = mailProof(memoryMailKeys(records(), new Set(['slow._domainkey.zomato.com'])));
+    for (let i = 0; i < 3; i++) await inbox.deliver(await buf({}, { selector: 'slow' }), later(-1000));
+    for (let i = 0; i < 3; i++) await inbox.deliver(await buf(), NOW);
+    expect(await run({ inbox, proofs, accept: async (m) => { got.push(m); }, limit: 2 })).toEqual({ WAITING: 3, ACCEPTED: 2 });
     expect(got.length).toBe(2);
+    expect((await inbox.waiting(NOW)).length).toBe(1); // what waits is not due again at once
   });
-  it('a mail that cannot be deleted is given again under the same id, so the reader can tell, and stops no other', async () => {
-    const box = memoryInbox(), ids: string[] = [], keys = mailProof(memoryMailKeys(records())), good = Buffer.from(await sign(mail()));
-    await box.deliver(good, NOW); await box.deliver(good, NOW);
-    const first = (await box.waiting())[0]!.id, stuck = { ...box, discard: async (id: string) => { if (id === first) throw new Error('storage down'); await box.discard(id); } };
-    expect(await readWaiting(stuck, keys, async (_m, id) => { ids.push(id); }, at(0))).toEqual({ WAITING: 1, ACCEPTED: 1 });
-    expect(await readWaiting(box, keys, async (_m, id) => { ids.push(id); }, at(1))).toEqual({ ACCEPTED: 1 });
-    expect([ids.length, ids[2], new Set(ids).size]).toEqual([3, first, 2]);
+  it('a server that never answers costs a mail its own deadline, not one wait a signature, and others are read meanwhile (S7-M2)', async () => {
+    const inbox = memoryInbox(), got: ProvenMail[] = [], never: MailKeysPort = { txt: (n) => (n.startsWith('s1.') ? memoryMailKeys(records()).txt(n) : new Promise(() => undefined)) };
+    const many = await Promise.all(Array.from({ length: 10 }, (_, i) => sign(mail(), { selector: `never${i}` }))), raw = mail();
+    const stuck = Buffer.from(many.map((m) => m.slice(0, -raw.length)).join('') + raw), began = performance.now();
+    expect(await judgeMail(stuck, mailProof(never), NOW, AbortSignal.timeout(150))).toEqual({ ok: false, reason: 'TRY_AGAIN' });
+    expect(performance.now() - began).toBeLessThan(2000);
+    await inbox.deliver(stuck, later(-1000)); await inbox.deliver(await buf(), NOW);
+    let first = 0;
+    const all = run({ inbox, proofs: mailProof(never), accept: async (m) => { first = performance.now(); got.push(m); } });
+    const started = performance.now();
+    expect(await all).toEqual({ WAITING: 1, ACCEPTED: 1 });
+    expect([first - started < 2000, performance.now() - started < 8000]).toEqual([true, true]); // the stuck one took its 5 s
+  }, 20_000);
+  it('reads no more at a time than it has lanes, and takes no more mail once its time is up', async () => {
+    const inbox = memoryInbox(); let now = 0, most = 0;
+    for (let i = 0; i < 9; i++) await inbox.deliver(await buf({ id: `<m${i}@zomato.com>` }), NOW);
+    const accept = async () => { most = Math.max(most, ++now); await new Promise((r) => setTimeout(r, 20)); now--; };
+    expect([await run({ inbox, accept, runMs: 0 }), (await inbox.waiting(NOW)).length]).toEqual([{}, 9]);
+    expect([await run({ inbox, accept, lanes: 3 }), most]).toEqual([{ ACCEPTED: 9 }, 3]);
   });
-  it('keeps a mail whose key cannot be had, or whose reader failed, for a day and no longer', async () => {
-    const box = memoryInbox(), down = mailProof(memoryMailKeys(records(), new Set(['s1._domainkey.zomato.com']))), up = mailProof(memoryMailKeys(records()));
-    await box.deliver(Buffer.from(await sign(mail())), NOW);
-    expect(await readWaiting(box, down, async () => undefined, at(0))).toEqual({ WAITING: 1 });
-    expect(await readWaiting(box, up, async () => { throw new Error('no'); }, at(KEEP_MS - 1))).toEqual({ WAITING: 1 });
-    expect((await box.waiting()).length).toBe(1);
-    expect(await readWaiting(box, down, async () => undefined, at(KEEP_MS))).toEqual({ EXPIRED: 1 });
-    expect(await box.waiting()).toEqual([]);
+  it('a mail that cannot be deleted is given again under the same key, so the reader can tell, and stops no other', async () => {
+    const inbox = memoryInbox(), keys: string[] = [], accept = async (m: ProvenMail) => { keys.push(m.key); };
+    await inbox.deliver(await buf(), NOW); await inbox.deliver(await buf({ id: '<a2@zomato.com>' }), NOW);
+    const first = (await inbox.waiting(NOW))[0]!.id, stuck = { ...inbox, discard: async (id: string) => { if (id === first) throw new Error('storage down'); await inbox.discard(id); } };
+    expect(await run({ inbox: stuck, accept })).toEqual({ FAILED: 1, ACCEPTED: 1 });
+    expect(await run({ inbox, accept }, 1)).toEqual({ ACCEPTED: 1 });
+    expect(keys.sort()).toEqual(['zomato.com <a1@zomato.com>', 'zomato.com <a1@zomato.com>', 'zomato.com <a2@zomato.com>']);
+  });
+  it('tries a waiting mail again ever later, an hour apart at most, and never past its day', () => {
+    const gap = (ms: number) => nextTry(NOW, later(ms)).getTime() - later(ms).getTime();
+    expect([gap(0), gap(120_000), gap(5 * 3_600_000), gap(KEEP_MS - 1000)]).toEqual([60_000, 120_000, 3_600_000, 1000]);
+  });
+  it.each([['a key that cannot be had', 'WAITING', { proofs: down() }], ['a reader that fails', 'FAILED', { accept: async () => { throw Object.assign(new TypeError('Paneer Biryani for a@zomato.com'), { code: 'E1' }); } }]] as [string, string, Partial<Reading>][])('%s: the mail is kept for a day and no longer', async (_n, out, o) => {
+    const inbox = memoryInbox();
+    await inbox.deliver(await buf(), NOW);
+    expect(await run({ inbox, ...o }, 0)).toEqual({ [out]: 1 });
+    expect(await run({ inbox, ...o }, KEEP_MS - 1)).toEqual({ [out]: 1 });
+    log.error.mockClear();
+    expect(await run({ inbox, ...o }, KEEP_MS)).toEqual({ EXPIRED: 1 });
+    expect(await inbox.waiting(later(2 * KEEP_MS))).toEqual([]);
+    // Echo's own fault is logged by its kind, and so is a mail given up; never a word of the mail (S7-L4).
+    expect(log.error.mock.calls).toEqual([...(out === 'FAILED' ? [[{ error: 'TypeError', code: 'E1' }, 'a forwarded mail could not be read; it is tried again']] : []), [{ after: out }, 'a forwarded mail was given up after a day']]);
   });
 });

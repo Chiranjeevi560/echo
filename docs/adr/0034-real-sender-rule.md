@@ -1,6 +1,7 @@
 # 0034. How Echo decides who really sent a forwarded receipt
 
-- Status: Accepted (2026-12-19). Builds ADR 0026 decision 7 (IN-01 to IN-03). Covers part of D05-22.
+- Status: Accepted (2026-12-19). Builds ADR 0026 decision 7 (IN-01 to IN-03). Covers part of D05-22. Amended 2026-12-20 after
+  the review of slice 7 (S7-M1 to M3, S7-L1, S7-L4).
 
 ## Context
 
@@ -15,8 +16,10 @@ know the sender, and must read the mail without being attacked by it.
      aligned signature (RFC 8617).
 
    SPF is never read, and neither is an `Authentication-Results` line that came with the mail.
-2. **The signature must cover what Echo reads:** the whole body (no `l=`), and `From`, `Subject`, `MIME-Version`,
-   `Content-Type` and `Content-Transfer-Encoding` when present. Keys under 1024 bits, SHA-1, expired signatures and keys
+2. **The signature must cover what Echo reads:** the whole body (no `l=`), and `From`, `Subject`, `Date`, `Message-ID` and
+   `Content-Type`, which every mail must have; `MIME-Version` and `Content-Transfer-Encoding` when present. A forwarder
+   says the sender's signature held, not how much it covered, so behind an ARC seal every aligned `DKIM-Signature` in the
+   mail must itself cover all this, and the forwarder must have signed every such field. Ten signatures at most. Keys under 1024 bits, SHA-1, expired signatures and keys
    marked as tests do not count.
 3. **Echo asks for keys only of listed senders and allowlisted forwarders.** A mail cannot make the server look up a name
    its author chose.
@@ -29,8 +32,17 @@ know the sender, and must read the mail without being attacked by it.
    Hand-written checks of this kind are where others have failed.
 8. **Live mail is behind ports:** `MailKeysPort` (DNS, or keys in memory) and `InboundMailPort` (object storage, or
    memory), each with one set of contract tests. A mail is deleted as soon as it is judged. One whose key cannot be had, or
-   whose reader failed, waits at most a day and holds up no other mail. A name DNS cannot hold counts as a missing key,
-   not a passing fault. A reader may be given a mail twice, under the same id, so it must do its work once for an id.
+   whose reader failed, is tried again ever later (a minute at first, an hour at most), behind mail that just came, and is
+   given up after a day. A name DNS cannot hold counts as a missing key, not a passing fault.
+9. **Work on mail is bounded.** One mail waits 5 s for its keys, one run takes new mail for 45 s, four mails are read at a
+   time, and one answer for a key, a failed one too, serves every mail for five minutes (`sharedMailKeys`). Whoever wires
+   the reader must wrap the DNS adapter in it.
+10. **A genuine mail can be sent again by anyone who holds it** (RFC 6376 section 8.6). A mail dated over three days ago, or
+   over an hour ahead, is refused, and so is a chain sealed that long ago. Every copy of one mail has the same key, made
+   from the sender and the `Message-ID` it signed, and a reader must do its work once for a key. Whether the mail was
+   meant for this person is checked against their private address when it exists (D05-22).
+11. **Echo's own faults are told apart from the mail's.** A reader or storage fault counts as `FAILED`, not as a missing key,
+   and is logged by its class and code, never its words, which may hold a mail's.
 
 ## Consequences
 
@@ -39,4 +51,6 @@ know the sender, and must read the mail without being attacked by it.
 - The list holds `zomato.com`, `swiggy.in`, `blinkit.com` and `bookmyshow.com`. Each must be checked against a real receipt
   before launch: a brand may send from another domain, and then its mail is refused. District is left out until its
   sending domain is known.
+- **To check on a real forwarded mail before launch:** which fields Gmail's ARC message signature names. If it leaves out
+  `Content-Type`, a mail that only the seal can prove is refused; one whose own signature survived is not affected.
 - If real receipts turn out to carry PDFs, decision 6 is the one to look at again, with the product owner.

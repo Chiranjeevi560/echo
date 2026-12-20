@@ -74,12 +74,13 @@ export class MailKeyError extends Error {
   readonly missing: boolean; readonly code: string;
   constructor(missing: boolean, code: string) { super(code); this.missing = missing; this.code = code; }
 }
-/** What the signatures in a mail prove, at a given time. */
-export interface MailProofPort { prove(raw: Uint8Array, at: Date): Promise<MailProof> }
+/** What the signatures in a mail prove, at a given time. Once `deadline` is over no more keys are waited for. */
+export interface MailProofPort { prove(raw: Uint8Array, at: Date, deadline?: AbortSignal): Promise<MailProof> }
 /** Mail that arrived and was not read yet. Whatever receives live mail (external: a mail provider) calls deliver. */
 export interface InboundMailPort {
   deliver(raw: Uint8Array, at: Date): Promise<void>;
-  /** All of it, the oldest first. */ waiting(): Promise<{ id: string; at: Date }[]>;
+  /** What is due: mail not tried yet first, the oldest first, then what was postponed, by its time. */ waiting(now: Date): Promise<{ id: string; at: Date }[]>;
+  /** Tries a mail again no sooner than `until`. It keeps the time it came, not its id. */ postpone(id: string, until: Date): Promise<void>;
   read(id: string): Promise<Uint8Array | null>;
   discard(id: string): Promise<void>;
 }

@@ -76,12 +76,15 @@ export function memoryMailKeys(records: ReadonlyMap<string, string>, down: Reado
 }
 
 export function memoryInbox(): InboundMailPort {
-  const mail = new Map<string, { raw: Uint8Array; at: Date }>();
+  const mail = new Map<string, { raw: Uint8Array; at: Date; due: Date }>();
   let n = 0;
   return {
-    async deliver(raw, at) { if (raw.length > MAX_MAIL) throw new Error('mail too large'); mail.set(String(++n), { raw: Uint8Array.from(raw), at }); },
-    async waiting() { return [...mail].map(([id, m]) => ({ id, at: m.at })).sort((a, b) => a.at.getTime() - b.at.getTime()); },
+    async deliver(raw, at) { if (raw.length > MAX_MAIL) throw new Error('mail too large'); mail.set(String(++n), { raw: Uint8Array.from(raw), at, due: at }); },
+    async waiting(now) {
+      return [...mail].filter(([, m]) => m.due <= now).sort(([, a], [, b]) => Number(a.due > a.at) - Number(b.due > b.at) || a.due.getTime() - b.due.getTime()).map(([id, m]) => ({ id, at: m.at }));
+    },
     async read(id) { const m = mail.get(id); return m ? Uint8Array.from(m.raw) : null; },
+    async postpone(id, until) { const m = mail.get(id); if (m) mail.set(id, { ...m, due: until }); },
     async discard(id) { mail.delete(id); },
   };
 }
