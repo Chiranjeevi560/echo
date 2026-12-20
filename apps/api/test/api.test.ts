@@ -306,6 +306,14 @@ describe('OAuth PKCE', () => {
       expect([auth_time, (await call('GET', '/v1/me', { [S]: r.cookies[S]! })).body.fresh]).toEqual([auth_time, fresh]);
     }
   });
+  it('a sign-up finished here is as fresh as the sign-in at the provider (scan candidate 22)', async () => {
+    for (const [sub, auth_time, fresh] of [['s22a', Math.floor(Date.now() / 1000) - 3600, false], ['s22b', undefined, false], ['s22c', Math.floor(Date.now() / 1000) - 10, true]] as const) {
+      const s = await start(); reset({ sub, nonce: s.p.get('nonce'), auth_time });
+      const r = await back(s.flow, s.p.get('state')!);
+      const done = await call('POST', '/v1/auth/oauth/finish', { [F]: r.cookies[F]! }, { handle: `o_${++n}`, country: 'IN', adult: true, terms: 1 });
+      expect([sub, (await call('GET', '/v1/me', { [S]: done.cookies[S]! })).body.fresh]).toEqual([sub, fresh]);
+    }
+  });
   it.each([
     ['wrong state', {}, 'bad'], ['wrong nonce', { claims: { sub: 'a', nonce: 'zz' } }, ''], ['wrong key', { key: 'bad' }, ''], ['wrong audience', { aud: 'other' }, ''],
     ['wrong verifier', { challenge: 'zz' }, ''], ['no subject', { claims: {} }, ''],

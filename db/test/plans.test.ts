@@ -121,7 +121,7 @@ describe('query plans at scale', () => {
         expect(new Set(rels).size, `${name} reads one partition: ${[...new Set(rels)]}`).toBeLessThanOrEqual(1);
       }
     }
-  });
+  }, 30_000); // 120,000 rows through their triggers and indexes: 5 s, the default, was too little on a busy Mac
   /* Slice 6 review, nit n4: one security-log write's cost, as the server's role makes it, on a table of 120,000 events
      (the test above). 0015 read pg_catalog.pg_settings on every write (0.89 ms a call, measured 2026-12-13); 0016
      reads current_setting(). Measured over 500 writes in one transaction, each a statement of its own as the server's

@@ -22,6 +22,9 @@ describe('mutation shards dealt by measured cost', () => {
   it('spreads the costly ones, which a deal by position would put together', () => {
     const bugs = Array.from({ length: 8 }, (_, i) => bug('a.ts', `t${i}`)), costs = costed(bugs, [90, 10, 90, 10, 90, 10, 90, 10]);
     expect(deal(bugs, 2, costs).map((s) => s.reduce((a, m) => a + costOf(m, costs), 0))).toEqual([200, 200]);
+    // The costliest first, each to the shard with the least so far: 5 | 4, then 3s. By count alone it would be 7 and 11.
+    const some = [3, 3, 3, 4, 5], bs = some.map((_, i) => bug('b.ts', `u${i}`)), cs = costed(bs, some);
+    expect(deal(bs, 2, cs).map((s) => s.reduce((a, m) => a + costOf(m, cs), 0)).sort()).toEqual([10, 8]);
   });
   it('costs a new planted bug as its file, else its kind, else a default; an edited one is measured afresh', () => {
     const a = bug('a.ts', 'one'), costs = costed([a, bug('a.ts', 'two'), bug('apps/mobile/b.ts', 'p'), bug('a.ts', 'w', 'web test')], [20, 40, 9, 80]);

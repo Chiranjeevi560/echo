@@ -18,5 +18,6 @@
   "0014_detection_hold_back.sql": "d4cf820894b8c100d7309443083e86dbd1e9adfa6b2df1fbdd7f8709bfffe9f0",
   "0015_record_commit_bound.sql": "58fe6a156f4331bf58ff50575923bb7a927bec9b801f1476356536e18b132ec5",
   "0016_record_timeout_cheap.sql": "8b764a5c7af4009daf85fa304ccf096fbc63bed33fe0065019722c5be0873b5e",
-  "0017_scan_findings.sql": "7ee14f0ad35098a6471f30eb0dd86385cde9c09bd793d9374d1fb9697475871d"
+  "0017_scan_findings.sql": "7ee14f0ad35098a6471f30eb0dd86385cde9c09bd793d9374d1fb9697475871d",
+  "0018_worker_notes.sql": "cfa6942970b5ad471971878d7b19fcb7f03d129abacbb1a6fafc6999d982497c"
 }

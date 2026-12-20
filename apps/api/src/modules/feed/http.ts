@@ -122,7 +122,7 @@ export function feedRoutes(app: FastifyInstance, { now = () => new Date(), ...de
     const beat = setInterval(() => { void turn(live).then((ok) => { if (ok) res.write(': ping\n\n'); }).catch(() => stop.abort()); }, deps.streamBeatMs ?? 25_000);
     const limit = setTimeout(() => stop.abort(), 15 * 60_000); // clients reconnect with Last-Event-ID
     req.raw.on('close', () => stop.abort());
-    stop.signal.addEventListener('abort', () => { clearInterval(beat); clearTimeout(limit); res.end(); setTimeout(() => res.destroy(), 10_000).unref(); total--; const n = (open.get(uid) ?? 1) - 1; if (n) open.set(uid, n); else open.delete(uid); }, { once: true });
+    stop.signal.addEventListener('abort', () => { clearInterval(beat); clearTimeout(limit); res.end(); setTimeout(() => res.destroy(), deps.streamCutMs ?? 10_000).unref(); total--; const n = (open.get(uid) ?? 1) - 1; if (n) open.set(uid, n); else open.delete(uid); }, { once: true });
     void db.listen('thread_messages', (p) => { if ((JSON.parse(p) as { entity_id: number }).entity_id === entity) send(); }, stop.signal).catch(() => stop.abort());
   });
   app.post<{ Params: { id: number }; Body: { body: string } }>('/v1/threads/:id', { config: { rate: 'message' }, schema: { params: idParam, body: body(['body'], { body: { type: 'string', minLength: 1, maxLength: 300 } }) } }, async (req) => run(req, async (c, uid) => {

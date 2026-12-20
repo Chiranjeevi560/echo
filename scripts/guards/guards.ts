@@ -212,6 +212,13 @@ function ghRefusal(words: string[]): string | null {
   if (args.includes('merge') && args.includes('pr') && args.some((a) => long(a, '--admin') || long(a, '--auto'))) return 'gh pr merge --admin or --auto is refused: a pull request is merged by hand once every required check is green (ADR 0031)';
   const writes = args.some((a, i) => (/^(-X|--method)$/.test(args[i - 1] ?? '') && a.toUpperCase() !== 'GET') || (/^(-X|--method=)./.test(a) && !/GET$/i.test(a)) || /^(-[fF]|--field|--raw-field|--input)/.test(a));
   if (args[0] === 'api' && writes && args.some((a) => /(^|\/)(rulesets|protection|actions\/permissions)(\/|$|\?)/.test(a))) return 'changing the rules of the default branch through gh api is refused: the ruleset is a reviewed file (ADR 0031)';
+  if (args[0] === 'api' && writes && args.some((a) => /(^|\/)(pulls\/\d+\/merge|merges)($|\?)/.test(a))) return 'merging through gh api is refused: use gh pr merge, once every required check is green (ADR 0031)';
+  // One GraphQL address reads and writes alike, so the query decides: a mutation, or one this cannot see (a file, standard
+  // input, no query at all), can change a ruleset or turn on auto-merge (review of slice 7, S7-L6).
+  if (args[0] === 'api' && args.some((a) => /^(\/|https:\/\/api\.github\.com\/)?graphql$/.test(a))) {
+    const query = args.map((a) => /^(?:-[fF]|--(?:raw-)?field=)?query=(.*)$/s.exec(a)?.[1]).find((q) => q !== undefined);
+    if (query === undefined || /^[@$`]/.test(query) || /\bmutation\b/i.test(query) || args.some((a) => /^--input/.test(a))) return 'a gh api graphql call that writes, or whose query cannot be read here, is refused: it can change a ruleset or merge (ADR 0031)';
+  }
   return null;
 }
 

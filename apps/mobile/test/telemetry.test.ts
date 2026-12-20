@@ -20,6 +20,19 @@ it('a batch that fails is sent again in the same session', async () => {
   expect(sent).toEqual([{ auth: 'Bearer a', n: 1 }, { auth: 'Bearer a', n: 1 }]);
   setTelemetry(false);
 });
+it('what waits is sent within ten seconds, and again while it fails; with nothing waiting no timer runs (S7-L9)', async () => {
+  jest.useFakeTimers();
+  try {
+    await signIn('a'); expect(jest.getTimerCount()).toBe(0);
+    answer = async () => { throw new Error('offline'); };
+    track({ type: 'TAP', surface: 'log' }); expect(jest.getTimerCount()).toBe(1);
+    await jest.advanceTimersByTimeAsync(10_000); expect([sent.length, jest.getTimerCount()]).toEqual([1, 1]);
+    answer = ok;
+    await jest.advanceTimersByTimeAsync(10_000); expect([sent.length, jest.getTimerCount()]).toEqual([2, 0]);
+    await jest.advanceTimersByTimeAsync(60_000); expect(sent.length).toBe(2);
+    track({ type: 'TAP', surface: 'log' }); setTelemetry(false); expect(jest.getTimerCount()).toBe(0);
+  } finally { jest.useRealTimers(); }
+});
 it('a batch that fails after the next person signed in is dropped', async () => {
   await signIn('a'); track({ type: 'TAP', surface: 'log' });
   let fail: (e: Error) => void = () => undefined;

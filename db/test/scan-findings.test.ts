@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type pg from 'pg';
 import { asUser } from '../../apps/api/src/infrastructure/adapters/postgres/database.ts';
 import { memoryPush } from '../../apps/api/src/infrastructure/adapters/memory/index.ts';
-import { deliverOutbox } from '../../apps/api/src/infrastructure/adapters/postgres/worker.ts';
+import { deliverOutbox, runOneJob } from '../../apps/api/src/infrastructure/adapters/postgres/worker.ts';
 import type { PushMessage, PushResult } from '../../apps/api/src/application/ports.ts';
 import { startPg, untilBlocked } from './pg.ts';
 
@@ -116,6 +116,17 @@ describe('21 and 46: one phone that fails does not repeat everyone else\'s push'
     const r = (await owner.query('SELECT attempts, delivered_at IS NOT NULL closed, last_error FROM app.outbox_events WHERE outbox_id = $1', [id])).rows[0];
     expect(r).toEqual({ attempts: 24, closed: true, last_error: 'push failed for some recipients' });
   });
+  it('a push refused for what it is closes its event in one pass, says so without the token, and keeps the phone; a phone that is gone is dropped (S7-L3)', async () => {
+    await owner.query('UPDATE app.outbox_events SET delivered_at = now() WHERE delivered_at IS NULL');
+    const a = await mk(), b = await mk(), c = await mk(), lines: object[] = [], tally = { answered: 0, refused: 0 };
+    await add(a.id, b.handle); await add(a.id, c.handle); await phone(b.id, token('toobig')); await phone(c.id, token('gonephone'));
+    const id = await card(a.id);
+    const port = { async send(ms: readonly PushMessage[]): Promise<PushResult[]> { return ms.map((m) => ({ ok: false, reason: m.token === token('toobig') ? 'REFUSED' : 'INVALID_TOKEN' })); } };
+    expect(await deliverOutbox(api, port, { info: () => undefined, error: (o) => { lines.push(o); } }, undefined, tally)).toBe(1);
+    expect((await owner.query('SELECT attempts, delivered_at IS NOT NULL closed, last_error FROM app.outbox_events WHERE outbox_id = $1', [id])).rows[0]).toEqual({ attempts: 1, closed: true, last_error: 'refused by the push service: 1 of 2' });
+    expect([lines, tally]).toEqual([[{ outbox: String(id), topic: 'CARD_PUBLISHED', refused: 1, of: 2 }], { answered: 2, refused: 1 }]);
+    expect((await owner.query('SELECT token FROM app.push_tokens WHERE user_id = ANY ($1::bigint[])', [[b.id, c.id]])).rows).toEqual([{ token: token('toobig') }]);
+  });
   it('11: one run drains the whole queue, several events at a time', async () => {
     await owner.query('UPDATE app.outbox_events SET delivered_at = now() WHERE delivered_at IS NULL');
     const a = await mk(), b = await mk();
@@ -145,8 +156,52 @@ describe('30: the shared catalogue forgets what nothing refers to', () => {
   });
   it('walks a catalogue bigger than one page, then starts again', async () => {
     await owner.query("INSERT INTO app.cultural_entities (domain, slug, canonical_url, created_at) SELECT 'MUSIC', 'page/' || i, 'https://x.example/p', now() - interval '2 days' FROM generate_series(1, 4500) i");
-    for (let i = 0; i < 4; i++) await api.query("SELECT app.run_job('PURGE_ENTITIES')");
-    expect((await owner.query("SELECT count(*)::int n FROM app.cultural_entities WHERE slug LIKE 'page/%'")).rows[0].n).toBe(0);
+    const left = async () => (await owner.query("SELECT count(*)::int n FROM app.cultural_entities WHERE slug LIKE 'page/%'")).rows[0].n as number, cursor = async () => Number((await owner.query("SELECT cursor FROM app.jobs WHERE name = 'PURGE_ENTITIES'")).rows[0].cursor);
+    await owner.query("UPDATE app.jobs SET cursor = 0 WHERE name = 'PURGE_ENTITIES'");
+    await owner.query("UPDATE app.jobs SET next_run = now() + interval '1 day' WHERE name <> 'PURGE_ENTITIES'");
+    await owner.query("UPDATE app.jobs SET next_run = now() WHERE name = 'PURGE_ENTITIES'");
+    // While a page is mostly deletions the job is due again at once (S7-L5); after the last page it waits its minute.
+    const ran: (string | null)[] = [];
+    for (let i = 0; i < 4; i++) ran.push(await runOneJob(api));
+    expect([ran, await left(), await cursor()]).toEqual([['PURGE_ENTITIES', 'PURGE_ENTITIES', 'PURGE_ENTITIES', null], 0, 0]);
+    // It starts again: an entry behind where it had got to goes in the next round.
+    await owner.query("INSERT INTO app.cultural_entities (entity_id, domain, slug, canonical_url, created_at) OVERRIDING SYSTEM VALUE VALUES (1, 'MUSIC', 'page/first', 'https://x.example/p', now() - interval '2 days')");
+    await api.query("SELECT app.run_job('PURGE_ENTITIES')");
+    expect(await left()).toBe(0);
+  });
+  it('an entry that anything at all refers to stays, and every such reference is found through an index', async () => {
+    const a = await mk(), e: number[] = [], REFS = ["INSERT INTO app.captures (user_id, entity_id, proof, title, intensity, sensitive, source, captured_at) VALUES ($1,$2,'LOGGED','t',1,false,'APP',now())",
+      "INSERT INTO app.draft_inbox (user_id, entity_id, draft_day, slot, anomaly_type, anomaly_score, proof, title, explanation) VALUES ($1,$2,current_date + 2,1,'HABIT_BREAK',1,'LOGGED','t','{}')",
+      'INSERT INTO app.draft_seen (user_id, draft_day, entity_id) VALUES ($1,current_date,$2)',
+      "INSERT INTO app.published_cards (user_id, entity_id, publish_day, title, proof, anomaly_type, anomaly_score, explanation, theme) VALUES ($1,$2,current_date,'t','LOGGED','HABIT_BREAK',1,'{}','rings')",
+      "INSERT INTO app.thread_messages (entity_id, user_id, body) VALUES ($2,$1,'hi')",
+      "INSERT INTO app.user_behavior_events (user_id, event_id, type, surface, source, entity_id, sensitive, ads_eligible, occurred_at) VALUES ($1,gen_random_uuid(),'TAP','feed','APP',$2,false,false,now())"];
+    await owner.query('INSERT INTO app.publish_days VALUES ($1, current_date)', [a.id]);
+    for (const [i, sql] of REFS.entries()) { e.push(await entity(a.id, `ref/${i}`)); await owner.query(sql, [a.id, e[i]]); }
+    await owner.query("UPDATE app.cultural_entities SET created_at = now() - interval '2 days' WHERE entity_id = ANY ($1::bigint[])", [e]);
+    await owner.query("UPDATE app.jobs SET cursor = 0 WHERE name = 'PURGE_ENTITIES'");
+    await api.query("SELECT app.run_job('PURGE_ENTITIES')"); // and it does not fail on a foreign key
+    expect((await owner.query('SELECT count(*)::int n FROM app.cultural_entities WHERE entity_id = ANY ($1::bigint[])', [e])).rows[0].n).toBe(REFS.length);
+    const keys = (await owner.query(`SELECT c.conrelid::regclass::text t, EXISTS (SELECT 1 FROM pg_index i WHERE i.indrelid = c.conrelid AND i.indisvalid AND i.indkey[0] = c.conkey[1]) indexed
+      FROM pg_constraint c WHERE c.contype = 'f' AND c.confrelid = 'app.cultural_entities'::regclass AND c.conparentid = 0 ORDER BY 1`)).rows as { t: string; indexed: boolean }[];
+    expect(keys.length).toBe(REFS.length); // a new reference must join app.entity_used, and this list
+    expect(keys.filter((k) => !k.indexed)).toEqual([]);
+  });
+  it('a capture saved while the job is judging its entry keeps it, and the job does not fail', async () => {
+    const a = await mk(), e = await entity(a.id, 'gc/judged');
+    await owner.query("UPDATE app.cultural_entities SET created_at = now() - interval '2 days' WHERE entity_id = $1", [e]);
+    await owner.query("UPDATE app.jobs SET cursor = 0 WHERE name = 'PURGE_ENTITIES'");
+    const hold = await owner.connect();
+    try {
+      // The job has read the captures and found none; it waits on the next table, inside its first statement.
+      await hold.query('BEGIN'); await hold.query('LOCK TABLE app.thread_messages IN ACCESS EXCLUSIVE MODE');
+      const job = api.query("SELECT app.run_job('PURGE_ENTITIES')").then(() => 'ran', (x: Error) => x.message);
+      await untilBlocked(owner);
+      await asUser(api, a.id, (c) => c.query("INSERT INTO app.captures (user_id, entity_id, proof, title, intensity, sensitive, source, captured_at) VALUES ($1,app.upsert_entity('MUSIC','gc/judged','https://x.example/a'),'LOGGED','t',1,false,'APP',app.clock())", [a.id]));
+      await hold.query('ROLLBACK');
+      expect(await job).toBe('ran');
+    } finally { hold.release(); }
+    expect((await owner.query('SELECT 1 FROM app.cultural_entities WHERE entity_id = $1', [e])).rowCount).toBe(1);
   });
   it('a capture made while the job runs keeps its entry, and an entry deleted meanwhile is made again', async () => {
     const a = await mk(), e = await entity(a.id, 'gc/race');

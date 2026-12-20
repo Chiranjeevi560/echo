@@ -79,7 +79,7 @@ describe('the rules (ADR 0031)', () => {
     expect(refusal('git switch --discard-changes main', ctx())).toBeNull(); // nothing to lose
   });
   it('refuses a prefix written as a path, and env -S inside a cluster of flags (slice 6 recheck 2, nit 1)', () => {
-    for (const cmd of ['/usr/bin/env git stash', "/usr/bin/env -S 'git stash'", "env -vS 'git stash'", "env -iS 'git stash'", "env -iS'git stash'", "/usr/bin/sudo -u me /usr/bin/env -i git stash"])
+    for (const cmd of ['/usr/bin/env git stash', "/usr/bin/env -S 'git stash'", "env -vS 'git stash'", "env -iS 'git stash'", "env -iS'git stash'", "/usr/bin/sudo -u me /usr/bin/env -i git stash", "env -iS 'nice -n 5' git stash", "env -S 'nice -n 5' git stash"])
       expect([cmd, refusal(cmd, ctx())]).toEqual([cmd, expect.stringMatching(/^git stash is refused/)]);
     for (const cmd of ['/usr/bin/env git status', "env -vS 'git status'", '/usr/bin/env node scripts/check.ts'])
       expect([cmd, refusal(cmd, ctx())]).toEqual([cmd, null]);
@@ -96,9 +96,12 @@ describe('the rules (ADR 0031)', () => {
   });
   it('refuses a merge past the required checks, and a change to the rules that require them (scan candidate 42)', () => {
     for (const cmd of ['gh pr merge 11 --admin', 'gh pr merge 11 --merge --auto', 'gh api -X PUT repos/o/r/rulesets/1 -f enforcement=disabled', 'gh api repos/o/r/rulesets/1 --method DELETE', 'gh api repos/o/r/rulesets --input -',
-      'gh api --method=DELETE repos/o/r/branches/main/protection', 'sudo gh api -XDELETE repos/o/r/rulesets/1', 'gh api -X PUT repos/o/r/actions/permissions/workflow -F x=true'])
+      'gh api --method=DELETE repos/o/r/branches/main/protection', 'sudo gh api -XDELETE repos/o/r/rulesets/1', 'gh api -X PUT repos/o/r/actions/permissions/workflow -F x=true',
+      'gh api -X PUT repos/o/r/pulls/15/merge', 'gh api --method=PUT /repos/o/r/pulls/15/merge -f merge_method=merge', 'gh api repos/o/r/merges -f base=main -f head=x', // S7-L6
+      "gh api graphql -f query='mutation { enablePullRequestAutoMerge(input: {pullRequestId: \"x\"}) { clientMutationId } }'", "gh api /graphql --raw-field query='mutation M { updateRepositoryRuleset }'", "gh api graphql --field=query='MUTATION { x }'", "gh api graphql -fquery='mutation { x }'",
+      'gh api graphql -F query=@q.graphql', 'gh api graphql --input q.json', 'gh api graphql', 'gh api graphql -f query="$Q"', "gh api https://api.github.com/graphql -f query='mutation { x }'"])
       expect([cmd, refusal(cmd, ctx())]).toEqual([cmd, expect.stringMatching(/refused/)]);
-    for (const cmd of ['gh pr merge 11 --merge', 'gh api repos/o/r/rulesets', 'gh api repos/o/r/rulesets/1 --jq .rules', 'gh api -X GET repos/o/r/rulesets', 'gh pr view 11', 'gh api repos/o/r/issues -f title=x'])
+    for (const cmd of ['gh pr merge 11 --merge', 'gh api repos/o/r/rulesets', 'gh api repos/o/r/rulesets/1 --jq .rules', 'gh api -X GET repos/o/r/rulesets', 'gh pr view 11', 'gh api repos/o/r/issues -f title=x', 'gh api repos/o/r/pulls/15/merge', "gh api graphql -f query='query($n: Int!) { viewer { login } }' -F n=15"])
       expect([cmd, refusal(cmd, ctx())]).toEqual([cmd, null]);
   });
   it('splits a command line into its simple commands, quotes honoured', () => {

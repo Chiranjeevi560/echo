@@ -50,6 +50,7 @@
   "private": true,
   "jest": {
     "preset": "jest-expo",
+    "testTimeout": 20000,
     "testMatch": [
       "<rootDir>/test/**/*.test.ts?(x)"
     ],

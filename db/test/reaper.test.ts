@@ -14,7 +14,7 @@ const gone = async (pid: number) => { for (let i = 0; i < 200 && alive(pid); i++
 const kill = (pid?: number) => { if (pid && alive(pid)) try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ } };
 /** Starts a node script and resolves with its first JSON line, plus a promise of how it ends. */
 function start(args: string[], env: NodeJS.ProcessEnv = {}) {
-  const c = spawn('node', args, { env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const c = spawn('node', ['--import', new URL('./fixtures/with-parent.ts', import.meta.url).href, ...args], { env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
   let out = '';
   const ended = new Promise<{ code: number | null }>((r) => c.on('close', (code) => r({ code })));
   const ready = new Promise<Record<string, number | string>>((resolve, reject) => {

@@ -6,7 +6,7 @@ import { DevSignIn } from '../src/DevSignIn';
 import { RecoverySignIn } from '../src/Recovery';
 import { ReportSheet, type Ctx } from '../src/screens';
 import { DOMAIN } from '../src/theme';
-import { Btn, Card, ToastHost } from '../src/ui';
+import { Btn, Card, ToastHost, useToast } from '../src/ui';
 
 // The swipe deck needs Reanimated's native engine, which Jest cannot load; it is covered by the flow tests.
 jest.mock('../src/SwipeCard', () => ({ SwipeCard: () => null }));
@@ -15,6 +15,19 @@ jest.mock('../src/api', () => ({ api: jest.fn().mockResolvedValue({}), track: je
 const { api } = require('../src/api') as { api: jest.Mock };
 const wrap = (ui: React.ReactElement) => render(<SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, left: 0, right: 0, bottom: 0 } }}><ToastHost>{ui}</ToastHost></SafeAreaProvider>);
 
+describe('Toast', () => {
+  it('leaves no timer behind when the app goes away while it shows', async () => {
+    const Say = () => { const toast = useToast(); return <Btn label="Say" onPress={() => toast('Saved')} />; };
+    const stop = jest.spyOn(globalThis, 'clearTimeout'), begin = jest.spyOn(globalThis, 'setTimeout');
+    const view = await wrap(<Say />);
+    await fireEvent.press(screen.getByText('Say'));
+    expect(screen.getByText('Saved')).toBeTruthy();
+    const timer = begin.mock.results[begin.mock.calls.findIndex((c) => c[1] === 4000)]!.value as unknown;
+    stop.mockClear(); await view.unmount();
+    expect(stop.mock.calls.map((c) => c[0])).toContain(timer);
+    stop.mockRestore(); begin.mockRestore();
+  });
+});
 describe('Card', () => {
   const c = { title: 'Husn', domain: 'MUSIC', proof: 'VERIFIED', explanation: { count: 7, usual: 1, unit: 'plays' }, take: 'on loop' };
   it('reads as one sentence to screen readers', async () => {

@@ -81,6 +81,7 @@ describe('each required check is posted by exactly one job (slice 6 review, S6-L
     expect(extra(fmt)).toEqual(['.github/workflows/extra.yaml: a job\'s name is one this check cannot read']);
     // A matrix name with a second expression is refused too; a matrix name alone is still expanded.
     expect(jobNames("jobs:\n  m:\n    name: '${{ matrix.l }} ${{ github.ref }}'\n    strategy:\n      matrix:\n        l: [a]\n")).toEqual([null]);
+    for (const l of ['[]', 'null', '{ }']) expect([l, jobNames(`jobs:\n  m:\n    name: 'x \${{ matrix.l }}'\n    strategy:\n      matrix:\n        l: ${l}\n`)]).toEqual([l, [null]]); // a list with nothing in it posts nothing, so it is refused, not passed over
     expect(jobNames("jobs:\n  m:\n    name: 'x ${{ matrix.l }}'\n    strategy:\n      matrix:\n        l: [a, b]\n")).toEqual(['x a', 'x b']);
   });
   it('reads a workflow as GitHub does, whatever its YAML looks like, and refuses one it cannot read (slice 6 recheck 2, S6R2-L2)', () => {

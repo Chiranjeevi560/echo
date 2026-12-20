@@ -756,6 +756,32 @@ describe('the security log writer (re-review of slice 5, N-L3)', () => {
     expect(pages.reduce((n, p) => n + p.lost, 0)).toBe(log.stats().lost);
     expect(LOSS_PAGE_EVERY_MS).toBe(15 * 60_000);
   });
+  it('a loss page that never answers does not hold up a server that stops', async () => {
+    const hooks: Record<string, (...a: unknown[]) => Promise<void>> = {};
+    const fakeApp = { addHook: (n: string, f: (...a: unknown[]) => Promise<void>) => { hooks[n] = f; }, log: { error() {}, warn() {} } };
+    const k = localKms(), wrapped = (await k.newDataKey()).wrapped;
+    const db = { async query(sql: string) { if (sql.includes('security_day_key')) return { rows: [{ day: utcDay(new Date()), wrapped }] }; throw new Error('the database is down'); } };
+    const log = securityLog(fakeApp as never, db as never, k, undefined, MAX_REPEATS, { closeDeadlineMs: 20 });
+    let asked = 0;
+    log.onLoss(() => { asked++; return new Promise(() => undefined); });
+    await hooks.onResponse!({ id: 'l4', method: 'GET', routeOptions: { url: '/v1/feed' }, errorCode: null, plainHttp: false, securityOutcome: null, securityUser: null, session: null, ip: '10.0.0.1', headers: {}, log: fakeApp.log }, { statusCode: 500 });
+    expect(await Promise.race([hooks.onClose!().then(() => 'stopped'), new Promise((r) => setTimeout(() => r('still waiting'), 3000))])).toBe('stopped');
+    expect(asked).toBe(1);
+  });
+  it('a count that cannot be written is summed up as all it stood for, not as one', async () => {
+    const hooks: Record<string, (...a: unknown[]) => Promise<void>> = {}, sums: unknown[] = [];
+    const fakeLog = { error(o: { failed?: number }, m: string) { if (m.includes('summary')) sums.push(o.failed); }, warn() {} };
+    const fakeApp = { addHook: (n: string, f: (...a: unknown[]) => Promise<void>) => { hooks[n] = f; }, log: fakeLog };
+    const k = localKms(), wrapped = (await k.newDataKey()).wrapped;
+    const db = { async query(sql: string) { if (sql.includes('security_day_key')) return { rows: [{ day: utcDay(new Date()), wrapped }] }; throw new Error('the database is down'); } };
+    let t = Date.parse('2026-12-07T12:00:05Z');
+    const log = securityLog(fakeApp as never, db as never, k, () => t, MAX_REPEATS, { closeDeadlineMs: 20 });
+    // Seven refusals of one client in a minute: a first row, then one row that counts the other six.
+    for (let i = 0; i < 7; i++) await hooks.onResponse!({ id: 'l5', method: 'GET', routeOptions: { url: '/v1/me' }, errorCode: 'UNAUTHENTICATED', plainHttp: false, securityOutcome: null, securityUser: null, session: null, ip: '10.0.0.1', headers: {}, log: fakeLog }, { statusCode: 401 });
+    await log.idle(); t += 60_000;
+    await hooks.onClose!();
+    expect(sums).toEqual([7]);
+  });
   it('a released count row shed again is not counted as shed twice (slice 6 recheck, nit 2)', async () => {
     const hooks: Record<string, (...a: unknown[]) => Promise<void>> = {};
     const fakeApp = { addHook: (n: string, f: (...a: unknown[]) => Promise<void>) => { hooks[n] = f; }, log: { error() {}, warn() {} } };
