@@ -8,11 +8,11 @@ import { RUNNER_TESTS } from '../mutation-verdict.ts';
 import { ciJobs } from '../score-rules.ts';
 
 describe('the list of planted bugs', () => {
-  it('is spread over twenty shards, at most 52 bugs each', () => {
-    // Twenty since slice 7. The minutes themselves are gated by shardMetric (S6-L5). The count is printed whether or not
+  it('is spread over twenty-four shards, at most 52 bugs each', () => {
+    // Twenty-four since the recheck of slice 7, whose runner also confirms each catch (R-M1). The minutes themselves are gated by shardMetric (S6-L5). The count is printed whether or not
     // every entry is fresh; freshness is its own step of npm run check (mutations-fresh).
     const shards = ciJobs(readFileSync('.github/workflows/ci.yml', 'utf8')).filter((j) => j.startsWith('mutation'));
-    expect(shards).toEqual(Array.from({ length: 20 }, (_, i) => `mutation ${i + 1} of 20`));
+    expect(shards).toEqual(Array.from({ length: 24 }, (_, i) => `mutation ${i + 1} of 24`));
     const defined = Number(/(\d+) mutations defined/.exec(spawnSync('node', ['db/test/mutate.ts'], { env: { ...process.env, MUTATE_DRY: '1' }, encoding: 'utf8' }).stdout)![1]);
     expect(Math.ceil(defined / shards.length), `${defined} planted bugs over ${shards.length} shards`).toBeLessThanOrEqual(52);
   });

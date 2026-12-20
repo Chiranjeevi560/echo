@@ -52,7 +52,7 @@ describe('each required check is posted by exactly one job (slice 6 review, S6-L
     const w = WORKFLOWS();
     expect(requiredCheckErrors(required, w)).toEqual([]);
     expect(jobNames(w['.github/workflows/codeql.yml']!)).toEqual(['Analyze (actions)', 'Analyze (javascript-typescript)']);
-    expect(jobNames(w['.github/workflows/ci.yml']!)).toEqual(expect.arrayContaining(['check', 'mutation 20 of 20', 'database in IST', 'codeql-gate', 'scorecard']));
+    expect(jobNames(w['.github/workflows/ci.yml']!)).toEqual(expect.arrayContaining(['check', 'mutation 24 of 24', 'database in IST', 'codeql-gate', 'scorecard']));
   });
   it('refuses a second workflow that posts a required check, by job id, by name, or through a matrix; and a job name it cannot read', () => {
     const w = WORKFLOWS(), extra = (src: string) => requiredCheckErrors(required, { ...w, '.github/workflows/extra.yml': `on: pull_request\njobs:\n${src}` });
