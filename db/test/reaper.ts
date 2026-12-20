@@ -175,11 +175,12 @@ export async function tryMutant<T>(root: string, file: string, original: string,
   }
 }
 
+let myStart: string | undefined;
 /** Takes a leftover root for this process to sweep, and returns its claim; null when another has it. Two runners that start
  *  together would otherwise delete under each other's feet (recheck of slice 7, nit 4). A claim whose sweeper died is never
  *  deleted: the next number is taken instead, and the system lets only one process create each file. */
 export function claim(root: string): string | null {
-  const me = JSON.stringify({ pid: process.pid, started: startedAt(process.pid) });
+  const me = JSON.stringify({ pid: process.pid, started: (myStart ??= startedAt(process.pid)) });
   for (let n = 0; ; n++) {
     const file = join(root, `sweeper-${n}.json`);
     try { writeFileSync(file, me, { flag: 'wx' }); return file; } catch { /* taken, or the root is gone */ }
@@ -209,7 +210,10 @@ export function sweepStale(dir = tmpdir()): { swept: string[]; restored: string[
     if (r === 'restored') out.restored.push(journal!.file);
     reap(root);
     if (r === 'edited') { rmSync(mine, { force: true }); out.kept.push(root); continue; }
-    rmSync(root, { recursive: true, force: true });
+    // Out of the sweep's sight in one step: a root half deleted has lost its claims, so another sweeper would take it.
+    const gone = join(dir, `gone-${basename(root)}`);
+    renameSync(root, gone);
+    rmSync(gone, { recursive: true, force: true });
     out.swept.push(root);
   }
   if (out.restored.length || out.kept.length) {

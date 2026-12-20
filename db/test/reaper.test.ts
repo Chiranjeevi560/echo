@@ -282,10 +282,10 @@ describe('two sweeps at once (recheck of slice 7, nit 4)', () => {
     } finally { rmSync(base, { recursive: true, force: true }); }
   }, 30_000);
   it('runners that start together sweep each leftover root once, and none of them fails', async () => {
-    const base = mkdtempSync(join(tmpdir(), 'er-base-')), roots = Array.from({ length: 12 }, () => mkdtempSync(join(base, 'er-')));
+    const base = mkdtempSync(join(tmpdir(), 'er-base-')), roots = Array.from({ length: 150 }, () => mkdtempSync(join(base, 'er-')));
     const script = `import { sweepStale } from ${JSON.stringify(new URL('./reaper.ts', import.meta.url).pathname)}; while (Date.now() < Number(process.env.AT)); console.log(JSON.stringify(sweepStale(${JSON.stringify(base)})));`;
     try {
-      for (const r of roots) { writeFileSync(join(r, 'owner.json'), JSON.stringify({ pid: 999_999, started: 'x' })); for (let i = 0; i < 20; i++) mkdirSync(join(r, `echopg-${i}`, 'd'), { recursive: true }); }
+      for (const r of roots) { writeFileSync(join(r, 'owner.json'), JSON.stringify({ pid: 999_999, started: 'x' })); for (let i = 0; i < 3; i++) mkdirSync(join(r, `echopg-${i}`, 'd'), { recursive: true }); }
       const at = String(Date.now() + 1500), all = Array.from({ length: 4 }, () => start(['--input-type=module', '-e', script], { AT: at }));
       const swept = (await Promise.all(all.map((s) => s.ready))).flatMap((r) => r.swept as unknown as string[]);
       expect(swept.sort()).toEqual(roots.sort());
