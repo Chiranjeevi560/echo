@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { STEPS } from '../check-steps.ts';
-import { CALL_TIMEOUT_MS, claudeHook, commands, HOOKS_PATH, onActions, refusal, secretFiles, type Ctx } from '../guards/guards.ts';
+import { CALL_TIMEOUT_MS, CLAUDE_HOOK, claudeHook, commands, HOOKS_PATH, onActions, refusal, secretFiles, sh, type Ctx } from '../guards/guards.ts';
 
 const ctx = (o: Partial<Ctx> & { dirtyFiles?: string[] } = {}): Ctx => ({
   dirty: (paths) => (o.dirtyFiles ?? []).filter((f) => !paths.length || paths.some((p) => f === p || f.startsWith(`${p.replace(/\/$/, '')}/`))),
@@ -104,6 +104,36 @@ describe('the rules (ADR 0031)', () => {
     for (const cmd of ['gh pr merge 11 --merge', 'gh api repos/o/r/rulesets', 'gh api repos/o/r/rulesets/1 --jq .rules', 'gh api -X GET repos/o/r/rulesets', 'gh pr view 11', 'gh api repos/o/r/issues -f title=x', 'gh api repos/o/r/pulls/15/merge', "gh api graphql -f query='query($n: Int!) { viewer { login } }' -F n=15"])
       expect([cmd, refusal(cmd, ctx())]).toEqual([cmd, null]);
   });
+  it('refuses the ordinary shell forms round a command: keywords, wrappers, redirections, find, and text handed to a shell (R-L1)', () => {
+    for (const cmd of ['if ! git diff --quiet; then git stash; fi', 'if git stash; then :; fi', '{ git stash; }', '! git stash', 'while true; do git stash; done', 'until git stash; do :; done', 'if x; then :; elif git stash; then :; fi', 'if x; then :; else git stash; fi', 'while git stash; do :; done', 'f() { git stash; }', 'function f { git stash; }', 'coproc git stash', 'if timeout 5 git stash; then :; fi',
+      'timeout 60 git stash', 'timeout -k 5 -s KILL 1.5m git stash', 'gtimeout 9 git stash', 'caffeinate -i git stash', 'caffeinate -t 60 git stash', 'nice -n 5 time -p git stash', 'setsid git stash', 'watch -n 5 git stash', 'exec -a x git stash', 'timeout 5 bash -c "git stash"', 'timeout 5 eval git stash',
+      '2>/dev/null git stash', '>/tmp/x git stash', '&>/tmp/x git stash', 'git 2>/dev/null stash', 'git stash 2>&1', 'git stash >| /tmp/x', '<&3 git stash', '{fd}>/tmp/x git stash',
+      'find . -exec git stash ;', 'find . -name x -execdir git stash \\; -print', 'find . -exec git status {} + -exec git stash ;', "find . -exec sh -c 'git stash' ;", 'bash <<< "git stash"', "/bin/sh <<<'git stash'", 'sudo bash -s <<< "git stash"', 'bash <<EOF\ngit stash\nEOF'])
+      expect([cmd, refusal(cmd, ctx())]).toEqual([cmd, expect.stringMatching(/^git stash is refused/)]);
+    for (const [cmd, why] of [['while true; do git add -A; done', /by name/], ['timeout 60 git push --force', /forced/], ['caffeinate -i git push --force', /forced/]] as const) expect([cmd, refusal(cmd, ctx())]).toEqual([cmd, expect.stringMatching(why)]);
+    // Ordinary use of the same forms passes.
+    for (const cmd of ['if ! git diff --quiet; then echo changed; fi', 'for f in git stash; do echo "$f"; done', '{ git status; } 2>&1 | tail -3', 'timeout 60 npm test', 'caffeinate -i npm run check', 'git log -1 2>/dev/null', 'git add a.ts > /tmp/x', 'echo hi > out.txt 2>&1', 'cat <<< "git stash"', 'git log < stash', 'find . -name "*.ts" -exec grep -l git {} ;', 'find . -name stash',
+      'echo if git stash', 'echo 2 git stash', 'diff <(git log -1) <(git log -2)', 'bash <<< "git status"', 'sort < a > b && git status'])
+      expect([cmd, refusal(cmd, ctx())]).toEqual([cmd, null]);
+  });
+  it('refuses a GitHub write it cannot read, one that moves a branch, a gh alias, and curl in place of gh (R-L1)', () => {
+    for (const cmd of ['gh api -X PUT repos/o/r/pulls/$PR/merge', 'gh api -X PUT "repos/o/r/pulls/${PR}/merge"', 'gh api -X PUT repos/o/r/pulls/$(cat n)/merge', 'gh api -X PUT `cat path`', 'gh api "$P" -f a=b', 'gh api -X PUT repos/o/r/pulls/15/m%65rge', 'gh api -X PUT "repos/o/r/pulls/15/merge?x=1"',
+      "gh api 'graphql?x=1' -f query='mutation{x}'", "gh api -H 'A: b' 'https://api.github.com/graphql#x' -f query='mutation{x}'", 'gh api -X PATCH repos/o/r/git/refs/heads/main -f sha=x', 'gh api repos/o/r/git/refs -f ref=refs/heads/x -f sha=y', 'gh alias set m "pr merge --admin"', 'gh alias import -', 'timeout 9 gh pr merge 1 --admin',
+      'curl -X PUT https://api.github.com/repos/o/r/pulls/15/merge', 'curl -sd "{}" https://api.github.com/graphql', 'curl --json "{}" https://api.github.com/x', 'wget --method=PUT https://api.github.com/repos/o/r/pulls/15/merge'])
+      expect([cmd, refusal(cmd, ctx())]).toEqual([cmd, expect.stringMatching(/refused/)]);
+    for (const cmd of ['gh api repos/o/r/pulls/15/comments/7/replies -f body="$B"', 'gh api repos/$R/pulls/15', 'gh api "repos/o/r/pulls?state=open" --jq ".[].number"', 'gh api repos/o/r/git/refs/heads/main', 'gh api -q .merged repos/{owner}/{repo}/pulls/15', 'gh alias list', 'gh run view 1 --log | grep merge',
+      'curl -s https://api.github.com/repos/o/r', 'curl -X POST http://localhost:3000/v1/x -d "{}"'])
+      expect([cmd, refusal(cmd, ctx())]).toEqual([cmd, null]);
+  });
+  it('refuses replacing or deleting the guard\'s own files from the shell, and nothing else (R-L1)', () => {
+    for (const cmd of ["echo '{}' > .claude/settings.json", 'cat x >| ./.claude/settings.json', 'echo x >> scripts/guards/guards.ts', 'rm scripts/guards/guards.ts', 'rm -rf .claude', 'rm -r scripts', 'rm scripts/guards/*', 'rm -f scripts/g*/guards.??', `rm ${resolve('scripts/guards/guards.ts')}`, 'unlink scripts/hooks/pre-push',
+      'mv scripts/guards/guards.ts /tmp/x', 'mv scripts/guards /tmp', 'mv /tmp/x .claude/settings.json', 'cp /tmp/x .claude/settings.json', 'cp /tmp/settings.json .claude', 'echo x | tee .claude/settings.json', "sed -i '' s/a/b/ scripts/guards/guards.ts", 'sed --in-place s/a/b/ scripts/hooks/pre-push', 'truncate -s 0 scripts/hooks/pre-commit',
+      'git rm scripts/guards/guards.ts', 'git mv scripts/guards x', 'dd if=/dev/null of=.claude/settings.json', 'if true; then rm .git/echo-hooks/guards.mts; fi', 'find . -exec rm scripts/guards/guards.ts ;'])
+      expect([cmd, refusal(cmd, ctx())]).toEqual([cmd, expect.stringMatching(/it is the guard itself/)]);
+    for (const cmd of ['cat .claude/settings.json', 'cp .claude/settings.json /tmp/x', 'cp scripts/guards/guards.ts /tmp/x', 'cp /tmp/x .', 'mv /tmp/x scripts', 'dd if=.claude/settings.json of=/tmp/x', 'rm -rf dist', 'rm *.log', 'rm ""', 'rm scripts/test/x.ts', 'rm scripts/guards/old.ts', 'sed -n 1,5p scripts/guards/guards.ts', 'git add scripts/guards/guards.ts',
+      'node scripts/guards/guards.ts status > /tmp/x', 'echo x > scripts/guards.txt', 'git rm docs/a.md', 'echo rm scripts'])
+      expect([cmd, refusal(cmd, ctx())]).toEqual([cmd, null]);
+  });
   it('splits a command line into its simple commands, quotes honoured', () => {
     expect(commands(`a "b c" 'd;e' && f\\ g | h; i\n$(j k)`)).toEqual([['a', 'b c', 'd;e'], ['f g'], ['h'], ['i'], ['j', 'k']]);
     expect(commands("sh -c 'git add -A'")).toEqual([['sh', '-c', 'git add -A'], ['git', 'add', '-A']]);
@@ -132,6 +162,23 @@ describe('the Claude Code hook', () => {
     // Fails closed (S6-L2): input that is not a tool call is refused, never waved through.
     expect(spawnSync(process.execPath, ['scripts/guards/guards.ts', 'claude'], { input: 'not json', encoding: 'utf8' }).status).toBe(2);
   });
+  it('a guard that cannot start refuses: no file, a syntax error, an exit of its own (R-L2)', () => {
+    const at = mkdtempSync(join(tmpdir(), 'echo-hook-')), guard = join(at, 'scripts/guards/guards.ts');
+    const call = (command: string, dir = at) => spawnSync('sh', ['-c', CLAUDE_HOOK.command], { input: JSON.stringify({ tool_name: 'Bash', tool_input: { command } }), encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: dir } }).status;
+    try {
+      expect(call('git status')).toBe(2); // no file at all
+      mkdirSync(join(at, 'scripts/guards'), { recursive: true });
+      for (const broken of ['const = ;', 'process.exit(1);', "throw new Error('x');"]) { writeFileSync(guard, broken); expect([broken, call('git status')]).toEqual([broken, 2]); }
+      expect([call('git status', resolve('.')), call('git stash', resolve('.'))]).toEqual([0, 2]);
+    } finally { rmSync(at, { recursive: true, force: true }); }
+  });
+  it('judges every tool that runs a command, and refuses a git tool it cannot read (R-L2)', () => {
+    const call = (tool_name: string, tool_input: object = {}) => claudeHook(JSON.stringify({ tool_name, tool_input }), ctx()).code, asked = new RegExp(`^(?:${CLAUDE_HOOK.matcher})$`);
+    for (const tool of ['Bash', 'Monitor', 'mcp__terminal__run_in_terminal']) expect([tool, asked.test(tool), call(tool, { command: 'git stash' }), call(tool, { command: 'git status' }), call(tool, { command: 1 })]).toEqual([tool, true, 2, 0, 2]);
+    expect([call('Bash'), call('mcp__terminal__run_in_terminal'), call('Monitor', { ws: { url: 'wss://x.example' } })]).toEqual([2, 2, 0]);
+    for (const [tool, code] of [['mcp__gitkraken__git_stash', 2], ['mcp__plugin_gk_GitKraken__git_push', 2], ['mcp__x__git_add_or_commit', 2], ['mcp__x__git_checkout', 2], ['mcp__x__git_status', 0], ['mcp__x__git_log_or_diff', 0]] as const) expect([tool, asked.test(tool), call(tool)]).toEqual([tool, true, code]);
+    for (const tool of ['Read', 'Edit', 'mcp__terminal__read_terminal', 'mcp__claude-in-chrome__navigate']) expect([tool, asked.test(tool), call(tool)]).toEqual([tool, false, 0]);
+  });
   it('fails closed: an error while judging (git or gh failing or hanging) refuses the command, with the reason (slice 6 review, S6-L2)', () => {
     const broken = ctx({ ciRunning: () => { throw new Error('gh: unexpected token < in JSON'); } });
     const call = (command: string, c: Ctx) => claudeHook(JSON.stringify({ tool_name: 'Bash', tool_input: { command } }), c);
@@ -146,22 +193,23 @@ describe('the Claude Code hook', () => {
     expect(claudeHook(JSON.stringify({ tool_name: 'Read', tool_input: { file_path: 'x' } }), ctx())).toEqual({ code: 0 });
     // Every git and gh call has a deadline well inside Claude Code's 60 s for a hook.
     expect(CALL_TIMEOUT_MS).toBeLessThanOrEqual(20_000);
-    expect(readFileSync('scripts/guards/guards.ts', 'utf8')).toMatch(/execFileSync\(cmd, args, \{[^}]*timeout: CALL_TIMEOUT_MS/);
-  });
+    const began = performance.now();
+    expect(() => sh('sleep', ['10'], 100)).toThrow(/ETIMEDOUT/);
+    expect(performance.now() - began).toBeLessThan(5000);
+  }, 20_000);
 });
 
 describe('the git hooks, run in a scratch repository', () => {
-  let dir: string, bin: string, remote: string, before: number | null, installed: string;
+  let base: string, dir: string, bin: string, remote: string, before: number | null, installed: string;
   const env = (o: Record<string, string> = {}) => ({ ...process.env, PATH: `${bin}:${process.env.PATH}`, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.test', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.test', ...o });
   const git = (args: string[], o: Record<string, string> = {}) => spawnSync('git', args, { cwd: dir, encoding: 'utf8', env: env(o) });
   /** What npm run check asks, on a machine that is no CI runner. */
   const strict = (o: Record<string, string> = {}) => spawnSync(process.execPath, ['scripts/guards/guards.ts', 'status', '--strict'], { cwd: dir, encoding: 'utf8', env: env({ GITHUB_ACTIONS: '', RUNNER_OS: '', GITHUB_RUN_ID: '', ...o }) }).status;
   const fake = (name: string, body: string) => { writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`); chmodSync(join(bin, name), 0o755); };
   beforeAll(() => {
-    dir = mkdtempSync(join(tmpdir(), 'echo-hooks-')); bin = join(dir, '.bin'); remote = join(dir, '.remote.git');
-    mkdirSync(join(dir, 'repo')); mkdirSync(bin);
+    base = mkdtempSync(join(tmpdir(), 'echo-hooks-')); bin = join(base, '.bin'); remote = join(base, '.remote.git'); dir = join(base, 'repo');
+    mkdirSync(dir); mkdirSync(bin);
     execFileSync('git', ['init', '-q', '--bare', remote]);
-    dir = join(dir, 'repo');
     execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: dir });
     cpSync(resolve(HOOKS_PATH), join(dir, HOOKS_PATH), { recursive: true });
     cpSync(resolve('scripts/guards/guards.ts'), join(dir, 'scripts/guards/guards.ts'));
@@ -174,7 +222,7 @@ describe('the git hooks, run in a scratch repository', () => {
     fake('gh', 'if [ "$FAKE_GH" = down ]; then echo "HTTP 503" >&2; exit 1; fi\necho "${FAKE_GH:-[]}"');
     fake('npm', `echo "$@" > "${join(bin, 'npm.args')}"\nexit "\${FAKE_NPM:-0}"`);
   });
-  afterAll(() => { rmSync(join(dir, '..'), { recursive: true, force: true }); });
+  afterAll(() => { if (base) rmSync(base, { recursive: true, force: true }); });
   // Judged in a test, not while setting up: a setup that fails names no test, and the mutation runner believes only a test.
   it('a checkout without the hooks fails the strict check, though CI=true is set (nit n3), and installing them turns it green', () => {
     expect([before, installed, strict()]).toEqual([1, `git hooks: installed from ${HOOKS_PATH}\n`, 0]);

@@ -4,7 +4,7 @@
    from any checkout, and the tests can run it in a scratch repository.
 
    claude      Claude Code PreToolUse hook (.claude/settings.json): reads the tool call on stdin and refuses (exit 2)
-               a Bash command that breaks a rule below. Every other command passes untouched.
+               a shell command that breaks a rule below, and a git tool no rule can read. Every other call passes.
    pre-commit  git hook: refuses a staged file that holds secrets by its kind (.env, keys, keystores, local settings).
                scripts/hooks/pre-commit runs the gitleaks scan of the staged change first.
    pre-push    git hook: refuses a push while a CI run on the branch is queued or running (cancel-in-progress would
@@ -25,7 +25,7 @@
      When GitHub cannot be asked, the push is refused too (fail closed). */
 import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 /** Where the hooks are written and reviewed; git runs the installed copies (installedHooks). */
 export const HOOKS_PATH = 'scripts/hooks';
@@ -51,8 +51,22 @@ export interface Ctx {
 export function commands(line: string): string[][] {
   const out: string[][] = [];
   let words: string[] = [], word = '', quote: string | null = null, has = false, tick = false;
-  const end = () => { if (has) words.push(word); word = ''; has = false; };
-  const flush = () => { end(); if (words.length > 1 || (words.length && words[0] !== '$()')) out.push(words); words = []; };
+  // A redirection (2>/dev/null, <<< "text") is no word of the command, wherever it stands (R-L1). What is written to is
+  // judged as the argument of a command called ">", and text handed to a shell is a command line of its own.
+  let redirect = '', given: string[] = [];
+  const end = () => {
+    if (has) {
+      if (!redirect) words.push(word); else if (redirect === '<<<') given.push(word); else if (redirect.includes('>')) out.push(['>', word]);
+      redirect = '';
+    }
+    word = ''; has = false;
+  };
+  const flush = () => {
+    end(); redirect = '';
+    if (words.length > 1 || (words.length && words[0] !== '$()')) out.push(words);
+    if (SHELL.test(words[afterPrefixes(words)] ?? '')) out.push(...given.flatMap(commands));
+    words = []; given = [];
+  };
   // A command whose own name is a substitution ($(echo git) stash, `which git` push) keeps a stand-in for that name, so
   // what follows is read as its arguments, not as a command called "stash" (scan candidate 48).
   const named: boolean[] = [];
@@ -69,6 +83,11 @@ export function commands(line: string): string[][] {
     if (c === "'" || c === '"') { quote = c; has = true; continue; }
     if (c === '\\' && i + 1 < line.length) { word += line[++i]; has = true; continue; }
     if (c === ' ' || c === '\t') { end(); continue; }
+    const arrow = /^(?:&>>?|<<<|<<-?|<>|<&|>>|>&|>\||[<>])/.exec(line.slice(i, i + 3))?.[0];
+    if (arrow) {
+      if (/^(\d+|\{\w+\})$/.test(word)) { word = ''; has = false; } // the number of the file it opens: 2>
+      end(); redirect = arrow; i += arrow.length - 1; continue;
+    }
     if (c === '\n' || c === ';' || c === '|' || c === '&') { flush(); continue; }
     if (c === '$' && line[i + 1] === '(') { opens(); i++; continue; }
     if (c === '(') { flush(); named.push(false); continue; }
@@ -79,11 +98,19 @@ export function commands(line: string): string[][] {
   flush();
   // Open up sh -c / bash -lc / zsh -xc and eval, whose argument is itself a command line, behind any prefix (env -i,
   // sudo -u me), so a rule cannot be stepped round by wrapping (slice 6 review, S6-L1).
-  return out.flatMap((w) => {
+  const open = (w: string[]): string[][] => {
     const at = afterPrefixes(w);
-    const shell = /(^|\/)(sh|bash|zsh|dash|ksh)$/.test(w[at] ?? '') ? w.findIndex((x, i) => i > at && /^-[a-zA-Z]*c[a-zA-Z]*$/.test(x)) : -1;
+    const shell = SHELL.test(w[at] ?? '') ? w.findIndex((x, i) => i > at && /^-[a-zA-Z]*c[a-zA-Z]*$/.test(x)) : -1;
     if (shell > 0 && w[shell + 1]) return [w, ...commands(w[shell + 1]!)];
-    if (w[0] === 'eval') return [w, ...commands(w.slice(1).join(' '))];
+    if (w[at] === 'eval') return [w, ...commands(w.slice(at + 1).join(' '))];
+    // find runs the words after -exec, up to ";" or "+" (R-L1).
+    if (base(w[at] ?? '') === 'find') {
+      return [w, ...w.flatMap((x, i) => {
+        if (!/^-(exec|ok)(dir)?$/.test(x)) return [];
+        const stop = w.findIndex((y, j) => j > i && (y === ';' || y === '+'));
+        return open(w.slice(i + 1, stop < 0 ? undefined : stop));
+      })];
+    }
     // env -S 'git stash' (also -S'…' and --split-string=…) splits its value into the command line (slice 6 recheck, nit 1).
     // -S may close a cluster of short flags (-vS, -iS; slice 6 recheck 2, nit 1).
     const split = w.slice(0, at).flatMap((x, i) => {
@@ -94,27 +121,34 @@ export function commands(line: string): string[][] {
     });
     if (split.length && w.slice(0, at).some((x) => base(x) === 'env')) return [w, ...commands([...split, ...w.slice(at)].join(' '))];
     return [w];
-  });
+  };
+  return out.flatMap(open);
 }
 
 /** The command a word names, written as a path or not (/usr/bin/env). */
 const base = (w: string) => w.slice(w.lastIndexOf('/') + 1);
-const PREFIXES = new Set(['exec', 'command', 'nohup', 'time', 'env', 'sudo', 'doas', 'builtin', 'xargs', 'nice', 'stdbuf']);
+const SHELL = /(^|\/)(sh|bash|zsh|dash|ksh)$/;
+const PREFIXES = new Set(['exec', 'command', 'nohup', 'time', 'env', 'sudo', 'doas', 'builtin', 'xargs', 'nice', 'stdbuf', 'timeout', 'gtimeout', 'caffeinate', 'setsid', 'ionice', 'watch']);
+/** The shell's own words that may stand before a command: if git …, ! git …, { git …; } (R-L1). */
+const KEYWORDS = new Set(['if', 'then', 'else', 'elif', 'while', 'until', 'do', '!', '{', 'coproc']);
 /** Each prefix's options that take the next word as their value (env -u NAME, sudo -u USER, nice -n 5, …); any other
  *  option of a prefix stands alone (time -p, env -i, sudo -E). */
 const VALUED: Record<string, ReadonlySet<string>> = {
   env: new Set(['-u', '-C', '-S', '-P', '--split-string']), sudo: new Set(['-u', '-g', '-h', '-p', '-C', '-D', '-r', '-t', '-U']), doas: new Set(['-u', '-C']),
   nice: new Set(['-n']), xargs: new Set(['-I', '-L', '-n', '-P', '-s', '-d', '-E', '-a']), stdbuf: new Set(['-i', '-o', '-e']),
+  timeout: new Set(['-k', '-s']), gtimeout: new Set(['-k', '-s']), caffeinate: new Set(['-t', '-w']), ionice: new Set(['-c', '-n', '-p']), watch: new Set(['-n']), exec: new Set(['-a']), time: new Set(['-o', '-f']),
 };
 /** The index of the first word after any assignments, prefixes and their options. */
 function afterPrefixes(words: string[]): number {
-  let i = 0, prefix: string | null = null;
+  let i = words[0] === 'function' && words[2] === '{' ? 3 : 0, prefix: string | null = null; // function f { git …; }
+  while (KEYWORDS.has(words[i] ?? '')) i++;
   while (i < words.length) {
     const w = words[i]!;
     if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(w)) { i++; continue; }
     if (PREFIXES.has(base(w))) { prefix = base(w); i++; continue; }
     // A prefix's own options (env -i, sudo -u me, sudo --user=me, env --): never the command.
     if (prefix !== null && w.startsWith('-')) { i += VALUED[prefix]?.has(w) || (prefix === 'env' && /^-[a-zA-Z0]+S$/.test(w)) ? 2 : 1; continue; }
+    if (/^g?timeout$/.test(prefix ?? '') && /^[\d.]+[smhd]?$/.test(w)) { i++; continue; } // how long it may run
     break;
   }
   return i;
@@ -149,8 +183,8 @@ export function refusal(line: string, ctx: Ctx): string | null {
     if (w.some((x) => CONFIG_ENV.test(x))) return 'setting git configuration through GIT_CONFIG_* is refused: it can switch the hooks off or alias a refused command (ADR 0031)';
     const name = w[afterPrefixes(w)] ?? '';
     if (/[$`]/.test(name) && w.some((x) => JUDGED.has(x))) return `the command ${name} is worked out at run time, and may be git: write git out (ADR 0031)`;
-    const merge = ghRefusal(w);
-    if (merge) return merge;
+    const why = ghRefusal(w) ?? ownRefusal(w);
+    if (why) return why;
     const g = gitCall(w);
     if (!g) continue;
     const { global, sub, args } = g, opts = args.filter((a) => a.startsWith('-')), rest = (a: string[]) => a.filter((x) => !x.startsWith('-'));
@@ -207,19 +241,59 @@ export function refusal(line: string, ctx: Ctx): string | null {
 /** Why a gh command is refused: one that merges past the required checks, or writes the rules that require them (scan
  *  candidate 42). A plain gh pr merge passes: GitHub itself refuses it until every required check is green. */
 function ghRefusal(words: string[]): string | null {
-  const at = afterPrefixes(words), args = words.slice(at + 1);
-  if (base(words[at] ?? '') !== 'gh') return null;
+  const at = afterPrefixes(words), args = words.slice(at + 1), name = base(words[at] ?? '');
+  if (/^(curl|wget)$/.test(name) && args.some((a) => /\bapi\.github\.com\b/i.test(a)) && args.some((a) => /^(-X.*|--request.*|--method.*|-[a-zA-Z]*[dFT].*|--(data|json|form|upload-file|post|body).*)$/.test(a))) return 'writing to GitHub with curl or wget is refused: use gh, whose calls are judged (ADR 0031)';
+  if (name !== 'gh') return null;
+  if (args[0] === 'alias' && /^(set|import)$/.test(args[1] ?? '')) return 'making a gh alias is refused: it can run a refused command under another name (ADR 0031)';
   if (args.includes('merge') && args.includes('pr') && args.some((a) => long(a, '--admin') || long(a, '--auto'))) return 'gh pr merge --admin or --auto is refused: a pull request is merged by hand once every required check is green (ADR 0031)';
   const writes = args.some((a, i) => (/^(-X|--method)$/.test(args[i - 1] ?? '') && a.toUpperCase() !== 'GET') || (/^(-X|--method=)./.test(a) && !/GET$/i.test(a)) || /^(-[fF]|--field|--raw-field|--input)/.test(a));
-  if (args[0] === 'api' && writes && args.some((a) => /(^|\/)(rulesets|protection|actions\/permissions)(\/|$|\?)/.test(a))) return 'changing the rules of the default branch through gh api is refused: the ruleset is a reviewed file (ADR 0031)';
-  if (args[0] === 'api' && writes && args.some((a) => /(^|\/)(pulls\/\d+\/merge|merges)($|\?)/.test(a))) return 'merging through gh api is refused: use gh pr merge, once every required check is green (ADR 0031)';
+  if (args[0] !== 'api') return null;
+  const path = apiPath(args.slice(1));
   // One GraphQL address reads and writes alike, so the query decides: a mutation, or one this cannot see (a file, standard
   // input, no query at all), can change a ruleset or turn on auto-merge (review of slice 7, S7-L6).
-  if (args[0] === 'api' && args.some((a) => /^(\/|https:\/\/api\.github\.com\/)?graphql$/.test(a))) {
+  if (path === 'graphql') {
     const queries = args.map((a) => /^(?:-[fF]|--(?:raw-)?field=)?query=(.*)$/s.exec(a)?.[1]).filter((q) => q !== undefined); // a later one replaces an earlier one
     if (!queries.length || queries.some((q) => /^[@$`]/.test(q) || /\bmutation\b/i.test(q)) || args.some((a) => /^--input/.test(a))) return 'a gh api graphql call that writes, or whose query cannot be read here, is refused: it can change a ruleset or merge (ADR 0031)';
+    return null;
   }
+  if (!writes) return null;
+  // $(…) ends the word where it stands, so a path that stops at a slash, or is missing, was worked out at run time too (R-L1).
+  if (/[$`]|\/$|^$/.test(path)) return 'a gh api write whose path is worked out at run time is refused: write the path out (ADR 0031)';
+  if (/(^|\/)(rulesets|protection|actions\/permissions)(\/|$)/.test(path)) return 'changing the rules of the default branch through gh api is refused: the ruleset is a reviewed file (ADR 0031)';
+  if (/(^|\/)(pulls\/\d+\/merge|merges)$/.test(path)) return 'merging through gh api is refused: use gh pr merge, once every required check is green (ADR 0031)';
+  if (/(^|\/)git\/refs(\/|$)/.test(path)) return 'moving a branch through gh api is refused: push it, so the guards see it (ADR 0031)';
   return null;
+}
+/** The address a gh api call asks for, as GitHub reads it: without the host, the leading slash and what follows "?". */
+function apiPath(args: string[]): string {
+  for (let i = 0; i < args.length; i++) {
+    if (/^(-[XfFHpqt]|--(method|field|raw-field|header|preview|jq|template|input|hostname|cache))$/.test(args[i]!)) { i++; continue; }
+    if (args[i]!.startsWith('-')) continue;
+    const path = args[i]!.replace(/^https?:\/\/[^/]+/, '').replace(/[?#].*$/s, '').replace(/^\/+/, '');
+    try { return decodeURIComponent(path); } catch { return path; }
+  }
+  return '';
+}
+
+/** The guard's own files. They are changed with an editor, in a reviewed commit: a shell command that replaces or deletes
+ *  one would switch the guard off without a word (R-L1). */
+const OWN = ['.claude/settings.json', 'scripts/guards/guards.ts', `${HOOKS_PATH}/pre-commit`, `${HOOKS_PATH}/pre-push`, '.git/echo-hooks/guards.mts'];
+/** Whether this path, which may hold * and ?, is one of them, or (`within`) a folder that holds one. */
+const ownFile = (arg: string, within: boolean): string | undefined => {
+  const path = resolve(arg).split('/').map((p) => new RegExp(`^${p.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.')}$`));
+  return arg === '' ? undefined : OWN.find((o) => { const own = resolve(o).split('/'); return (within ? path.length <= own.length : path.length === own.length) && path.every((p, i) => p.test(own[i]!)); });
+};
+function ownRefusal(words: string[]): string | null {
+  const at = afterPrefixes(words), git = gitCall(words);
+  const name = git ? git.sub : base(words[at] ?? ''), args = (git ? git.args : words.slice(at + 1)).filter((a) => !a.startsWith('-'));
+  if (git && name !== 'rm' && name !== 'mv') return null;
+  const into = args.at(-1) ?? '', from = args.slice(0, -1);
+  const gone = /^(rm|unlink|shred)$/.test(name) ? args : name === 'mv' ? from : [];
+  const written = name === '>' || name === 'tee' || name === 'truncate' || (name === 'sed' && words.some((a) => /^(-[a-zA-Z]*i|--in-place)/.test(a))) ? args
+    : name === 'dd' ? args.filter((a) => a.startsWith('of=')).map((a) => a.slice(3))
+      : /^(cp|mv|ln|install|rsync)$/.test(name) ? [into, ...from.map((f) => `${into}/${base(f)}`)] : [];
+  const hit = gone.map((a) => ownFile(a, true)).find(Boolean) ?? written.map((a) => ownFile(a, false)).find(Boolean);
+  return hit ? `replacing or deleting ${hit} from the shell is refused: it is the guard itself. Change it with an editor, in a reviewed commit (ADR 0031)` : null;
 }
 
 /** Staged files that hold secrets by their kind, whatever their content. */
@@ -231,7 +305,13 @@ export function secretFiles(staged: string[]): string[] {
 /** Every call the guards make waits at most this long, so a hung git or gh can never hang a hook past its own limit
  *  (Claude Code gives a hook 60 s); a call that times out throws, and the hook then refuses (S6-L2). */
 export const CALL_TIMEOUT_MS = 20_000;
-const sh = (cmd: string, args: string[]) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: CALL_TIMEOUT_MS });
+export const sh = (cmd: string, args: string[], limitMs = CALL_TIMEOUT_MS) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: limitMs });
+/** The tools that run a shell command, and the git tools that only read. */
+const RUNS_COMMANDS = /^(Bash|Monitor|mcp__terminal__run_in_terminal)$/;
+const GIT_READS = new Set(['status', 'log', 'diff', 'log_or_diff', 'blame', 'show']);
+/** What .claude/settings.json is to hold (ADR 0031). Claude Code lets a command run on any exit but 2, so a guard that
+ *  cannot start (no file, a syntax error, an old Node) is turned into a refusal (R-L2). */
+export const CLAUDE_HOOK = { matcher: 'Bash|Monitor|mcp__terminal__run_in_terminal|mcp__.*_git_.*', command: 'node "$CLAUDE_PROJECT_DIR/scripts/guards/guards.ts" claude || exit 2' };
 /** The Claude Code hook's verdict on one tool call: 2 refuses it (with the reason on stderr), 0 lets it run. It fails
  *  closed (S6-L2): input that is not a tool call, and any error while judging (git or gh failing, hanging or answering
  *  nonsense), refuse, because Claude Code runs the command on any exit but 2. */
@@ -239,8 +319,13 @@ export function claudeHook(stdin: string, ctx: Ctx): { code: 0 | 2; why?: string
   try {
     const input = JSON.parse(stdin) as { tool_name?: unknown; tool_input?: { command?: unknown } };
     if (typeof input !== 'object' || input === null) throw new Error('the hook input is not a tool call');
-    if (input.tool_name !== 'Bash') return { code: 0 };
-    if (typeof input.tool_input?.command !== 'string') throw new Error('a Bash call with no command');
+    const tool = typeof input.tool_name === 'string' ? input.tool_name : '';
+    // A git tool of an MCP server (GitKraken's git_stash) runs git where no rule can read the command (R-L2).
+    const git = /^mcp__.*_git_(\w+)$/.exec(tool)?.[1];
+    if (git && !GIT_READS.has(git)) return { code: 2, why: `${tool} changes the repository where the guard cannot judge it: run git with Bash (ADR 0031)` };
+    if (!RUNS_COMMANDS.test(tool)) return { code: 0 };
+    if (tool === 'Monitor' && input.tool_input?.command === undefined) return { code: 0 }; // it may watch a socket instead
+    if (typeof input.tool_input?.command !== 'string') throw new Error(`a ${tool} call with no command`);
     const why = refusal(input.tool_input.command, ctx);
     return why ? { code: 2, why } : { code: 0 };
   } catch (e) {
