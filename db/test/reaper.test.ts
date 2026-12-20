@@ -14,7 +14,7 @@ const gone = async (pid: number) => { for (let i = 0; i < 200 && alive(pid); i++
 const kill = (pid?: number) => { if (pid && alive(pid)) try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ } };
 /** Starts a node script and resolves with its first JSON line, plus a promise of how it ends. */
 function start(args: string[], env: NodeJS.ProcessEnv = {}) {
-  const c = spawn('node', ['--import', new URL('./fixtures/with-parent.ts', import.meta.url).href, ...args], { env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const c = spawn('node', ['--import', new URL('./fixtures/with-parent.ts', import.meta.url).href, ...args], { env: { ...process.env, ECHO_PARENT_PID: String(process.pid), ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
   let out = '';
   const ended = new Promise<{ code: number | null }>((r) => c.on('close', (code) => r({ code })));
   const ready = new Promise<Record<string, number | string>>((resolve, reject) => {
@@ -80,6 +80,16 @@ describe('test Postgres cleanup', () => {
       reap(outer);
       expect([await gone(c.pid!), alive(other.pid!), existsSync(inner)]).toEqual([true, true, false]);
     } finally { kill(c.pid); kill(other.pid); for (const r of [inner, outer]) rmSync(r, { recursive: true, force: true }); }
+  }, 30_000);
+  it('a helper ends when the process that started it is gone, even one gone before the helper could look (R-L5)', async () => {
+    const helper = new URL('./fixtures/with-parent.ts', import.meta.url).href, idle = 'setInterval(() => {}, 1000)';
+    const asked = (end: string) => Number(spawnSync('sh', ['-c', `ECHO_PARENT_PID=$$ node --import "$HELPER" -e "${idle}" >/dev/null 2>&1 & echo $!; ${end}`], { encoding: 'utf8', env: { ...process.env, HELPER: helper } }).stdout);
+    const pids = [asked('exit 0'), asked('sleep 1')]; // the parent is gone at once; the parent is gone a little later
+    const mine = spawn('node', ['--import', helper, '-e', idle], { stdio: 'ignore', env: { ...process.env, ECHO_PARENT_PID: String(process.pid) } });
+    try {
+      expect(await Promise.all(pids.map(gone))).toEqual([true, true]);
+      expect(alive(mine.pid!)).toBe(true); // while its parent lives, so does it
+    } finally { [...pids, mine.pid].forEach((p) => { kill(p); }); }
   }, 30_000);
   it('reap never signals a process that does not serve the named data folder', () => {
     const root = newRoot();
@@ -246,6 +256,30 @@ describe('a runner killed outright', () => {
       expect(readFileSync(file, 'utf8')).toBe('original');
     } finally { rmSync(base, { recursive: true, force: true }); }
   });
+});
+
+describe('two sweeps at once (recheck of slice 7, nit 4)', () => {
+  it('a root another live runner is sweeping is left to it; one whose sweeper is gone too is taken over', () => {
+    const base = mkdtempSync(join(tmpdir(), 'er-base-')), root = mkdtempSync(join(base, 'er-')), claim = join(root, 'sweeper.json');
+    const started = spawnSync('ps', ['-o', 'lstart=', '-p', String(process.pid)], { encoding: 'utf8' }).stdout.trim();
+    try {
+      writeFileSync(join(root, 'owner.json'), JSON.stringify({ pid: 999_999, started: 'x' })); mkdirSync(join(root, 'echopg-x'));
+      writeFileSync(claim, JSON.stringify({ pid: process.pid, started }));
+      expect([sweepStale(base).swept, existsSync(join(root, 'echopg-x'))]).toEqual([[], true]);
+      writeFileSync(claim, JSON.stringify({ pid: 999_999, started: 'x' }));
+      expect([sweepStale(base).swept, existsSync(root)]).toEqual([[root], false]);
+    } finally { rmSync(base, { recursive: true, force: true }); }
+  });
+  it('runners that start together sweep each leftover root once, and none of them fails', async () => {
+    const base = mkdtempSync(join(tmpdir(), 'er-base-')), roots = Array.from({ length: 12 }, () => mkdtempSync(join(base, 'er-')));
+    const script = `import { sweepStale } from ${JSON.stringify(new URL('./reaper.ts', import.meta.url).pathname)}; while (Date.now() < Number(process.env.AT)); console.log(JSON.stringify(sweepStale(${JSON.stringify(base)})));`;
+    try {
+      for (const r of roots) { writeFileSync(join(r, 'owner.json'), JSON.stringify({ pid: 999_999, started: 'x' })); for (let i = 0; i < 20; i++) mkdirSync(join(r, `echopg-${i}`, 'd'), { recursive: true }); }
+      const at = String(Date.now() + 1500), all = Array.from({ length: 4 }, () => start(['--input-type=module', '-e', script], { AT: at }));
+      const swept = (await Promise.all(all.map((s) => s.ready))).flatMap((r) => r.swept as unknown as string[]);
+      expect(swept.sort()).toEqual(roots.sort());
+    } finally { rmSync(base, { recursive: true, force: true }); }
+  }, 30_000);
 });
 
 describe('roots that are not ours (Claude Security candidates 17, 18 and 44)', () => {
