@@ -3024,6 +3024,11 @@ No merge. The report is committed unchanged (`a04c092`).
   as commands (ADR 0031, consequences). I used the editor instead.
 - The named test run alone found nothing in Vitest at first: its `-t` pattern is held against "group > test".
 - The first runner start in a copy was refused: 1,066 planted bugs did not fit 20 shards of 52. CI has 24 now.
+- CI run 50649912680 on `9ac6cf6` failed codeql-gate: alerts #17 and #18 (`js/bad-code-sanitization`) in `judge.test.ts`, which
+  pasted folder paths into the test file it writes. The paths go through the environment now, in the sweep tests too. No alert was
+  dismissed and the gate was not touched.
+- My planted-bug runs left two test databases running, with their folders. A planted bug in the clean-up code stops a test from
+  cleaning its own folder, which the runner cannot reach. I stopped the two and removed the folders; the cause is in the backlog.
 
 **Open**
 - `.claude/settings.json` still has the old hook (Bash only, no `|| exit 2`), so R-L2 is not live. The change waits for the product

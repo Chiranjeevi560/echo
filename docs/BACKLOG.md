@@ -315,4 +315,6 @@ From the recheck of slice 7 (2026-12-20), for the next boundary:
   `POOL_LIMIT`, `QUEUE_MAX`, `WIDE_*`, `WRITERS`, `CLOSE_DEADLINE_MS`, `LOSS_PAGE_EVERY_MS`); `offline.test.ts`
   (`HELD_LIMIT_MS`, `HELD_WARN_MS`, `KEY_LIFETIME_MS`); `kernels.test.ts` (`COLLISION_WINDOW_MS`); the browser tests
   (`TOLERANCE`, `CARD_TOLERANCE`); `score-rules.test.ts` (`SHARD_BUDGET`).
+- **`reaper.test.ts` makes its folders straight in `/tmp`** (`privateTemp`), outside the mutation runner's own root. When a planted
+  bug breaks the clean-up code, the test's databases and folders stay behind. The runner should reach and remove them.
 - **Before launch, check the live mail forwarder:** it must sign every DKIM-Signature field of a forwarded mail.

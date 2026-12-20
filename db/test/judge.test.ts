@@ -16,17 +16,19 @@ async function judged(runner: Runner, mode: 'real' | 'unlucky' | 'always unlucky
   const phone = join(dir, 'phone'), at = runner === 'jest' ? phone : dir, code = join(at, 'code.txt'), runs = join(at, 'runs.txt');
   mkdirSync(phone); symlinkSync(resolve('node_modules'), join(dir, 'node_modules')); writeFileSync(code, 'right'); writeFileSync(runs, '');
   const spec = join(at, runner === 'playwright' ? 'a.spec.ts' : 'a.test.ts');
-  const boom = `if (readFileSync(${JSON.stringify(code)}, 'utf8') !== 'right') throw new Error('it did not start');`;
+  // The project's tests read their paths from the environment, so no path is ever written into code (CodeQL #17 and #18).
+  Object.assign(process.env, { JUDGE_CODE: code, JUDGE_RUNS: runs });
+  const boom = "if (readFileSync(process.env.JUDGE_CODE, 'utf8') !== 'right') throw new Error('it did not start');";
   writeFileSync(spec, `${runner === 'jest' ? "const { appendFileSync, readFileSync } = require('node:fs');" : "import { appendFileSync, readFileSync } from 'node:fs';"}
 ${runner === 'playwright' ? "import { expect, test } from '@playwright/test'; const it = test, { describe, beforeAll, beforeEach } = test;" : ''}
 describe('a group', () => {
   ${mode === 'hook' ? `beforeAll(() => { ${boom} });` : mode === 'each' ? `beforeEach(() => { ${boom} });` : ''}
   it('always (passes) $HOME', () => { expect(1).toBe(1); });
-  it('notices "the" code?', () => { ${mode === 'real' ? `expect(readFileSync(${JSON.stringify(code)}, 'utf8')).toBe('right');` : ''} });
-  it('is unlucky', () => { ${mode.endsWith('unlucky') ? `appendFileSync(${JSON.stringify(runs)}, 'x'); const n = readFileSync(${JSON.stringify(runs)}, 'utf8').length; expect(n ${mode === 'unlucky' ? '=== 1' : '>= 1'}).toBe(false);` : ''} });
+  it('notices "the" code?', () => { ${mode === 'real' ? "expect(readFileSync(process.env.JUDGE_CODE, 'utf8')).toBe('right');" : ''} });
+  it('is unlucky', () => { ${mode.endsWith('unlucky') ? `appendFileSync(process.env.JUDGE_RUNS, 'x'); const n = readFileSync(process.env.JUDGE_RUNS, 'utf8').length; expect(n ${mode === 'unlucky' ? '=== 1' : '>= 1'}).toBe(false);` : ''} });
 });
 `);
-  if (runner === 'playwright') writeFileSync(join(dir, 'playwright.config.ts'), `export default { testDir: ${JSON.stringify(dir)}, workers: 1, projects: [{ name: 'chromium' }] };`);
+  if (runner === 'playwright') writeFileSync(join(dir, 'playwright.config.ts'), "export default { workers: 1, projects: [{ name: 'chromium' }] };");
   const test = `npx playwright test a.spec.ts -c ${dir}`;
   const j = judgeIn(root, { vitest: ['--root', dir, '--globals'], jest: ['--config', JSON.stringify({ rootDir: phone, transform: {}, testMatch: ['**/*.test.ts'] })], phoneDir: phone, web: test, phone: test }, (l) => { lines.push(l); });
   try {
