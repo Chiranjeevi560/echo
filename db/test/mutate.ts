@@ -1,11 +1,11 @@
 // Breaks one rule at a time and checks that the suite notices.
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
-import { guardRoot, reap, run as sh, tryMutant } from './reaper.ts';
+import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { guardRoot, reap, run as sh } from './reaper.ts';
 import { fingerprint, REPORTS, writeReport } from '../../scripts/report.ts';
 import { COSTS, costGroup, costKey, deal } from '../../scripts/mutation-shards.ts';
 import { shadowedBy } from '../../scripts/mutation-targets.ts';
-import { failedSpec, failedTest, otherFailure, type Ran, RUNNER_TESTS, type Verdict, verdict } from '../../scripts/mutation-verdict.ts';
+import { said, type Verdict } from '../../scripts/mutation-verdict.ts';
+import { judgeIn, PHONE } from './judge.ts';
 const A = 'packages/shared/src/math/anomalyCusumEwma.ts', C = 'packages/shared/src/math/collisionStacker.ts', G = 'packages/shared/src/privacy/sensitiveCategoryGuard.ts',
   Q = 'db/migrations/0001_core.sql', T = 'db/migrations/0002_identity_telemetry.sql', S = 'apps/api/src/infrastructure/http/server.ts', H = 'apps/api/src/modules/identity/auth.ts', O = 'ROUTES', R = 'apps/api/src/infrastructure/adapters/postgres/database.ts', P = 'apps/extension/src/plays.ts',
   F = 'db/migrations/0004_safety.sql', D = 'apps/api/src/domain/devAuth.ts', K = 'apps/mobile/src/capture.ts',
@@ -19,7 +19,7 @@ const A = 'packages/shared/src/math/anomalyCusumEwma.ts', C = 'packages/shared/s
   SSRF = 'apps/api/src/infrastructure/adapters/http/safeFetch.ts', SHM = 'scripts/mutation-shards.ts', V17 = 'db/migrations/0017_scan_findings.sql', PRX = 'apps/api/src/infrastructure/http/proxies.ts', FEEDM = 'apps/api/src/modules/feed/http.ts', TURN = 'apps/api/src/domain/turns.ts', XP = 'apps/api/src/infrastructure/adapters/push/expoPush.ts',
   CTX = 'apps/api/src/infrastructure/http/context.ts', EXO = 'apps/extension/origin.ts', MIME = 'apps/api/src/domain/mime.ts', RSN = 'apps/api/src/domain/realSender.ts', MPR = 'apps/api/src/infrastructure/adapters/mail/mailProof.ts', MIN = 'apps/api/src/application/inboundMail.ts',
   V18 = 'db/migrations/0018_worker_notes.sql', DNSK = 'apps/api/src/infrastructure/adapters/mail/dnsKeys.ts', SHK = 'apps/api/src/infrastructure/adapters/mail/sharedKeys.ts', MEMA = 'apps/api/src/infrastructure/adapters/memory/index.ts', SIN = 'apps/api/src/infrastructure/adapters/mail/storedInbox.ts', MAPI = 'apps/mobile/src/api.ts', SR = 'scripts/score-rules.ts', WSC = 'scripts/wave-score.ts', RP = 'scripts/report.ts', GS = 'e2e/global-setup.ts', CS = 'scripts/check-steps.ts', V9 = 'db/migrations/0009_deleted_sessions.sql', CWC = 'scripts/crosswalk-check.ts', MT = 'scripts/mutation-targets.ts', QR = 'scripts/quarantine.ts', PWC = 'playwright.config.ts', V10 = 'db/migrations/0010_flags_default_on.sql', V11 = 'db/migrations/0011_definer_owner.sql', ML = 'scripts/migration-lock.ts', STD = 'scripts/standards.ts', TRN = 'apps/api/src/domain/transport.ts', SEC = 'e2e/secrets.ts', SKP = 'scripts/skips.ts', SUP = 'scripts/supply-chain.ts', SG = 'scripts/security-gates.ts', V12 = 'db/migrations/0012_security_log.sql', V13 = 'db/migrations/0013_security_log_fixes.sql', V14 = 'db/migrations/0014_detection_hold_back.sql', V15 = 'db/migrations/0015_record_commit_bound.sql', V16 = 'db/migrations/0016_record_timeout_cheap.sql', CIY = '.github/workflows/ci.yml', PCH = 'scripts/hooks/pre-commit', PPH = 'scripts/hooks/pre-push', GRD = 'scripts/guards/guards.ts', RS = 'scripts/guards/ruleset.ts', RSJ = '.github/rulesets/default-branch.json', CQL = '.github/workflows/codeql.yml', DRV = '.github/workflows/dependency-review.yml', SEV = 'apps/api/src/domain/securityEvents.ts', DET = 'apps/api/src/domain/detection.ts', RES = 'apps/api/src/domain/residency.ts', KMS = 'apps/api/src/infrastructure/adapters/kms/localKms.ts', PGR = 'apps/api/src/infrastructure/adapters/pager/pagers.ts', SLOG = 'apps/api/src/infrastructure/http/securityLog.ts', POOLD = 'apps/api/src/domain/pool.ts', CK = 'apps/api/src/domain/clientKey.ts', SIG = 'scripts/secrets-ignore.ts', WRK = 'apps/api/src/infrastructure/adapters/postgres/worker.ts', ING = 'apps/api/src/modules/ingestion/http.ts',
-  RAP = 'db/test/reaper.ts', MS = 'scripts/matrix-score.ts', PGT = 'db/test/pg.ts', DEMO = 'apps/api/src/domain/demo.ts', DEMOH = 'apps/api/src/modules/demo/http.ts', DSEED = 'db/demo.ts', IDH = 'apps/api/src/modules/identity/http.ts', DBAR = 'apps/mobile/src/DemoBar.tsx', FID = 'e2e/fidelity.ts',
+  RAP = 'db/test/reaper.ts', JDG = 'db/test/judge.ts', MV = 'scripts/mutation-verdict.ts', MS = 'scripts/matrix-score.ts', PGT = 'db/test/pg.ts', DEMO = 'apps/api/src/domain/demo.ts', DEMOH = 'apps/api/src/modules/demo/http.ts', DSEED = 'db/demo.ts', IDH = 'apps/api/src/modules/identity/http.ts', DBAR = 'apps/mobile/src/DemoBar.tsx', FID = 'e2e/fidelity.ts',
   CT = 'packages/shared/src/contracts/api.ts', LK = 'apps/mobile/src/look.tsx', TH = 'apps/mobile/src/theme.ts', WEB = 'apps/web/src/app.ts', CSS = 'apps/web/src/app.css', SWF = 'apps/web/src/sw.ts', BLD = 'apps/web/build.ts';
 /* An entry is [file, text, replacement] and, for code only a browser test can reach (the web app), a fourth item:
    the Playwright test names (a -g pattern) that must catch it. Those run in Chromium after a fresh web build. */
@@ -616,7 +616,7 @@ const M: ([string, string, string] | [string, string, string, string])[] = [
   [GRD, "if (sub === 'switch' && opts.some((o) => long(o, '--discard-changes')", "if (false && opts.some((o) => long(o, '--discard-changes')"],
   [GRD, "return { code: 2, why: `the guard could not judge this command", "return { code: 0, why: `the guard could not judge this command"],
   [GRD, "if (typeof input !== 'object' || input === null) throw", 'if (false) throw'], [GRD, "if (typeof input.tool_input?.command !== 'string') throw", "if (typeof input.tool_input?.command !== 'string') return { code: 0 }; if (false) throw"],
-  [GRD, "stdio: ['ignore', 'pipe', 'pipe'], timeout: CALL_TIMEOUT_MS })", "stdio: ['ignore', 'pipe', 'pipe'] })"],
+  [GRD, "stdio: ['ignore', 'pipe', 'pipe'], timeout: limitMs })", "stdio: ['ignore', 'pipe', 'pipe'] })"],
   [PCH, '--exit-code 1 . || { echo "pre-commit: refused, gitleaks found', '--exit-code 1 . || true || { echo "pre-commit: refused, gitleaks found'],
   [PCH, 'if [ -e "$f" ]; then', 'if false; then'], [PCH, 'unset GITLEAKS_CONFIG GITLEAKS_CONFIG_TOML', ':'],
   [PCH, 'if ! command -v "$GITLEAKS" >/dev/null 2>&1; then', 'if false; then'], [PPH, 'exec node "$here/guards.mts" pre-push', 'exit 0'], [PPH, 'unset $(git rev-parse --local-env-vars)', ''],
@@ -688,7 +688,7 @@ const M: ([string, string, string] | [string, string, string, string])[] = [
   [CTX, "if (t.length > max) throw new HttpError(400, 'BAD_REQUEST');", ''], [O, ' || at.toISOString().slice(0, 19) !== e.occurred_at.slice(0, 19)', ''], [O, 'ext && WATCHED_HOSTS.includes(new URL(g.canonicalUrl).hostname)', 'ext'],
   [O, "await spendDaily(c, 'captures', 1);", ''], [V17, "p_cost < 1 THEN RAISE", 'false THEN RAISE'], [V17, "'day:' || p_what || ':u' || app.uid()", "'day:' || p_what"], [O, "await spendDaily(c, 'events', rows.length);", "await spendDaily(c, 'events', 1);"],
   [GRD, 'full.startsWith(name); };', 'name === full; };'], [GRD, "if (/[$`]/.test(name) && w.some((x) => JUDGED.has(x)))", 'if (false)'], [GRD, "if (named.pop()) { word = '$()'; has = true; }", 'named.pop();'],
-  [GRD, "args.some((a) => long(a, '--admin') || long(a, '--auto'))", 'false'], [GRD, "if (args[0] === 'api' && writes &&", 'if (false &&'], [GRD, ".trim() === dir\n      && Object", '.trim() === dir || Object'], [GRD, "sh('git', ['config', 'core.hooksPath', dir]);", "sh('git', ['config', 'core.hooksPath', HOOKS_PATH]);"],
+  [GRD, "args.some((a) => long(a, '--admin') || long(a, '--auto'))", 'false'], [GRD, "if (/(^|\\/)(rulesets|protection|actions\\/permissions)(\\/|$)/.test(path)) return", 'if (false) return'], [GRD, ".trim() === dir\n      && Object", '.trim() === dir || Object'], [GRD, "sh('git', ['config', 'core.hooksPath', dir]);", "sh('git', ['config', 'core.hooksPath', HOOKS_PATH]);"],
   [RS, "if (rank(ALERTS, g?.alerts_threshold)", 'if (false && rank(ALERTS, g?.alerts_threshold)'],
   [RAP, '.filter(ours);', ';'], [RAP, "if (`${basename(inner)}.root` !== e.name || dirname(inner) !== dirname(root) || !ours(inner)) continue;", ''], [RAP, ' && (s.mode & 0o077) === 0', ''],
   [EXO, "if (env.NODE_ENV === 'production') throw", 'if (false) throw'], [EXO, "u.protocol !== 'https:' || ", ''],
@@ -709,6 +709,24 @@ const M: ([string, string, string] | [string, string, string, string])[] = [
   [SLOG, 'await within(report(true));', 'await report(true);'], [H, "issuer: oidc.issuer, subject: claims.subject, authTime }", 'issuer: oidc.issuer, subject: claims.subject, authTime: Date.now() / 1000 }'],
   [V17, 'OR EXISTS (SELECT 1 FROM app.thread_messages x WHERE x.entity_id = p_entity)', ''], [V17, 'OR EXISTS (SELECT 1 FROM app.draft_inbox x WHERE x.entity_id = p_entity)', ''], [V17, 'OR EXISTS (SELECT 1 FROM app.draft_seen x WHERE x.entity_id = p_entity)', ''],
   [MIME, "MAX_SIGNATURES = 10;", 'MAX_SIGNATURES = 1000;'], [RSN, "'microsoft.com': 'mx.microsoft.com'", "'microsoft.com': 'microsoft.com'"],
+  // The recheck of slice 7: limits no test held (R-M2, R-L3), with the neighbours whose tests read the number they check.
+  [RSN, 'MAX_AGE_MS = 3 * 24', 'MAX_AGE_MS = 365 * 24'], [RSN, 'MAX_AGE_MS = 3 * 24', 'MAX_AGE_MS = 2 * 24'], [RSN, 'MAX_AHEAD_MS = 3_600_000', 'MAX_AHEAD_MS = 7_200_000'], [MPR, "Number(chain.at(-1)?.['arc-seal']", "Number(chain.at(0)?.['arc-seal']"],
+  [MIN, 'RUN_MS = 45_000', 'RUN_MS = 3_600_000'], [MIN, 'MAIL_MS = 5_000', 'MAIL_MS = 50_000'], [MIN, 'KEEP_MS = 24 *', 'KEEP_MS = 72 *'], [MIN, "out = 'FAILED'; log.error(kindOf(e), 'a forwarded mail could not be put back or deleted');", "out = 'FAILED';"],
+  [MIME, 'Number(m[9] ?? 0) > 59', 'Number(m[9] ?? 0) > 99'], [MIME, 'MAX_MAIL = 1024 * 1024', 'MAX_MAIL = 2048 * 1024'], [MIME, 'MAX_DEPTH = 5', 'MAX_DEPTH = 6'], [MIME, 'MAX_PARTS = 20', 'MAX_PARTS = 21'],
+  [SHK, 'SHARE_MS = 5 * 60_000', 'SHARE_MS = 1440 * 60_000'], [SHK, 'MAX_NAMES = 1000', 'MAX_NAMES = 2000'], [W, 'onCall: onCall(detection.rota, to).primary', "onCall: ''"], ['apps/api/src/domain/refusedPushes.ts', 'REFUSED_WINDOW_MS = 15 *', 'REFUSED_WINDOW_MS = 60 *'],
+  // How a catch is confirmed (R-M1), and a hook's failure told from a test's (R-L4).
+  [MV, "if (planted === 'failed' && clean === 'passed') return v;", 'return v;'], [MV, "if (planted === 'failed' && clean === 'passed') return v;", "if (clean === 'passed') return v;"], [MV, "if (planted === 'failed' && clean === 'passed') return v;", "if (planted === 'failed') return v;"],
+  [MV, 'const ROUNDS = 3;', 'const ROUNDS = 1;'], [MV, 'for (const alone of [true, false])', 'for (const alone of [true])'], [MV, "x.tests?.some((t) => t.status === 'skipped')", 'false'], [MV, "r.state === 'failed' && hook.has(said(r))", 'false'],
+  [JDG, "code === 'planted' ? tryMutant(root, f, src, mutant, once) : once()", 'once()'], [JDG, "name.replaceAll(' ', '(?: > | )')", 'name'], [JDG, "t.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&')", 't'],
+  ['scripts/mutation-hooks/vitest.ts', '(r.errors?.length ?? 0) > hooks) return;', 'true) return;'], ['scripts/mutation-hooks/playwright.ts', 'if (hooks && r.errors.length <= hooks)', 'if (false)'], ['scripts/mutation-hooks/jest.mjs', '!event.test.errors.length || this.own.has(event.test)', 'true'],
+  // The command guard's ordinary shell forms, GitHub writes, its own files, and the tools it judges (R-L1, R-L2).
+  [GRD, "while (KEYWORDS.has(words[i] ?? '')) i++;", ''], [GRD, "words[0] === 'function' && words[2] === '{' ? 3 : 0", '0'], [GRD, "'timeout', 'gtimeout', 'caffeinate',", "'gtimeout',"], [GRD, "if (/^g?timeout$/.test(prefix ?? '')", 'if (false'],
+  [GRD, 'end(); redirect = arrow;', 'end();'], [GRD, "if (/^(\\d+|\\{\\w+\\})$/.test(word)) { word = ''; has = false; }", ''], [GRD, "if (SHELL.test(words[afterPrefixes(words)] ?? '')) out.push(...given.flatMap(commands));", ''], [GRD, "if (base(w[at] ?? '') === 'find') {", 'if (false) {'], [GRD, "if (w[at] === 'eval')", "if (w[0] === 'eval')"],
+  [GRD, "if (/[$`]|\\/$|^$/.test(path)) return", 'if (false) return'], [GRD, '/[$`]|\\/$|^$/.test(path)', '/[$`]/.test(path)'], [GRD, "if (/(^|\\/)git\\/refs(\\/|$)/.test(path)) return", 'if (false) return'], [GRD, ".replace(/[?#].*$/s, '')", ''], [GRD, 'return decodeURIComponent(path);', 'return path;'],
+  [GRD, "if (args[0] === 'alias' &&", 'if (false &&'], [GRD, "if (/^(curl|wget)$/.test(name) &&", 'if (false &&'], [GRD, ' ?? ownRefusal(w);', ';'], [GRD, "else if (redirect.includes('>')) out.push(['>', word]);", ''], [GRD, 'ownFile(a, true)', 'ownFile(a, false)'], [GRD, "if (git && name !== 'rm' && name !== 'mv') return null;", 'if (git) return null;'],
+  [GRD, '[into, ...from.map((f) => `${into}/${base(f)}`)]', '[into]'], [GRD, "claude || exit 2' }", "claude' }"], [GRD, "matcher: 'Bash|Monitor|mcp__terminal__run_in_terminal|mcp__.*_git_.*'", "matcher: 'Bash'"], [GRD, 'if (git && !GIT_READS.has(git)) return', 'if (false) return'], [GRD, '/^(Bash|Monitor|mcp__terminal__run_in_terminal)$/', '/^Bash$/'],
+  // A helper's parent that is already gone (R-L5), and two sweeps at once (nit 4).
+  ['db/test/fixtures/with-parent.ts', 'Number(process.env.ECHO_PARENT_PID)', 'process.ppid'], [RAP, 'if (!claim(root)) continue;', ''], [RAP, 'if (!by || same(by)) return false;', 'return false;'],
 ];
 // Vitest leaves apps/mobile out (vitest.config.ts) and no Vitest test imports it, so a mutation inside the phone app
 // can only be caught by the phone's Jest suite; skipping Vitest for those saves minutes without losing a catch.
@@ -721,40 +739,13 @@ const M: ([string, string, string] | [string, string, string, string])[] = [
    OOM killer) the next runner's start puts the file back (sweepStale, review of Wave 5A slices 1 to 3, M4). */
 const ROOT = guardRoot();
 const child = async (cmd: string, args: string[], opts: Parameters<typeof sh>[2] = {}) => { try { return await sh(cmd, args, opts); } finally { reap(ROOT); } };
-/* A planted bug is caught only by a test that fails on it, and the run names that test (scripts/mutation-verdict.ts).
-   Each run has a time limit: ten times what the slowest suite takes, so only a hang meets it (S7-L9). */
-const LIMIT = 15 * 60_000;
-const judged = async (cmd: string, args: string[], report: string, read: (text: string | null) => string | null, opts: Parameters<typeof sh>[2] = {}): Promise<Ran> => {
-  try {
-    const { status, late } = await sh(cmd, args, { ...opts, limitMs: LIMIT });
-    const text = existsSync(report) ? readFileSync(report, 'utf8') : null;
-    return { status, late, test: read(text), other: otherFailure(text) };
-  } finally { reap(ROOT); }
-};
-const reportFile = () => join(mkdtempSync(join(ROOT, 'judge-')), 'report.json');
-const suite = async (cmd: string[], cwd?: string): Promise<Verdict> => {
-  const once = (bail: string[]) => { const f = reportFile(); return judged('npx', [...cmd, ...bail, `--outputFile=${f}`], f, failedTest, cwd ? { cwd } : {}); };
-  const first = await once(['--bail=1']);
-  // A file that fails to load can end the run before any test fails, so the rest of the suite is asked too.
-  return verdict(first.status === 0 || first.late || first.test !== null ? first : await once([]));
-};
-const vitest = () => suite(['vitest', 'run', '--reporter=json', ...RUNNER_TESTS.map((t) => `--exclude=${t}`)]);
-const jest = () => suite(['jest', '--ci', '--json'], 'apps/mobile');
+/* A planted bug is caught only by a test that fails on it, fails on it again, and passes without it; the run names that
+   test and prints both answers (judge.ts). */
+const { vitest, jest, browser, tried } = judgeIn(ROOT);
 const judge = async (file: string): Promise<Verdict> => {
   if (file.startsWith('apps/mobile/')) return jest();
   const v = await vitest();
   return v.caught ? v : jest();
-};
-/* Browser-caught mutations: rebuild the web app from the mutated source, then run the named tests. A grep that starts
-   with "phone:" rebuilds the phone app's web build instead and runs the phone tests. Their reports go to a scratch
-   folder and the reporter is the console only, so nothing measured on mutated code reaches reports/. */
-const PHONE = 'phone:';
-const browser = async (grep: string, bail = true): Promise<Verdict> => {
-  const phone = grep.startsWith(PHONE), g = phone ? grep.slice(PHONE.length) : grep;
-  const cmd = phone ? `npm run -w @echo/mobile export:web >/dev/null 2>&1 && npx playwright test e2e/mobile.spec.ts` : `npm run build >/dev/null 2>&1 && npx playwright test e2e/web.spec.ts`;
-  const report = reportFile();
-  // The scratch reports folder sits in the root, so the reap after this child removes it.
-  return verdict(await judged('sh', ['-c', `${cmd} --project=chromium --reporter=json${bail ? ' -x' : ''} -g ${JSON.stringify(g)}`], report, failedSpec, { env: { ...process.env, ECHO_REPORTS_DIR: mkdtempSync(join(ROOT, 'mutate-e2e-')), PLAYWRIGHT_JSON_OUTPUT_FILE: report } }));
 };
 const good = (v: Verdict): boolean => !v.caught && v.why === 'every test passed';
 /* Changes that cannot alter any behaviour, one for each way a planted bug is judged. They must survive on every run: if
@@ -814,8 +805,8 @@ for (const [f, from, to, web] of HARMLESS) {
   const gs = greps.filter((g) => !g.startsWith(PHONE));
   if (web && !gs.length) continue;
   const src = readFileSync(f, 'utf8');
-  const v = await tryMutant(ROOT, f, src, src.replace(from, () => to), () => web ? browser(gs.join('|'), false) : f.startsWith('apps/mobile/') ? jest() : vitest());
-  if (!good(v)) throw new Error(`a harmless change to ${f} did not survive, so this run proves nothing: ${v.caught ? v.by : v.why}`);
+  const v = await tried(f, src.replace(from, () => to), () => web ? browser(gs.join('|'), false) : f.startsWith('apps/mobile/') ? jest() : vitest(), web ? '' : undefined);
+  if (!good(v)) throw new Error(`a harmless change to ${f} did not survive, so this run proves nothing: ${v.caught ? said(v.by) : v.why}`);
   console.log('harmless', f, ':: survived, as it must');
 }
 for (const planted of run) {
@@ -823,15 +814,15 @@ for (const planted of run) {
   const f = where === O ? (MODULES.find((m) => readFileSync(m, 'utf8').includes(from)) ?? MODULES[0]!) : where;
   const src = readFileSync(f, 'utf8');
   if (!src.includes(from)) { console.log('STALE   ', f, from); survived++; survivors.push(`STALE ${f} :: ${from.slice(0, 90)}`); continue; }
-  const v = await tryMutant(ROOT, f, src, src.replace(from, () => to), () => grep ? browser(grep) : judge(f));
-  if (v.caught) { console.log('caught  ', f, '::', from.slice(0, 90), '\n          by', v.by); caughtBy.push({ bug: `${f} :: ${from.slice(0, 90)}`, by: v.by }); }
+  const v = await tried(f, src.replace(from, () => to), () => grep ? browser(grep) : judge(f), grep);
+  if (v.caught) { console.log('caught  ', f, '::', from.slice(0, 90), '\n          by', said(v.by)); caughtBy.push({ bug: `${f} :: ${from.slice(0, 90)}`, by: said(v.by) }); }
   else { survived++; survivors.push(`${f} :: ${from.slice(0, 90)} (${v.why})`); console.log('SURVIVED', f, '::', from.slice(0, 90), `\n          ${v.why}`); }
   seconds.push({ group: costGroup(planted), key: costKey(planted), s: (performance.now() - began) / 1000 });
 }
 // Builds back to the unmodified code.
 if (greps.some((g) => !g.startsWith(PHONE))) await child('npm', ['run', 'build']);
 if (greps.some((g) => g.startsWith(PHONE))) await child('npm', ['run', '-w', '@echo/mobile', 'export:web']);
-console.log(`${run.length - survived}/${run.length} mutations caught${only ? ' (filtered)' : ''}${shard ? ` (shard ${shard[1]} of ${shard[2]})` : ''}`);
+console.log(`${run.length - survived}/${run.length} mutations caught, each confirmed${only ? ' (filtered)' : ''}${shard ? ` (shard ${shard[1]} of ${shard[2]})` : ''}`);
 // Reports from another shard count can never complete a set with this one; remove them so they cannot mislead.
 const keep = shard ? new RegExp(`^mutation-\\d+-of-${shard[2]}\\.json$`) : /^mutation\.json$/;
 if (!only && existsSync(REPORTS)) for (const f of readdirSync(REPORTS)) if (/^mutation(-\d+-of-\d+)?\.json$/.test(f) && !keep.test(f)) rmSync(`${REPORTS}/${f}`);
