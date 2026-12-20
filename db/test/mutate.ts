@@ -339,7 +339,7 @@ const M: ([string, string, string] | [string, string, string, string])[] = [
   [RAP, 'const same = (p: { pid: number; started: string }) => alive(p.pid) && startedAt(p.pid) === p.started;', 'const same = (p: { pid: number; started: string }) => alive(p.pid);'],
   [RAP, '    stopKids(root);\n', ''], [RAP, 'if (!alive(k.pid) || same(k)) stopGroup(k.pid);', 'stopGroup(k.pid);'], [RAP, 'stopKids(inner);', ''], [RAP, 'if (c.pid) stopGroup(c.pid);', ''], [RAP, "['SIGKILL', 100]] as const", '] as const'],
   [RAP, '  sweepStale();\n  const root = newRoot();', '  const root = newRoot();'],
-  [RAP, 'if (RECORDS.has(e)) continue; ', ''],
+  [RAP, 'if (RECORDS.has(e) || ', 'if ('],
   [RAP, "    if (restoreMutant(root) === 'edited') throw new Error(`${file} was edited during the run; its original is journalled in ${root}`);\n", ''],
   [RAP, "if (restoreMutant(root) === 'edited') throw", "if (restoreMutant(root) === 'none') throw"],
   // The fidelity tests' one font must really be in use (review of Wave 5A slices 1 to 3, M3).
@@ -723,10 +723,10 @@ const M: ([string, string, string] | [string, string, string, string])[] = [
   [GRD, "while (KEYWORDS.has(words[i] ?? '')) i++;", ''], [GRD, "words[0] === 'function' && words[2] === '{' ? 3 : 0", '0'], [GRD, "'timeout', 'gtimeout', 'caffeinate',", "'gtimeout',"], [GRD, "if (/^g?timeout$/.test(prefix ?? '')", 'if (false'],
   [GRD, 'end(); redirect = arrow;', 'end();'], [GRD, "if (/^(\\d+|\\{\\w+\\})$/.test(word)) { word = ''; has = false; }", ''], [GRD, "if (SHELL.test(words[afterPrefixes(words)] ?? '')) out.push(...given.flatMap(commands));", ''], [GRD, "if (base(w[at] ?? '') === 'find') {", 'if (false) {'], [GRD, "if (w[at] === 'eval')", "if (w[0] === 'eval')"],
   [GRD, "if (/[$`]|\\/$|^$/.test(path)) return", 'if (false) return'], [GRD, '/[$`]|\\/$|^$/.test(path)', '/[$`]/.test(path)'], [GRD, "if (/(^|\\/)git\\/refs(\\/|$)/.test(path)) return", 'if (false) return'], [GRD, ".replace(/[?#].*$/s, '')", ''], [GRD, 'return decodeURIComponent(path);', 'return path;'],
-  [GRD, "if (args[0] === 'alias' &&", 'if (false &&'], [GRD, "if (/^(curl|wget)$/.test(name) &&", 'if (false &&'], [GRD, ' ?? ownRefusal(w);', ';'], [GRD, "else if (redirect.includes('>')) out.push(['>', word]);", ''], [GRD, 'ownFile(a, true)', 'ownFile(a, false)'], [GRD, "if (git && name !== 'rm' && name !== 'mv') return null;", 'if (git) return null;'],
+  [GRD, "if (args[0] === 'alias' &&", 'if (false &&'], [GRD, "if (/^(curl|wget)$/.test(name) &&", 'if (false &&'], [GRD, ' ?? ownRefusal(w);', ';'], [GRD, "else if (redirect.includes('>')) out.push(['>', word]);", ''], [GRD, 'p === own[i] || matchesGlob(own[i]!, p)', 'p === own[i]'], [GRD, "'.git/echo-hooks/guards.mts', '.git/echo-hooks/pre-commit', '.git/echo-hooks/pre-push'", "'.git/echo-hooks/guards.mts'"], [GRD, 'ownFile(a, true)', 'ownFile(a, false)'], [GRD, "if (git && name !== 'rm' && name !== 'mv') return null;", 'if (git) return null;'],
   [GRD, '[into, ...from.map((f) => `${into}/${base(f)}`)]', '[into]'], [GRD, "claude || exit 2' }", "claude' }"], [GRD, "matcher: 'Bash|Monitor|mcp__terminal__run_in_terminal|mcp__.*_git_.*'", "matcher: 'Bash'"], [GRD, 'if (git && !GIT_READS.has(git)) return', 'if (false) return'], [GRD, '/^(Bash|Monitor|mcp__terminal__run_in_terminal)$/', '/^Bash$/'],
   // A helper's parent that is already gone (R-L5), and two sweeps at once (nit 4).
-  ['db/test/fixtures/with-parent.ts', 'Number(process.env.ECHO_PARENT_PID)', 'process.ppid'], [RAP, 'if (!claim(root)) continue;', ''], [RAP, 'if (!by || same(by)) return false;', 'return false;'],
+  ['db/test/fixtures/with-parent.ts', 'Number(process.env.ECHO_PARENT_PID)', 'process.ppid'], [RAP, 'if (!mine) continue;', ''], [RAP, 'if (!by || same(by)) return null;', 'return null;'], [RAP, "{ flag: 'wx' }", '{}'], [RAP, ' || /^sweeper-\\d+\\.json$/.test(e)', ''],
 ];
 // Vitest leaves apps/mobile out (vitest.config.ts) and no Vitest test imports it, so a mutation inside the phone app
 // can only be caught by the phone's Jest suite; skipping Vitest for those saves minutes without losing a catch.

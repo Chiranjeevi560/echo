@@ -25,7 +25,7 @@
      When GitHub cannot be asked, the push is refused too (fail closed). */
 import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join, matchesGlob, resolve } from 'node:path';
 
 /** Where the hooks are written and reviewed; git runs the installed copies (installedHooks). */
 export const HOOKS_PATH = 'scripts/hooks';
@@ -277,11 +277,11 @@ function apiPath(args: string[]): string {
 
 /** The guard's own files. They are changed with an editor, in a reviewed commit: a shell command that replaces or deletes
  *  one would switch the guard off without a word (R-L1). */
-const OWN = ['.claude/settings.json', 'scripts/guards/guards.ts', `${HOOKS_PATH}/pre-commit`, `${HOOKS_PATH}/pre-push`, '.git/echo-hooks/guards.mts'];
-/** Whether this path, which may hold * and ?, is one of them, or (`within`) a folder that holds one. */
+const OWN = ['.claude/settings.json', 'scripts/guards/guards.ts', `${HOOKS_PATH}/pre-commit`, `${HOOKS_PATH}/pre-push`, '.git/echo-hooks/guards.mts', '.git/echo-hooks/pre-commit', '.git/echo-hooks/pre-push'];
+/** Whether this path, which may hold *, ?, [ab] and {a,b}, is one of them, or (`within`) a folder that holds one. */
 const ownFile = (arg: string, within: boolean): string | undefined => {
-  const path = resolve(arg).split('/').map((p) => new RegExp(`^${p.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.')}$`));
-  return arg === '' ? undefined : OWN.find((o) => { const own = resolve(o).split('/'); return (within ? path.length <= own.length : path.length === own.length) && path.every((p, i) => p.test(own[i]!)); });
+  const path = resolve(arg).split('/');
+  return arg === '' ? undefined : OWN.find((o) => { const own = resolve(o).split('/'); return (within ? path.length <= own.length : path.length === own.length) && path.every((p, i) => p === own[i] || matchesGlob(own[i]!, p)); });
 };
 function ownRefusal(words: string[]): string | null {
   const at = afterPrefixes(words), git = gitCall(words);
