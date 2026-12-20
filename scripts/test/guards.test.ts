@@ -151,9 +151,11 @@ describe('the Claude Code hook', () => {
 });
 
 describe('the git hooks, run in a scratch repository', () => {
-  let dir: string, bin: string, remote: string;
+  let dir: string, bin: string, remote: string, before: number | null, installed: string;
   const env = (o: Record<string, string> = {}) => ({ ...process.env, PATH: `${bin}:${process.env.PATH}`, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.test', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.test', ...o });
   const git = (args: string[], o: Record<string, string> = {}) => spawnSync('git', args, { cwd: dir, encoding: 'utf8', env: env(o) });
+  /** What npm run check asks, on a machine that is no CI runner. */
+  const strict = (o: Record<string, string> = {}) => spawnSync(process.execPath, ['scripts/guards/guards.ts', 'status', '--strict'], { cwd: dir, encoding: 'utf8', env: env({ GITHUB_ACTIONS: '', RUNNER_OS: '', GITHUB_RUN_ID: '', ...o }) }).status;
   const fake = (name: string, body: string) => { writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`); chmodSync(join(bin, name), 0o755); };
   beforeAll(() => {
     dir = mkdtempSync(join(tmpdir(), 'echo-hooks-')); bin = join(dir, '.bin'); remote = join(dir, '.remote.git');
@@ -165,15 +167,18 @@ describe('the git hooks, run in a scratch repository', () => {
     cpSync(resolve('scripts/guards/guards.ts'), join(dir, 'scripts/guards/guards.ts'));
     writeFileSync(join(dir, '.gitignore'), '.bin/\n');
     git(['remote', 'add', 'origin', remote]);
-    expect(spawnSync(process.execPath, ['scripts/guards/guards.ts', 'status', '--strict'], { cwd: dir, encoding: 'utf8', env: env({ CI: 'true', GITHUB_ACTIONS: '', RUNNER_OS: '', GITHUB_RUN_ID: '' }) }).status).toBe(1); // off, and not on a runner: CI=true alone excuses nothing (nit n3)
-    expect(spawnSync(process.execPath, ['scripts/guards/guards.ts', 'install'], { cwd: dir, encoding: 'utf8' }).stdout).toBe(`git hooks: installed from ${HOOKS_PATH}\n`);
-    expect(spawnSync(process.execPath, ['scripts/guards/guards.ts', 'status', '--strict'], { cwd: dir, encoding: 'utf8', env: env({ GITHUB_ACTIONS: '', RUNNER_OS: '', GITHUB_RUN_ID: '' }) }).status).toBe(0);
+    before = strict({ CI: 'true' });
+    installed = spawnSync(process.execPath, ['scripts/guards/guards.ts', 'install'], { cwd: dir, encoding: 'utf8' }).stdout;
     // Stand-ins: gitleaks writes its arguments and exits as FAKE_LEAKS says; gh answers FAKE_GH; npm exits FAKE_NPM.
     fake('gitleaks', `echo "$@" > "${join(bin, 'gitleaks.args')}"\n[ -z "\${GITLEAKS_CONFIG:-}" ] || { echo "gitleaks given a config" >&2; exit 3; }\nexit "\${FAKE_LEAKS:-0}"`);
     fake('gh', 'if [ "$FAKE_GH" = down ]; then echo "HTTP 503" >&2; exit 1; fi\necho "${FAKE_GH:-[]}"');
     fake('npm', `echo "$@" > "${join(bin, 'npm.args')}"\nexit "\${FAKE_NPM:-0}"`);
   });
   afterAll(() => { rmSync(join(dir, '..'), { recursive: true, force: true }); });
+  // Judged in a test, not while setting up: a setup that fails names no test, and the mutation runner believes only a test.
+  it('a checkout without the hooks fails the strict check, though CI=true is set (nit n3), and installing them turns it green', () => {
+    expect([before, installed, strict()]).toEqual([1, `git hooks: installed from ${HOOKS_PATH}\n`, 0]);
+  });
   it('pre-commit: red when gitleaks finds a secret, when gitleaks is missing, for a .env and with a gitleaks config; green otherwise', () => {
     writeFileSync(join(dir, 'a.txt'), 'one\n');
     git(['add', 'a.txt', '.gitignore', 'scripts']);
@@ -192,7 +197,6 @@ describe('the git hooks, run in a scratch repository', () => {
     expect(git(['log', '--format=%s']).stdout).toBe('one\n');
   });
   it('git runs the installed copies, never a branch\'s own: a hook a branch brings does nothing, and one that differs is found (scan candidate 16)', () => {
-    const status = () => spawnSync(process.execPath, ['scripts/guards/guards.ts', 'status', '--strict'], { cwd: dir, encoding: 'utf8', env: env({ GITHUB_ACTIONS: '', RUNNER_OS: '', GITHUB_RUN_ID: '' }) }).status;
     expect(git(['config', '--get', 'core.hooksPath']).stdout.trim()).toMatch(/\.git\/echo-hooks$/);
     const ran = join(bin, 'planted');
     git(['checkout', '-q', '-b', 'theirs']);
@@ -204,11 +208,11 @@ describe('the git hooks, run in a scratch repository', () => {
     git(['checkout', '-q', 'main']); git(['checkout', '-q', 'theirs']);
     expect(existsSync(ran)).toBe(false);
     git(['checkout', '-q', 'main']);
-    expect(status()).toBe(0);
+    expect(strict()).toBe(0);
     writeFileSync(join(dir, HOOKS_PATH, 'pre-push'), '#!/bin/sh\n');
-    expect(status()).toBe(1); // the tracked hooks changed: a person reads them, then installs them
+    expect(strict()).toBe(1); // the tracked hooks changed: a person reads them, then installs them
     git(['checkout', '-q', '--', HOOKS_PATH]);
-    expect(status()).toBe(0);
+    expect(strict()).toBe(0);
   });
   it('pre-push: red while a CI run is unfinished, when GitHub cannot be asked, and when npm run check fails; green otherwise', () => {
     const push = (o: Record<string, string>) => git(['push', '-q', 'origin', 'HEAD:refs/heads/main'], o);

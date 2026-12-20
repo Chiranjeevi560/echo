@@ -53,8 +53,8 @@ export function stopServer(data: string): boolean {
 /** Makes a fresh root. Roots stay flat in the system temp folder, because a Postgres socket path must fit in about
  *  103 bytes on macOS; when an outer runner's root is set, a link file in it names the new root, so the outer reap
  *  reaches it too. */
-export function newRoot(prefix = 'er-'): string {
-  const root = mkdtempSync(join(tmpdir(), prefix));
+export function newRoot(prefix = 'er-', dir = tmpdir()): string {
+  const root = mkdtempSync(join(dir, prefix));
   writeWhole(join(root, OWNER), JSON.stringify({ pid: process.pid, started: startedAt(process.pid) }));
   const outer = process.env[PG_ROOT_ENV];
   if (outer && existsSync(outer)) writeFileSync(join(outer, `${basename(root)}.root`), root);

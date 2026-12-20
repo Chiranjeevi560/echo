@@ -24,6 +24,11 @@ function start(args: string[], env: NodeJS.ProcessEnv = {}) {
   return { c, ready, ended };
 }
 
+/** A private temp folder for a runner a test starts. Each runner sweeps its temp folder first: in the machine's own one, a
+ *  broken sweep would stop the mutation runner that is judging it and put the file back, and every test would then pass
+ *  on the unbroken code (CI run 50602266178). It is short, because a Postgres socket path must fit in about 103 bytes. */
+const privateTemp = () => mkdtempSync('/tmp/ert-');
+
 describe('test Postgres cleanup', () => {
   it('reap stops a server whose owning process was killed, and removes its folder', async () => {
     const root = newRoot();
@@ -90,10 +95,10 @@ describe('test Postgres cleanup', () => {
   const cases: [string, NodeJS.Signals | null, number][] = [['exit', null, 0], ['throw', null, 1], ['SIGINT', 'SIGINT', 130], ['SIGTERM', 'SIGTERM', 143], ['SIGHUP', 'SIGHUP', 129]];
   for (const [mode, signal, code] of cases) {
     it(`a guarded runner that ends by ${mode} restores the file and leaves no server, child or folder`, async () => {
-      const outer = newRoot();
+      const base = privateTemp(), outer = newRoot('er-', base);
       const file = join(outer, 'mutated.txt');
       let ids: { root: string; pid: number; childPid: number; dir: string } | undefined;
-      const s = start([new URL('./fixtures/guarded.ts', import.meta.url).pathname, mode, file], { ECHO_PG_ROOT: outer });
+      const s = start([new URL('./fixtures/guarded.ts', import.meta.url).pathname, mode, file], { ECHO_PG_ROOT: outer, TMPDIR: base });
       try {
         ids = await s.ready as typeof ids & object;
         expect(existsSync(join(outer, `${ids.root.split('/').at(-1)}.root`))).toBe(true);
@@ -107,7 +112,7 @@ describe('test Postgres cleanup', () => {
       } finally {
         s.c.kill('SIGKILL'); kill(ids?.childPid);
         if (ids) { stopServer(join(ids.dir, 'd')); rmSync(ids.dir, { recursive: true, force: true }); }
-        reap(outer); rmSync(outer, { recursive: true, force: true });
+        reap(outer); rmSync(base, { recursive: true, force: true });
       }
     }, 60_000);
   }
@@ -115,16 +120,16 @@ describe('test Postgres cleanup', () => {
 
 describe('nested runners', () => {
   it('an outer reap stops the server of an inner runner that was killed outright', async () => {
-    const outer = newRoot();
+    const base = privateTemp(), outer = newRoot('er-', base);
     const file = join(outer, 'mutated.txt');
     let ids: { root: string; pid: number; childPid: number; dir: string } | undefined;
-    const s = start([new URL('./fixtures/guarded.ts', import.meta.url).pathname, 'wait', file], { ECHO_PG_ROOT: outer });
+    const s = start([new URL('./fixtures/guarded.ts', import.meta.url).pathname, 'wait', file], { ECHO_PG_ROOT: outer, TMPDIR: base });
     try {
       ids = await s.ready as typeof ids & object;
       s.c.kill('SIGKILL'); // the inner runner gets no chance to clean up
       await s.ended;
       // A sweep leaves it to the live outer runner that links to it.
-      expect(sweepStale().swept).not.toContain(ids.root);
+      expect(sweepStale(base)).toEqual({ swept: [], restored: [], kept: [] });
       expect(alive(ids.pid) && existsSync(ids.root)).toBe(true);
       expect(reap(outer).stopped).toBe(1);
       expect(await gone(ids.pid)).toBe(true);
@@ -132,19 +137,19 @@ describe('nested runners', () => {
     } finally {
       s.c.kill('SIGKILL'); kill(ids?.childPid);
       if (ids) { stopServer(join(ids.dir, 'd')); rmSync(ids.dir, { recursive: true, force: true }); }
-      reap(outer); rmSync(outer, { recursive: true, force: true });
+      reap(outer); rmSync(base, { recursive: true, force: true });
     }
   }, 60_000);
 });
 
 /* A hard kill (SIGKILL, the OOM killer, a power cut) runs no handler (review of Wave 5A slices 1 to 3, M4). Each case
    runs its runners in a private temp folder (TMPDIR), so a sweep started by another suite on this machine never sees
-   them; it is short, because a Postgres socket path must fit in about 103 bytes. */
+   them. */
 describe('a runner killed outright', () => {
   const GUARDED = new URL('./fixtures/guarded.ts', import.meta.url).pathname;
   /** A guarded runner in its own temp folder, not linked to any outer root, so only a sweep can clean up after it. */
   const lone = (base: string, mode: string, file: string) => start([GUARDED, mode, file], { TMPDIR: base, ECHO_PG_ROOT: '' });
-  const setUp = () => { const base = mkdtempSync('/tmp/ert-'); return { base, file: join(base, 'mutated.txt') }; };
+  const setUp = () => { const base = privateTemp(); return { base, file: join(base, 'mutated.txt') }; };
   const tearDown = (base: string, ids?: { pid: number; childPid: number; dir: string }) => {
     kill(ids?.childPid);
     if (ids) { stopServer(join(ids.dir, 'd')); rmSync(ids.dir, { recursive: true, force: true }); }

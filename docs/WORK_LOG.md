@@ -2961,8 +2961,8 @@ candidates one verdict, the Mediums first, with a failing test before each fix.
 **Checked**
 - On the final code: `npm run check` exit 0 (Vitest 863 passed, 2 skipped, which need pgvector and run in CI; Jest 162 of 162)
   and `npm run e2e` 54 of 54.
-- In plain copies of the code (not the real runner): every new or once-surviving planted bug is caught by a named test.
-  1,009 are defined, 0 stale. The real count comes from CI.
+- CI run 50602266178 on `d3aac3f`: 1,005 of 1,009 planted bugs caught, 4 survived. Each is fixed, and the real runner, filtered
+  to those lines, then caught 5 of 5 (two share a line), each by a named test. 1,009 are defined, 0 stale.
 - `node scripts/guards/ruleset.ts --check`: the live ruleset is at least as strict as the file.
 
 **Went wrong**
@@ -2974,6 +2974,13 @@ candidates one verdict, the Mediums first, with a failing test before each fix.
 - CI run 50602266178 on `d3aac3f` failed codeql-gate: alert #16 (`js/resource-exhaustion`, high) in
   `inbound-mail.test.ts`. The test's own DNS server made an answer of whatever size the name asked for. It now knows three
   fixed answers. The alert was not dismissed and the gate not touched.
+
+- My quick check in plain copies called all four of those survivors caught. It accepted any failing run, and its six copies
+  swept each other's temp folders. Only the real runner's verdict counts. The causes:
+  - Three checks (both guard lines and the order of the optional migrations) failed a file's set-up, which names no test.
+    They are in named tests now.
+  - A runner test swept the machine's real temp folder. With the rule that spares live runners removed, it stopped the mutation
+    run judging it and put the file back, so the second try passed on unbroken code. These tests have a temp folder of their own.
 
 **Open**
 - A full green CI run on these commits, then D08-07 and D11-07 can be judged again, and a new reviewer's check before any merge.
