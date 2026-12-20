@@ -156,8 +156,8 @@ land-blocking checks make a rule impossible to break rather than asking people t
   code, where it must fail, and on the clean code, where it must pass, and prints both answers. If either is wrong it
   judges afresh, at most three times, and then counts the bug as survived. A failure that came only from a hook is no
   catch, in Vitest, Jest or Playwright. These reruns test a catch; they never turn a failing suite green (ADR 0016).
-- **Shards.** The reruns cost about 3 seconds for a unit test and 20 for a browser test on the builder's Mac, about 4 minutes a
-  shard. With 62 more planted bugs, CI runs 24 shards instead of 20, which keeps the slowest inside its 40-minute budget.
+- **Shards.** The reruns cost 3 to 5 seconds for a unit test and 20 for a browser test on the builder's Mac, about 4 minutes a
+  shard. With 62 more planted bugs, CI runs 24 shards instead of 20, to keep the slowest inside its 40-minute budget.
 
 ## Consequences
 

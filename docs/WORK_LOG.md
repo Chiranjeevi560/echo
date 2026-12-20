@@ -2986,3 +2986,46 @@ candidates one verdict, the Mediums first, with a failing test before each fix.
 - A full green CI run on these commits, then D08-07 and D11-07 can be judged again, and a new reviewer's check before any merge.
 - `.claude/settings.json` was held back until the product owner said yes in the builder's own session (2026-12-20). It is
   committed unchanged (one `PreToolUse` check, as in ADR 0031 decision 4), and goes up with the next push, once CI is idle.
+
+## 2026-12-20 — Wave 5A, slice 7: fixes of the recheck
+
+**Asked.** Fix the findings of `docs/reviews/wave-5a-slice-7-recheck.md` (2 Medium, 5 Low, 4 nits) on PR 15 and nothing else.
+No merge. The report is committed unchanged (`a04c092`).
+
+**Done**
+- R-M1, R-L4: the runner believes a catch only when the named test fails again on the planted code and passes on the clean code,
+  and prints both answers. A failure that was only a hook's is no catch. `db/test/judge.test.ts` proves both with the real Vitest,
+  Jest and Playwright.
+- R-M2, R-L3: the mail and paging limits are tested as plain numbers, and a chain's age by its last seal, both ways round.
+- R-L1, R-L2: the command guard reads ordinary shell forms, refuses GitHub writes it cannot read and shell commands on its own files,
+  judges other tools that run commands, and has a hook command that refuses when it cannot start. ADR 0031 is corrected and lists the
+  limits that remain.
+- R-L5 and nit 4: a helper is told its parent's number; two sweeps never take one leftover root.
+- Nits 1 to 3: D08-07 is VERIFIED_100 on CI run 50607318042, D01-10 is updated, D11-07 stays PARTIAL (score 35 to 36). A test no
+  longer deletes its folder's parent, and one that matched source text now tests behaviour.
+- Tests in this slice's range that imported the number they check are fixed. Older ones are in the backlog.
+
+**Checked**
+- Each fix was seen red first. With 15 limits weakened together, the old tests failed 1 of 87 and the new ones 16 of 89.
+- The real runner, filtered, in separate copies: 57 of 57 new planted bugs, then 75 of 75 (all 42 browser bugs and 33 others), then
+  10 of 10 touched by the self-audit. Each catch was confirmed. 1,071 are defined, 0 stale.
+- A temporary test that fails once by chance on a harmless change got no credit: it passed again on the planted code.
+- The race tests: 5 of 5 red without the fix, 5 of 5 green with it.
+- On the final code: `npm run check` exit 0 (Vitest 891 passed, 2 skipped, which need pgvector and run in CI; Jest 162 of 162) and
+  `npm run e2e` 54 of 54.
+
+**Went wrong**
+- The self-audit found three faults of mine. The first fix of nit 4 let two sweepers replace the same dead one, and a root half
+  deleted could be taken again; claims are numbered now, and a root is renamed before it is deleted. The guard did not protect its
+  installed `pre-commit` and `pre-push`.
+- My first test of that race was itself wrong: its runners ended early, so their claims looked dead. I had read its failures as proof.
+- A chained command committed `38da7bd` and `5fdeef7` while a test was failing. `64e9d06` fixes the cause.
+- The guard refused two scripts of mine: one that held git examples, and one that held this entry as a heredoc, whose text it reads
+  as commands (ADR 0031, consequences). I used the editor instead.
+- The named test run alone found nothing in Vitest at first: its `-t` pattern is held against "group > test".
+- The first runner start in a copy was refused: 1,066 planted bugs did not fit 20 shards of 52. CI has 24 now.
+
+**Open**
+- `.claude/settings.json` still has the old hook (Bash only, no `|| exit 2`), so R-L2 is not live. The change waits for the product
+  owner's yes in the builder's own session.
+- A full CI run of every planted bug with confirmation, then a new reviewer.
