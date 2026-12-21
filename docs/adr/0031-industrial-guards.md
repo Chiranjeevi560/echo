@@ -147,7 +147,8 @@ land-blocking checks make a rule impossible to break rather than asking people t
   file, a syntax error or an old Node exits 1, and Claude Code then runs the command. The hook's command is to end in
   `|| exit 2`. It is also to be asked about Monitor, the app's terminal tool and the git tools of MCP servers; a git tool
   that does more than read is refused, because the guard cannot see its command. `CLAUDE_HOOK` in `guards.ts` holds the exact
-  matcher and command, and tests run it. `.claude/settings.json` changes only with the product owner's yes.
+  matcher and command, and tests run it. `.claude/settings.json` holds exactly that since 2026-12-21, with the product owner's
+  yes in the builder's session, and a test fails if the two differ.
 - **The limits that remain.** The guard reads text. It does not see into another interpreter's string (`python3 -c`,
   `node -e`), text piped into a shell (`echo … | sh`), a script run from a file, a subcommand held in a variable
   (`git $SUB`), shell functions and aliases defined earlier, a file of its own reached after `cd`, a `curl` whose host is a

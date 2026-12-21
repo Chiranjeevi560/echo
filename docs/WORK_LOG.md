@@ -3042,7 +3042,12 @@ No merge. The report is committed unchanged (`a04c092`).
   that test passes in 8 seconds on its own. I did not push half-checked work.
 - I committed `e232869` before I had looked into that one failure.
 
+- R-L2 is live. The product owner typed "Yes, change it" in the builder's chat on 2026-12-21, after a yes relayed from the advisor
+  chat, which the builder did not take as enough for a settings file. `.claude/settings.json` now equals `CLAUDE_HOOK`, changed with
+  the editor, and a new test (red on the old file) fails if they differ. Through the real hook command: Bash and Monitor with a
+  stash give exit 2, `git status` gives 0, GitKraken's stash tool gives 2 and its status tool 0, and a guard file that is missing
+  gives 2. The matcher asks about GitKraken's push and not about Read.
+- My first matrix line held two pipe signs, which the matrix reads as column breaks ("D11-24 out of sequence"). Reworded.
+
 **Open**
-- `.claude/settings.json` still has the old hook (Bash only, no `|| exit 2`), so R-L2 is not live. The change waits for the product
-  owner's yes in the builder's own session.
 - A full CI run of every planted bug with confirmation, then a new reviewer.

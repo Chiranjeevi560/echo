@@ -172,6 +172,9 @@ describe('the Claude Code hook', () => {
       expect([call('git status', resolve('.')), call('git stash', resolve('.'))]).toEqual([0, 2]);
     } finally { rmSync(at, { recursive: true, force: true }); }
   });
+  it('.claude/settings.json asks the guard exactly as CLAUDE_HOOK says, and nothing else (R-L2)', () => {
+    expect(JSON.parse(readFileSync('.claude/settings.json', 'utf8'))).toEqual({ hooks: { PreToolUse: [{ matcher: CLAUDE_HOOK.matcher, hooks: [{ type: 'command', command: CLAUDE_HOOK.command, timeout: 60 }] }] } });
+  });
   it('judges every tool that runs a command, and refuses a git tool it cannot read (R-L2)', () => {
     const call = (tool_name: string, tool_input: object = {}) => claudeHook(JSON.stringify({ tool_name, tool_input }), ctx()).code, asked = new RegExp(`^(?:${CLAUDE_HOOK.matcher})$`);
     for (const tool of ['Bash', 'Monitor', 'mcp__terminal__run_in_terminal']) expect([tool, asked.test(tool), call(tool, { command: 'git stash' }), call(tool, { command: 'git status' }), call(tool, { command: 1 })]).toEqual([tool, true, 2, 0, 2]);
