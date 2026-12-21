@@ -3029,6 +3029,18 @@ No merge. The report is committed unchanged (`a04c092`).
   dismissed and the gate was not touched.
 - My planted-bug runs left two test databases running, with their folders. A planted bug in the clean-up code stops a test from
   cleaning its own folder, which the runner cannot reach. I stopped the two and removed the folders; the cause is in the backlog.
+- The rest of CI run 50649912680 failed too, and the scorecard with it (91.3: kill rate, the run, the shard budget):
+  - Shard 6 caught 44 of 45. The planted bug that deletes a swept root in place survived: its test needed the second sweeper to
+    arrive in the instant between two deletions, which it did on the Mac and not on Linux. A new test makes the deletion stop half
+    way, with a folder that cannot be emptied, and checks that nothing is left to take. It fails 5 of 5 on the planted bug.
+  - My estimate of the cost of confirming was wrong: about 4 minutes a shard. Shards took 30 to 50 minutes (mean 37.7, up from
+    about 21.5), and shards 7 and 22 were cancelled at 50. From the shards' reports, a suite planted bug took 46 seconds, not 21.8.
+    The cause was the new `judge.test.ts`, which starts the real Vitest, Jest and Playwright and was run for every planted bug. It
+    is now asked only about the judge's own files (`notAsked`); left out, it can lose a catch but never make a false one.
+- The Mac slept with its lid closed on battery from about 00:00 to 09:30, for 10 minutes at a time. A full local run in that time
+  had 14 failures, all in files that took about 600 seconds; each was a sleep, as `pmset -g log` shows. A second run had one, and
+  that test passes in 8 seconds on its own. I did not push half-checked work.
+- I committed `e232869` before I had looked into that one failure.
 
 **Open**
 - `.claude/settings.json` still has the old hook (Bash only, no `|| exit 2`), so R-L2 is not live. The change waits for the product
