@@ -3048,6 +3048,12 @@ No merge. The report is committed unchanged (`a04c092`).
   stash give exit 2, `git status` gives 0, GitKraken's stash tool gives 2 and its status tool 0, and a guard file that is missing
   gives 2. The matcher asks about GitKraken's push and not about Read.
 - My first matrix line held two pipe signs, which the matrix reads as column breaks ("D11-24 out of sequence"). Reworded.
+- CI run 50729255283 on `607cd96`: 33 of 33 jobs green. 1,073 of 1,073 planted bugs caught, each confirmed (the zombie one
+  included, which this Mac cannot catch). 24 shards took 24.4 to 35.9 minutes (mean 28.9), inside the 40-minute budget; before
+  this pass, run 50607318042 took 18.1 to 24.8 over 20 shards for 1,009 bugs, unconfirmed. The whole run took 60.8 minutes against
+  about 30: 33 jobs and 20 at a time, so the last shards waited for a machine.
+- `docs/reviews/wave-5a-slice-7-recheck-2.md` is committed unchanged. It was written by the earlier recheck reviewer, not a fresh
+  one. Its three Lows and four nits wait for the advisor and the product owner.
 
 **Open**
 - A full CI run of every planted bug with confirmation, then a new reviewer.
