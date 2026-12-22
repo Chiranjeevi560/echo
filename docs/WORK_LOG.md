@@ -3125,10 +3125,16 @@ slice 8, no reviewer, no resolved threads; a settings change only as a line for 
   (`plist` under 5.0.1: uncontrolled recursion in its binary parser), reaches the app through
   `expo` → `@expo/config-plugins` → `xcode` → `simple-plist` → `plist@3.1.1`; npm counts 15 high findings along that chain.
   Vitest (895 passed, 2 skipped) and Jest (162 of 162) passed in that run. The fix is a dependency override, a major version
-  of `plist` under Expo's iOS tooling, outside this round's scope, so it waits for the advisor. Nothing was pushed, and the
-  gate was not touched.
+  of `plist` under Expo's iOS tooling, outside this round's scope, so I stopped and asked. Nothing was pushed, and the gate
+  was not touched. I wrote that the iOS tooling could not be checked here; that was wrong: `scripts/native-check.ts` runs
+  `expo prebuild` and checks the generated native projects, here and in CI.
+- The advisor's decision (WORKFLOW section 3, a patched dependency behind an unchanged gate): override `plist` to `^5.0.1` and
+  `parse5` to `^8.1.1` (GHSA-wp8c-jm64-5g84, the second high advisory, through jsdom and jest-expo). After `npm install` and
+  `npm update plist parse5`, the lockfile moved only `plist` 3.1.1 → 5.2.2 (5.x, not the new 6), `parse5` 7.3.0 → 8.1.1 and
+  `entities` 6.0.1 → 9.0.0; `npm ls` shows nothing invalid or missing, and `npm audit --audit-level=moderate` finds 0.
+  `node scripts/native-check.ts` passes, 17 of 17. Not tested: a compiled iOS build.
 
 **Open**
-- The `plist` advisory: the advisor decides on the override, then the full check, the push and CI, then a new reviewer.
+- A compiled iOS build with `plist` 5 (device proof, before launch).
 - R2-L2 is live only once the product owner adds the edit tools to the matcher in `.claude/settings.json`.
 - Before launch: count real forwarded receipts whose sender's signature broke (ADR 0034), and the guard's other interpreters.

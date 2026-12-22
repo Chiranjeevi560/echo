@@ -321,5 +321,7 @@ From the recheck of slice 7 (2026-12-20), for the next boundary:
 - **The guard's other interpreters (F2, final review of slice 7):** `fish -c`, `busybox sh -c`, `script -q /dev/null …`,
   `awk 'BEGIN{system(…)}'` and `osascript -e` are not opened as `sh -c` is (ADR 0031, limits). Pre-launch hardening, with
   `python3 -c` and `node -e`.
+- **Drop the `plist` and `parse5` overrides in `package.json`** (GHSA-rwwr-mcmf-whxp, GHSA-wp8c-jm64-5g84; 2026-12-22) once
+  Expo's tooling and jsdom depend on patched versions themselves; `npm audit` must stay at 0 without them.
 - **Before launch, count real forwarded receipts whose sender's signature broke on the way** (ADR 0034, 2026-12-22). They are
   refused now that an ARC seal does not count. If there are many, a narrower rule goes to a new ADR with the product owner.
