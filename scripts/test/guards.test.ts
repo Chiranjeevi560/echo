@@ -117,7 +117,7 @@ describe('the rules (ADR 0031)', () => {
       expect([cmd, refusal(cmd, ctx())]).toEqual([cmd, null]);
   });
   it('refuses a GitHub write it cannot read, one that moves a branch, a gh alias, and curl in place of gh (R-L1)', () => {
-    for (const cmd of ['gh api -X PUT repos/o/r/pulls/$PR/merge', 'gh api -X PUT "repos/o/r/pulls/${PR}/merge"', 'gh api -X PUT repos/o/r/pulls/$(cat n)/merge', 'gh api -X PUT `cat path`', 'gh api "$P" -f a=b', 'gh api -X PUT repos/o/r/pulls/15/m%65rge', 'gh api -X PUT "repos/o/r/pulls/15/merge?x=1"',
+    for (const cmd of ['gh api -X PUT repos/o/r/pulls/$PR/merge', 'gh api -X PUT "repos/o/r/pulls/${PR}/merge"', 'gh api -X PUT repos/o/r/pulls/$(cat n)/merge', 'gh api -X PUT `cat path`', 'gh api -X PUT repos/o/r/pulls/15/merge/', 'gh api repos/o/r/merges/ -f base=main -f head=x', 'gh api -X PUT -f merge_method=merge', 'gh api "$P" -f a=b', 'gh api -X PUT repos/o/r/pulls/15/m%65rge', 'gh api -X PUT "repos/o/r/pulls/15/merge?x=1"',
       "gh api 'graphql?x=1' -f query='mutation{x}'", "gh api -H 'A: b' 'https://api.github.com/graphql#x' -f query='mutation{x}'", 'gh api -X PATCH repos/o/r/git/refs/heads/main -f sha=x', 'gh api repos/o/r/git/refs -f ref=refs/heads/x -f sha=y', 'gh alias set m "pr merge --admin"', 'gh alias import -', 'timeout 9 gh pr merge 1 --admin',
       'curl -X PUT https://api.github.com/repos/o/r/pulls/15/merge', 'curl -sd "{}" https://api.github.com/graphql', 'curl --json "{}" https://api.github.com/x', 'wget --method=PUT https://api.github.com/repos/o/r/pulls/15/merge'])
       expect([cmd, refusal(cmd, ctx())]).toEqual([cmd, expect.stringMatching(/refused/)]);

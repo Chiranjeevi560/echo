@@ -294,7 +294,8 @@ function ghRefusal(words: string[]): string | null {
     return null;
   }
   if (!writes) return null;
-  // $(…) ends the word where it stands, so a path that stops at a slash, or is missing, was worked out at run time too (R-L1).
+  // A path worked out at run time holds a $ or its $() stand-in (R-L1). One that ends in a slash (pulls/15/merge/) or is
+  // missing cannot be matched against the rules below either, so it is refused too (final review of slice 7).
   if (/[$`]|\/$|^$/.test(path)) return 'a gh api write whose path is worked out at run time is refused: write the path out (ADR 0031)';
   if (/(^|\/)(rulesets|protection|actions\/permissions)(\/|$)/.test(path)) return 'changing the rules of the default branch through gh api is refused: the ruleset is a reviewed file (ADR 0031)';
   if (/(^|\/)(pulls\/\d+\/merge|merges)$/.test(path)) return 'merging through gh api is refused: use gh pr merge, once every required check is green (ADR 0031)';
