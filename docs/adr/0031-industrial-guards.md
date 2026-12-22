@@ -168,7 +168,8 @@ land-blocking checks make a rule impossible to break rather than asking people t
   shell takes as it is (single-quoted, escaped, in `$'…'`) is kept apart from one it expands, so the rules below see only
   the second. A git subcommand or option worked out at run time is refused, and for the commands a rule judges (stash,
   add, commit, push, merge, rebase, config, checkout, restore, switch, reset, clean) so is any word: `git add $F` is `git
-  add -A` when F is `-A`. Only a commit's message may be worked out (`-m "$C"`). A GraphQL query that holds an expanded
+  add -A` when F is `-A`. Only a commit's message may be worked out, and only in double quotes (`-m "$C"`): outside them
+  the shell splits it into words, so `-m $C` could add `--no-verify`. A GraphQL query that holds an expanded
   `$` or backquote anywhere (`query=" $Q"`, `"mut$Q"`) is refused; a GraphQL variable in single quotes passes. The
   amendment of 2026-12-20 said a shell variable in a query was refused; one after a space was not, until now.
 - **The tools that write a file (R2-L2).** The guard now refuses Write, Edit, MultiEdit and NotebookEdit on its own files,

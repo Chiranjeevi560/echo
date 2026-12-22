@@ -50,8 +50,10 @@ export interface Ctx {
  *  backquote left in a word is one the shell works out at run time (final review of slice 7, F2). */
 const LITERAL: Record<string, string> = { $: '\uE024', '`': '\uE060' };
 const lit = (ch: string) => LITERAL[ch] ?? ch;
+/** Follows a $ or substitution outside quotes: the shell splits what it gives into words, so it may add an option. */
+const SPLIT = '\uE000', SUBST = `$()${SPLIT}`;
 /** The word as the shell hands it on: what a shell given it (sh -c, eval, env -S) reads again. */
-export const literal = (w: string) => w.replaceAll(LITERAL.$!, '$').replaceAll(LITERAL['`']!, '`');
+export const literal = (w: string) => w.replaceAll(LITERAL.$!, '$').replaceAll(LITERAL['`']!, '`').replaceAll(SPLIT, '');
 /** One escape of $'…' (bash(1), QUOTING), from just after its backslash: the character it stands for, and where it ends. */
 function ansiEscape(line: string, i: number): [string, number] {
   const c = line[i]!, plain: Record<string, string> = { a: '\x07', b: '\b', e: '\x1b', E: '\x1b', f: '\f', n: '\n', r: '\r', t: '\t', v: '\v', '\\': '\\', "'": "'", '"': '"', '?': '?' };
@@ -82,7 +84,7 @@ export function commands(line: string): string[][] {
   };
   const flush = () => {
     end(); redirect = '';
-    if (words.length > 1 || (words.length && words[0] !== '$()')) out.push(words);
+    if (words.length > 1 || (words.length && words[0] !== SUBST)) out.push(words);
     if (SHELL.test(words[afterPrefixes(words)] ?? '')) out.push(...given.map(literal).flatMap(commands));
     words = []; given = [];
   };
@@ -92,7 +94,7 @@ export function commands(line: string): string[][] {
   type Outer = { words: string[]; word: string; has: boolean; redirect: string; given: string[] } | null;
   const outer: Outer[] = [];
   const opens = () => { outer.push({ words, word, has, redirect, given }); words = []; word = ''; has = false; redirect = ''; given = []; };
-  const closes = () => { flush(); const o = outer.pop(); if (o) { ({ words, word, has, redirect, given } = o); word += '$()'; has = true; } };
+  const closes = () => { flush(); const o = outer.pop(); if (o) { ({ words, word, has, redirect, given } = o); word += SUBST; has = true; } };
   for (let i = 0; i < line.length; i++) {
     const c = line[i]!;
     if (quote) {
@@ -119,7 +121,7 @@ export function commands(line: string): string[][] {
     if (c === '(') { flush(); outer.push(null); continue; }
     if (c === ')') { closes(); continue; }
     if (c === '`') { if (tick) closes(); else opens(); tick = !tick; continue; }
-    word += c; has = true;
+    word += c === '$' ? `$${SPLIT}` : c; has = true;
   }
   flush();
   // Open up sh -c / bash -lc / zsh -xc and eval, whose argument is itself a command line, behind any prefix (env -i,
@@ -208,7 +210,7 @@ export function refusal(line: string, ctx: Ctx): string | null {
     // Git configuration set through the environment, wherever it is assigned (a prefix, export, env): refused whole.
     if (w.some((x) => CONFIG_ENV.test(x))) return 'setting git configuration through GIT_CONFIG_* is refused: it can switch the hooks off or alias a refused command (ADR 0031)';
     const name = w[afterPrefixes(w)] ?? '';
-    if (/[$`]/.test(name) && w.some((x) => JUDGED.has(x))) return `the command ${name} is worked out at run time, and may be git: write git out (ADR 0031)`;
+    if (/[$`]/.test(name) && w.some((x) => JUDGED.has(x))) return `the command ${literal(name)} is worked out at run time, and may be git: write git out (ADR 0031)`;
     const why = ghRefusal(w) ?? ownRefusal(w);
     if (why) return why;
     const g = gitCall(w);
@@ -216,8 +218,9 @@ export function refusal(line: string, ctx: Ctx): string | null {
     const { global, sub, args } = g, opts = args.filter((a) => a.startsWith('-')), rest = (a: string[]) => a.filter((x) => !x.startsWith('-'));
     // A subcommand or option the shell works out at run time ($S, $(…), `…`, \${S:-stash}) could be any of the rules below,
     // so it is refused, as a command name is (final review of slice 7, F2). For a command a rule judges, so is any word:
-    // git add $F is git add -A when F is -A. Only a commit's message may be worked out (-m "$C").
-    const message = (i: number) => sub === 'commit' && /^(-[a-zA-Z]*[mFC]|--message|--file|--reuse-message)$/.test(args[i - 1] ?? '');
+    // git add $F is git add -A when F is -A. Only a commit's message may be worked out, in double quotes (-m "$C"):
+    // outside them the shell splits it, and -m $C with C="x --no-verify" switches the hooks off.
+    const message = (i: number) => sub === 'commit' && !args[i]!.includes(SPLIT) && /^(-[a-zA-Z]*[mFC]|--message|--file|--reuse-message)$/.test(args[i - 1] ?? '');
     const unread = [sub, ...global, ...(JUDGED.has(sub) ? args.filter((_, i) => !message(i)) : opts)].find((x) => /[$`]/.test(x));
     if (unread !== undefined) return `git with ${literal(unread)} is worked out at run time, and may be a refused command or option: write it out (ADR 0031)`;
     const hooks = global.findIndex((x, i) => global[i - 1] === '-c' && /^core\.hookspath=/i.test(x));
