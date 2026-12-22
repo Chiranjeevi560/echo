@@ -3134,6 +3134,20 @@ slice 8, no reviewer, no resolved threads; a settings change only as a line for 
   `entities` 6.0.1 → 9.0.0; `npm ls` shows nothing invalid or missing, and `npm audit --audit-level=moderate` finds 0.
   `node scripts/native-check.ts` passes, 17 of 17. Not tested: a compiled iOS build.
 
+- CI run 50982875929 on `20bc696` failed two shards, each 44 of 45; nothing else had failed when I looked:
+  - Shard 21: the older guard planted bug that drops "ends in a slash or is empty" from the gh api path rule survived. Before F2
+    a substitution split the word, so `pulls/$(cat n)/merge` reached that rule as `pulls/`; the `$()` stand-in now keeps it in
+    the word, and the `$` part catches it first, so no test held the slash part. It still matters: `pulls/15/merge/` slips past
+    the merge-path match. New cases (a trailing slash on a merge path and on `merges`, a write with no path) fail with the bug,
+    planted and taken out with the editor, and pass without it. I had run only the guard planted bugs whose text changed, not
+    every guard one, after changing how the guard splits words; I now ran them all.
+  - Shard 10: `mime.ts :: whole: !tags.has('l')` survived. After F1 the parsed DKIM-Signature claims fed nothing but their
+    count (ten at most); I had left the parser in. `Mail.claims` is now `signatures`, a count, and that planted bug went with
+    the code it tested. The cap keeps its planted bug and its test.
+- While my mutation runner ran its baseline in the copy, I ran the guard tests in the checkout beside it. Two tests timed out
+  at 5 seconds and the runner refused to start; one run of the guard file failed its pre-push test. That was my load on the
+  Mac, not the tests: alone, they pass. I reran with nothing beside the runner.
+
 **Open**
 - A compiled iOS build with `plist` 5 (device proof, before launch).
 - R2-L2 is live only once the product owner adds the edit tools to the matcher in `.claude/settings.json`.
