@@ -3121,7 +3121,14 @@ slice 8, no reviewer, no resolved threads; a settings change only as a line for 
 - I edited `scripts/guards/guards.ts` through a Python script for most of F2. The guard cannot see into an interpreter's string
   (a named limit); ADR 0031 says the guard changes in an editor. The later edits used the editor.
 
+- The push was refused by the pre-push hook: `npm run check` failed at `audit`. A new high advisory, GHSA-rwwr-mcmf-whxp
+  (`plist` under 5.0.1: uncontrolled recursion in its binary parser), reaches the app through
+  `expo` → `@expo/config-plugins` → `xcode` → `simple-plist` → `plist@3.1.1`; npm counts 15 high findings along that chain.
+  Vitest (895 passed, 2 skipped) and Jest (162 of 162) passed in that run. The fix is a dependency override, a major version
+  of `plist` under Expo's iOS tooling, outside this round's scope, so it waits for the advisor. Nothing was pushed, and the
+  gate was not touched.
+
 **Open**
-- CI on the pushed head, then a new reviewer (the advisor's call).
+- The `plist` advisory: the advisor decides on the override, then the full check, the push and CI, then a new reviewer.
 - R2-L2 is live only once the product owner adds the edit tools to the matcher in `.claude/settings.json`.
 - Before launch: count real forwarded receipts whose sender's signature broke (ADR 0034), and the guard's other interpreters.
