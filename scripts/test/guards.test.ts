@@ -3,7 +3,7 @@
    are stand-ins here (scripts that record their arguments and answer as told); the real gitleaks is proven red then
    green by scripts/guards/prove-precommit.sh in the CI secret-scan job. */
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -193,7 +193,21 @@ describe('the Claude Code hook', () => {
     for (const tool of ['Bash', 'Monitor', 'mcp__terminal__run_in_terminal']) expect([tool, asked.test(tool), call(tool, { command: 'git stash' }), call(tool, { command: 'git status' }), call(tool, { command: 1 })]).toEqual([tool, true, 2, 0, 2]);
     expect([call('Bash'), call('mcp__terminal__run_in_terminal'), call('Monitor', { ws: { url: 'wss://x.example' } })]).toEqual([2, 2, 0]);
     for (const [tool, code] of [['mcp__gitkraken__git_stash', 2], ['mcp__plugin_gk_GitKraken__git_push', 2], ['mcp__x__git_add_or_commit', 2], ['mcp__x__git_checkout', 2], ['mcp__x__git_status', 0], ['mcp__x__git_log_or_diff', 0]] as const) expect([tool, asked.test(tool), call(tool)]).toEqual([tool, true, code]);
-    for (const tool of ['Read', 'Edit', 'mcp__terminal__read_terminal', 'mcp__claude-in-chrome__navigate']) expect([tool, asked.test(tool), call(tool)]).toEqual([tool, false, 0]);
+    for (const tool of ['Read', 'mcp__terminal__read_terminal', 'mcp__claude-in-chrome__navigate']) expect([tool, asked.test(tool), call(tool)]).toEqual([tool, false, 0]);
+  });
+  it('refuses Write, Edit, MultiEdit and NotebookEdit on the guard\'s own files, however the path is written, and nothing else (R2-L2)', () => {
+    const call = (tool_name: string, tool_input: object) => claudeHook(JSON.stringify({ tool_name, tool_input }), ctx());
+    const own = ['.claude/settings.json', 'scripts/guards/guards.ts', 'scripts/hooks/pre-commit', 'scripts/hooks/pre-push', resolve('scripts/guards/guards.ts'), './scripts/../scripts/guards/guards.ts', resolve('.claude/settings.json')];
+    // The Mac's disk ignores case, so SCRIPTS/guards/guards.ts is the same file there.
+    if (existsSync('SCRIPTS/guards/guards.ts')) own.push(resolve('SCRIPTS/Guards/GUARDS.ts'));
+    for (const tool of ['Write', 'Edit', 'MultiEdit']) for (const file_path of own) expect([tool, file_path, call(tool, { file_path })]).toEqual([tool, file_path, { code: 2, why: expect.stringMatching(/it is the guard itself/) }]);
+    expect(call('NotebookEdit', { notebook_path: 'scripts/guards/guards.ts' })).toEqual({ code: 2, why: expect.stringMatching(/it is the guard itself/) });
+    // A link to the guard is the guard.
+    const at = mkdtempSync(join(tmpdir(), 'echo-link-')), link = join(at, 'g.ts');
+    try { symlinkSync(resolve('scripts/guards/guards.ts'), link); expect(call('Write', { file_path: link })).toEqual({ code: 2, why: expect.stringMatching(/it is the guard itself/) }); } finally { rmSync(at, { recursive: true, force: true }); }
+    expect([call('Edit', {}).code, call('Write', { file_path: 1 }).code]).toEqual([2, 2]); // no file to judge: refused
+    for (const file_path of ['scripts/test/guards.test.ts', 'docs/adr/0031-industrial-guards.md', '.claude/settings.local.json', 'scripts/guards/ruleset.ts', resolve('apps/api/src/domain/mime.ts')])
+      expect([file_path, call('Edit', { file_path })]).toEqual([file_path, { code: 0 }]);
   });
   it('fails closed: an error while judging (git or gh failing or hanging) refuses the command, with the reason (slice 6 review, S6-L2)', () => {
     const broken = ctx({ ciRunning: () => { throw new Error('gh: unexpected token < in JSON'); } });

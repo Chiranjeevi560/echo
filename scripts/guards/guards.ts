@@ -24,7 +24,7 @@
    - git push while a CI run on that branch is queued or in progress: the advisor's push cancelled run 47602462395.
      When GitHub cannot be asked, the push is refused too (fail closed). */
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join, matchesGlob, resolve } from 'node:path';
 
 /** Where the hooks are written and reviewed; git runs the installed copies (installedHooks). */
@@ -342,6 +342,12 @@ export const CALL_TIMEOUT_MS = 20_000;
 export const sh = (cmd: string, args: string[], limitMs = CALL_TIMEOUT_MS) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: limitMs });
 /** The tools that run a shell command, and the git tools that only read. */
 const RUNS_COMMANDS = /^(Bash|Monitor|mcp__terminal__run_in_terminal)$/;
+const EDITS = /^(Write|Edit|MultiEdit|NotebookEdit)$/;
+/** The guard's own file this path names, as the disk finds it: through links, .. and, on the Mac, any case (R2-L2). */
+const ownEdit = (file: string): string | undefined => {
+  const real = (p: string) => { try { return realpathSync.native(p); } catch { return resolve(p); } };
+  return OWN.find((o) => real(o) === real(file)) ?? ownFile(file, false);
+};
 const GIT_READS = new Set(['status', 'log', 'diff', 'log_or_diff', 'blame', 'show']);
 /** What .claude/settings.json is to hold (ADR 0031). Claude Code lets a command run on any exit but 2, so a guard that
  *  cannot start (no file, a syntax error, an old Node) is turned into a refusal (R-L2). */
@@ -351,12 +357,19 @@ export const CLAUDE_HOOK = { matcher: 'Bash|Monitor|mcp__terminal__run_in_termin
  *  nonsense), refuse, because Claude Code runs the command on any exit but 2. */
 export function claudeHook(stdin: string, ctx: Ctx): { code: 0 | 2; why?: string } {
   try {
-    const input = JSON.parse(stdin) as { tool_name?: unknown; tool_input?: { command?: unknown } };
+    const input = JSON.parse(stdin) as { tool_name?: unknown; tool_input?: { command?: unknown; file_path?: unknown; notebook_path?: unknown } };
     if (typeof input !== 'object' || input === null) throw new Error('the hook input is not a tool call');
     const tool = typeof input.tool_name === 'string' ? input.tool_name : '';
     // A git tool of an MCP server (GitKraken's git_stash) runs git where no rule can read the command (R-L2).
     const git = /^mcp__.*_git_(\w+)$/.exec(tool)?.[1];
     if (git && !GIT_READS.has(git)) return { code: 2, why: `${tool} changes the repository where the guard cannot judge it: run git with Bash (ADR 0031)` };
+    // The tools that write a file could rewrite the guard and its settings, which the shell may not touch (R2-L2).
+    if (EDITS.test(tool)) {
+      const file = input.tool_input?.file_path ?? input.tool_input?.notebook_path;
+      if (typeof file !== 'string' || file === '') throw new Error(`a ${tool} call with no file`);
+      const hit = ownEdit(file);
+      return hit ? { code: 2, why: `${tool} on ${hit} is refused: it is the guard itself. The product owner changes it by hand, in a reviewed commit (ADR 0031)` } : { code: 0 };
+    }
     if (!RUNS_COMMANDS.test(tool)) return { code: 0 };
     if (tool === 'Monitor' && input.tool_input?.command === undefined) return { code: 0 }; // it may watch a socket instead
     if (typeof input.tool_input?.command !== 'string') throw new Error(`a ${tool} call with no command`);
