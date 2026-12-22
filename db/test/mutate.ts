@@ -650,7 +650,9 @@ const M: ([string, string, string] | [string, string, string, string])[] = [
   [RSN, " && IF_THERE.every((f) => !mail.fields.includes(f) || s.signed.includes(f))", ''], [RSN, '!mail.date || !MUST.every((f) => mail.fields.includes(f))', '!mail.date'], [RSN, 'at.getTime() - d.getTime() <= MAX_AGE_MS && ', ''], [RSN, ' && d.getTime() - at.getTime() <= MAX_AHEAD_MS', ''],
   [RSN, "if (proof.unsure) return no('TRY_AGAIN');", ''], [RSN, "looksForwarded(mail.subject) ? 'MANUAL_FORWARD' : 'NOT_LISTED'", "'NOT_LISTED'"], [RSN, 'listedSender(domain) !== null;', 'true;'],
   // F1: only the sender's own signature, verified, aligned and whole, makes a mail the sender's.
-  [RSN, 'if (aligned.some(covers)) return', "if (proof.claimed.some((d) => under(d, sender)) || aligned.some(covers)) return"], [MPR, 'dkim: results.filter(valid)', 'dkim: results'], [MPR, "r.status.result === 'pass' && ", ''],
+  [RSN, 'if (aligned.some(covers)) return', "if (proof.claimed.some((d) => under(d, sender)) || aligned.some(covers)) return"], [MPR, 'dkim: results.filter(valid)', 'dkim: results'],
+  // F3: what a draft shows is what was signed, and a quoted name may hold a <.
+  [MIME, "open = bare.lastIndexOf('<')", "open = bare.indexOf('<')"], [MIME, '[\\p{Cc}\\p{Cf}]', '[\\p{Cc}]'], [MPR, "r.status.result === 'pass' && ", ''],
   [MPR, ' && r.status.testing !== true', ''], [MPR, 'const MIN_BITS = 1024', 'const MIN_BITS = 512'], [MPR, ', curTime: at', ''], [MPR, 'minBitLength: MIN_BITS, strict: true', 'minBitLength: MIN_BITS'], [MPR, "|| !askable(domainOf(domain))", ''], 
   [MPR, 'whole: r.canonBodyLengthLimited === false', 'whole: true'], [MPR, 'unsure = true;', ''],
   [MIN, 'if (early) return { ok: false, reason: early };', ''], [MIN, '        await inbox.discard(id);\n', ''], [MIN, 'settled++;', ''], [MIN, 'settled + busy < limit', 'true'], [MIN, ' && performance.now() < until', ''], [MIN, 'Array.from({ length: lanes }, lane)', '[lane()]'],

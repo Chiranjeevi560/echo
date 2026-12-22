@@ -223,6 +223,17 @@ describe('how it is read (IN-03)', () => {
     expect(['Zomato <a@zomato.com>', '"Zomato, India" <a@Zomato.com>', '<a@zomato.com>', 'a@zomato.com', '=?UTF-8?B?Wm9tYXRv?= <a@zomato.com>'].map((x) => mailbox(x).domain)).toEqual(Array(5).fill('zomato.com'));
     for (const x of ['a@zomato.com, b@evil.example', 'a@zomato.com <b@evil.example>', '<a@zomato.com> <b@evil.example>', '"a@zomato.com" <b@evil.example', 'Zomato', 'a@b@zomato.com', '"x" y" <a@zomato.com>', 'a@zomato.com (evil)', 'a@zomato', 'a@-zomato.com', 'a@zomato.com.', 'a@zomаto.com', 'G: a@zomato.com;']) expect(() => mailbox(x), x).toThrow(MailRefused);
   });
+  it('takes the address after the last <: a quoted name may hold one (F3)', () => {
+    for (const x of ['"Zomato <Orders>" <a@zomato.com>', '"<b@evil.example>" <a@zomato.com>']) expect([x, mailbox(x)]).toEqual([x, { local: 'a', domain: 'zomato.com' }]);
+  });
+  it('strips bidi overrides and other format characters from the subject and the words, so a draft shows what was signed (F3)', () => {
+    // U+202E turns "Rs 320" into what looks like "Rs 023"; U+200B and U+2066 hide inside words.
+    const raw = (t: string) => readMail(Buffer.from(mail({ subject: `Your order${t}from Meghana`, body: `Total paid: Rs 3${t}20\nPaneer\u202E Biryani\u202C x 1` })));
+    for (const t of ['\u202E', '\u200B', '\u2066', '\u00AD', '\uFEFF']) {
+      const m = raw(t);
+      expect([t.codePointAt(0), m.subject, m.text]).toEqual([t.codePointAt(0), 'Your order from Meghana', 'Total paid: Rs 3 20\nPaneer Biryani x 1']);
+    }
+  });
   it('whatever the bytes, it answers with words or a refusal, in time that grows with the size', () => {
     const any = fc.oneof(fc.uint8Array({ maxLength: 400 }), fc.array(fc.constantFrom('From: a@zomato.com', '\r\n', '\r\n\r\n', '--b', '--b--', 'Content-Type: multipart/mixed; boundary=b', 'Content-Type: text/html', '<script', '<!--', '>', '=', ';', '"', '&#', ' ', '\n', 'a'), { maxLength: 60 }).map((x) => Buffer.from(x.join(''))));
     fc.assert(fc.property(any, (b) => { try { return typeof readMail(b).text === 'string'; } catch (e) { return e instanceof MailRefused; } }), { numRuns: 2000 });
