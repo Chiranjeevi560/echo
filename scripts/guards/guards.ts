@@ -46,6 +46,25 @@ export interface Ctx {
   branch(): string;
 }
 
+/** A $ or backquote the shell takes as it is (single-quoted, escaped, or in $'…') is written as one of these, so a $ or
+ *  backquote left in a word is one the shell works out at run time (final review of slice 7, F2). */
+const LITERAL: Record<string, string> = { $: '\uE024', '`': '\uE060' };
+const lit = (ch: string) => LITERAL[ch] ?? ch;
+/** The word as the shell hands it on: what a shell given it (sh -c, eval, env -S) reads again. */
+export const literal = (w: string) => w.replaceAll(LITERAL.$!, '$').replaceAll(LITERAL['`']!, '`');
+/** One escape of $'…' (bash(1), QUOTING), from just after its backslash: the character it stands for, and where it ends. */
+function ansiEscape(line: string, i: number): [string, number] {
+  const c = line[i]!, plain: Record<string, string> = { a: '\x07', b: '\b', e: '\x1b', E: '\x1b', f: '\f', n: '\n', r: '\r', t: '\t', v: '\v', '\\': '\\', "'": "'", '"': '"', '?': '?' };
+  if (Object.hasOwn(plain, c)) return [plain[c]!, i];
+  const rest = line.slice(i);
+  for (const [re, radix] of [[/^x([0-9a-fA-F]{1,2})/, 16], [/^u([0-9a-fA-F]{1,4})/, 16], [/^U([0-9a-fA-F]{1,8})/, 16], [/^([0-7]{1,3})/, 8]] as const) {
+    const m = re.exec(rest);
+    if (m) return [String.fromCodePoint(Math.min(parseInt(m[1]!, radix), 0x10ffff)), i + m[0].length - 1];
+  }
+  if (c === 'c' && i + 1 < line.length) return [String.fromCharCode(line.charCodeAt(i + 1) & 31), i + 1];
+  return [`\\${c}`, i];
+}
+
 /** Splits a shell command into simple commands and their words, quotes honoured. A `sh -c '…'` (or bash, zsh) is
  *  opened up, so a rule cannot be stepped round by wrapping. Not a full shell parser: it errs towards finding git. */
 export function commands(line: string): string[][] {
@@ -64,24 +83,31 @@ export function commands(line: string): string[][] {
   const flush = () => {
     end(); redirect = '';
     if (words.length > 1 || (words.length && words[0] !== '$()')) out.push(words);
-    if (SHELL.test(words[afterPrefixes(words)] ?? '')) out.push(...given.flatMap(commands));
+    if (SHELL.test(words[afterPrefixes(words)] ?? '')) out.push(...given.map(literal).flatMap(commands));
     words = []; given = [];
   };
-  // A command whose own name is a substitution ($(echo git) stash, `which git` push) keeps a stand-in for that name, so
-  // what follows is read as its arguments, not as a command called "stash" (scan candidate 48).
-  const named: boolean[] = [];
-  const opens = () => { const first = !words.length && !has; flush(); named.push(first); };
-  const closes = () => { flush(); if (named.pop()) { word = '$()'; has = true; } };
+  // A substitution ($(echo git) stash, git `echo stash`, git push origin $(echo +main)) is read as a command of its own,
+  // and leaves $() in the word it stood in, so what surrounds it is still one command whose word is worked out at run
+  // time (scan candidate 48; final review of slice 7, F2). A ( … ) group leaves nothing.
+  type Outer = { words: string[]; word: string; has: boolean; redirect: string; given: string[] } | null;
+  const outer: Outer[] = [];
+  const opens = () => { outer.push({ words, word, has, redirect, given }); words = []; word = ''; has = false; redirect = ''; given = []; };
+  const closes = () => { flush(); const o = outer.pop(); if (o) { ({ words, word, has, redirect, given } = o); word += '$()'; has = true; } };
   for (let i = 0; i < line.length; i++) {
     const c = line[i]!;
     if (quote) {
-      if (c === quote) quote = null;
-      else if (c === '\\' && quote === '"' && i + 1 < line.length) word += line[++i];
+      if (c === (quote === 'ansi' ? "'" : quote)) quote = null;
+      else if (quote === "'") word += lit(c);
+      else if (quote === 'ansi') { if (c === '\\' && i + 1 < line.length) { const [ch, end] = ansiEscape(line, i + 1); word += [...ch].map(lit).join(''); i = end; } else word += lit(c); }
+      // In double quotes a backslash escapes only $ ` " \ and a newline (bash(1), QUOTING); elsewhere it stays.
+      else if (c === '\\' && i + 1 < line.length && '$`"\\\n'.includes(line[i + 1]!)) word += lit(line[++i]!);
       else word += c;
       continue;
     }
     if (c === "'" || c === '"') { quote = c; has = true; continue; }
-    if (c === '\\' && i + 1 < line.length) { word += line[++i]; has = true; continue; }
+    // $'…' is a quote with escapes, and $"…" a double quote (bash(1), QUOTING): a literal, not a value worked out (F2).
+    if (c === '$' && (line[i + 1] === "'" || line[i + 1] === '"')) { quote = line[i + 1] === "'" ? 'ansi' : '"'; has = true; i++; continue; }
+    if (c === '\\' && i + 1 < line.length) { word += lit(line[++i]!); has = true; continue; }
     if (c === ' ' || c === '\t') { end(); continue; }
     const arrow = /^(?:&>>?|<<<|<<-?|<>|<&|>>|>&|>\||[<>])/.exec(line.slice(i, i + 3))?.[0];
     if (arrow) {
@@ -90,7 +116,7 @@ export function commands(line: string): string[][] {
     }
     if (c === '\n' || c === ';' || c === '|' || c === '&') { flush(); continue; }
     if (c === '$' && line[i + 1] === '(') { opens(); i++; continue; }
-    if (c === '(') { flush(); named.push(false); continue; }
+    if (c === '(') { flush(); outer.push(null); continue; }
     if (c === ')') { closes(); continue; }
     if (c === '`') { if (tick) closes(); else opens(); tick = !tick; continue; }
     word += c; has = true;
@@ -101,8 +127,8 @@ export function commands(line: string): string[][] {
   const open = (w: string[]): string[][] => {
     const at = afterPrefixes(w);
     const shell = SHELL.test(w[at] ?? '') ? w.findIndex((x, i) => i > at && /^-[a-zA-Z]*c[a-zA-Z]*$/.test(x)) : -1;
-    if (shell > 0 && w[shell + 1]) return [w, ...commands(w[shell + 1]!)];
-    if (w[at] === 'eval') return [w, ...commands(w.slice(at + 1).join(' '))];
+    if (shell > 0 && w[shell + 1]) return [w, ...commands(literal(w[shell + 1]!))];
+    if (w[at] === 'eval') return [w, ...commands(literal(w.slice(at + 1).join(' ')))];
     // find runs the words after -exec, up to ";" or "+" (R-L1).
     if (base(w[at] ?? '') === 'find') {
       return [w, ...w.flatMap((x, i) => {
@@ -119,7 +145,7 @@ export function commands(line: string): string[][] {
       const s = /^-[a-zA-Z0]*?S(.*)$/s.exec(x);
       return s ? [s[1] || (w[i + 1] ?? '')] : [];
     });
-    if (split.length && w.slice(0, at).some((x) => base(x) === 'env')) return [w, ...commands([...split, ...w.slice(at)].join(' '))];
+    if (split.length && w.slice(0, at).some((x) => base(x) === 'env')) return [w, ...commands(literal([...split, ...w.slice(at)].join(' ')))];
     return [w];
   };
   return out.flatMap(open);
@@ -188,6 +214,12 @@ export function refusal(line: string, ctx: Ctx): string | null {
     const g = gitCall(w);
     if (!g) continue;
     const { global, sub, args } = g, opts = args.filter((a) => a.startsWith('-')), rest = (a: string[]) => a.filter((x) => !x.startsWith('-'));
+    // A subcommand or option the shell works out at run time ($S, $(…), `…`, \${S:-stash}) could be any of the rules below,
+    // so it is refused, as a command name is (final review of slice 7, F2). For a command a rule judges, so is any word:
+    // git add $F is git add -A when F is -A. Only a commit's message may be worked out (-m "$C").
+    const message = (i: number) => sub === 'commit' && /^(-[a-zA-Z]*[mFC]|--message|--file|--reuse-message)$/.test(args[i - 1] ?? '');
+    const unread = [sub, ...global, ...(JUDGED.has(sub) ? args.filter((_, i) => !message(i)) : opts)].find((x) => /[$`]/.test(x));
+    if (unread !== undefined) return `git with ${literal(unread)} is worked out at run time, and may be a refused command or option: write it out (ADR 0031)`;
     const hooks = global.findIndex((x, i) => global[i - 1] === '-c' && /^core\.hookspath=/i.test(x));
     if (hooks >= 0) return 'git -c core.hooksPath switches the hooks off; npm run hooks sets them (ADR 0031)';
     // An alias made on the command line, or configuration read from the environment, hides the real command.
@@ -210,7 +242,7 @@ export function refusal(line: string, ctx: Ctx): string | null {
       const dd = args.indexOf('--');
       const staged = sub === 'restore' && opts.includes('--staged') && !opts.includes('--worktree') && !opts.includes('-W');
       if (!staged) {
-        const paths = dd >= 0 ? args.slice(dd + 1) : sub === 'restore' ? rest(args).filter((a) => !/^--source/.test(a)) : rest(args).filter((a) => existsSync(a) || a === '.' || a === ':/');
+        const paths = (dd >= 0 ? args.slice(dd + 1) : sub === 'restore' ? rest(args).filter((a) => !/^--source/.test(a)) : rest(args).filter((a) => existsSync(literal(a)) || a === '.' || a === ':/')).map(literal);
         const whole = paths.some((p) => p === '.' || p === ':/') || (sub === 'checkout' && opts.some((o) => short(o, 'f') || long(o, '--force')));
         const lost = whole ? ctx.dirty([]) : paths.length ? ctx.dirty(paths) : [];
         if (lost.length) return `git ${sub} would overwrite uncommitted work in ${lost.slice(0, 5).join(', ')}. Copy the file aside first (ADR 0031)`;
@@ -253,7 +285,9 @@ function ghRefusal(words: string[]): string | null {
   // input, no query at all), can change a ruleset or turn on auto-merge (review of slice 7, S7-L6).
   if (path === 'graphql') {
     const queries = args.map((a) => /^(?:-[fF]|--(?:raw-)?field=)?query=(.*)$/s.exec(a)?.[1]).filter((q) => q !== undefined); // a later one replaces an earlier one
-    if (!queries.length || queries.some((q) => /^[@$`]/.test(q) || /\bmutation\b/i.test(q)) || args.some((a) => /^--input/.test(a))) return 'a gh api graphql call that writes, or whose query cannot be read here, is refused: it can change a ruleset or merge (ADR 0031)';
+    // A $ or backquote left in the query is worked out at run time, wherever it stands (" $Q", "mut$Q"; R2-L1); a
+    // GraphQL variable in single quotes or escaped is a literal and passes.
+    if (!queries.length || queries.some((q) => /^@|[$`]/.test(q) || /\bmutation\b/i.test(literal(q))) || args.some((a) => /^--input/.test(a))) return 'a gh api graphql call that writes, or whose query cannot be read here, is refused: it can change a ruleset or merge (ADR 0031)';
     return null;
   }
   if (!writes) return null;

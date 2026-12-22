@@ -125,6 +125,19 @@ describe('the rules (ADR 0031)', () => {
       'curl -s https://api.github.com/repos/o/r', 'curl -X POST http://localhost:3000/v1/x -d "{}"'])
       expect([cmd, refusal(cmd, ctx())]).toEqual([cmd, null]);
   });
+  it('reads $\'…\' and $"…" as the quotes they are, and refuses a git subcommand or option, or a GraphQL query, the shell works out at run time (F2, R2-L1)', () => {
+    const c = ctx({ dirtyFiles: ['a.ts'] });
+    for (const [cmd, why] of [["git $'stash'", /^git stash is refused/], ['git $"stash"', /^git stash is refused/], ["git $'st\\x61sh'", /^git stash is refused/], ["git $'\\163tash'", /^git stash is refused/], ["$'git' stash", /^git stash is refused/],
+      ["git add $'-A'", /by name/], ["git commit $'--no-verify' -m x", /hooks off/], ["git push $'--force'", /forced/], ["git push origin $'+main'", /forced/], ['git push origin $"+main"', /forced/],
+      ['git $(echo stash)', /run time/], ['git `echo stash`', /run time/], ['git ${S:-stash}', /run time/], ['git "$SUB"', /run time/], ['git add $(echo -A)', /run time/], ['git commit "$NV" -m x', /run time/], ['git -c "$K" commit -m x', /run time/],
+      ['git push origin $(echo +main)', /run time/], ['git add "$F"', /run time/], ['git checkout -- $F', /run time/], ['git commit $X -m x', /run time/], ['git reset $X', /run time/], ['git commit -m x --message="$C"', /run time/], ['git push origin x$(echo)', /run time|forced|CI run/], ['bash -c "git \\$S"', /run time/], ["sh -c 'git $S'", /run time/],
+      ['gh api graphql -f query=" $Q"', /graphql/], ['gh api graphql -f query="mut$Q"', /graphql/], ['gh api graphql -f query="{ x } `cat q`"', /graphql/], ['gh api graphql -f "query=$Q"', /graphql/]] as const)
+      expect([cmd, refusal(cmd, c)]).toEqual([cmd, expect.stringMatching(why)]);
+    // What a literal $ or backquote means stays allowed: in single quotes, escaped, or in $'…'.
+    for (const cmd of ["git commit -m 'costs $5'", 'git commit -m "costs \\$5"', "git log --format='%h $x'", "git log --grep=$'\\$x'", 'git commit -m "$C"', 'git commit -qm "$C" -m "$D"', 'git commit -F "$S/msg"', 'git log $X', 'git diff "$A" "$B"', "git log -1 --format=$'%h\\t%s'", 'git show HEAD:a.ts',
+      "gh api graphql -f query='query($n: Int!) { viewer { login } }' -F n=15", 'gh api graphql -f query="query(\\$n: Int!) { viewer { login } }" -F n=15', "echo $'git stash'", "printf '%s' '$(git stash)'"])
+      expect([cmd, refusal(cmd, c)]).toEqual([cmd, null]);
+  });
   it('refuses replacing or deleting the guard\'s own files from the shell, and nothing else (R-L1)', () => {
     for (const cmd of ["echo '{}' > .claude/settings.json", 'cat x >| ./.claude/settings.json', 'echo x >> scripts/guards/guards.ts', 'rm scripts/guards/guards.ts', 'rm -rf .claude', 'rm -r scripts', 'rm scripts/guards/*', 'rm -f scripts/g*/guards.??', `rm ${resolve('scripts/guards/guards.ts')}`, 'unlink scripts/hooks/pre-push',
       'mv scripts/guards/guards.ts /tmp/x', 'mv scripts/guards /tmp', 'mv /tmp/x .claude/settings.json', 'cp /tmp/x .claude/settings.json', 'cp /tmp/settings.json .claude', 'echo x | tee .claude/settings.json', "sed -i '' s/a/b/ scripts/guards/guards.ts", 'sed --in-place s/a/b/ scripts/hooks/pre-push', 'truncate -s 0 scripts/hooks/pre-commit',
