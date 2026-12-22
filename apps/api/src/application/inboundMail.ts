@@ -6,7 +6,7 @@ import type { InboundMailPort, MailProofPort } from './ports.ts';
 export interface ProvenMail {
   /** The same for every copy of one mail, however often and to whomever it is sent (the sender and the Message-ID it
    *  signed). A reader must do its work once for a key. */ key: string;
-  sender: string; by: 'DKIM' | 'ARC'; subject: string; text: string;
+  sender: string; by: 'DKIM'; subject: string; text: string;
 }
 export type MailVerdict = { ok: true; mail: ProvenMail } | { ok: false; reason: MailRefusal | SenderRefusal };
 

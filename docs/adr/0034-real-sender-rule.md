@@ -1,7 +1,7 @@
 # 0034. How Echo decides who really sent a forwarded receipt
 
 - Status: Accepted (2026-12-19). Builds ADR 0026 decision 7 (IN-01 to IN-03). Covers part of D05-22. Amended 2026-12-20 after
-  the review of slice 7 (S7-M1 to M3, S7-L1, S7-L4).
+  the review of slice 7 (S7-M1 to M3, S7-L1, S7-L4). Amended 2026-12-22 after the final review (F1): the ARC path is gone.
 
 ## Context
 
@@ -10,18 +10,25 @@ know the sender, and must read the mail without being attacked by it.
 
 ## Decisions
 
-1. **Only a signature proves a sender** (`domain/realSender.ts`). The `From:` domain must be on the list, and either:
-   - a DKIM signature by that domain, or a name under it, verifies (RFC 7489 alignment, as Gmail's sender rules ask); or
-   - an ARC chain verifies, every seal in it is Google's or Microsoft's, and the last forwarder's results say it saw that
-     aligned signature (RFC 8617).
+1. **Only the sender's own signature proves a sender** (`domain/realSender.ts`). The `From:` domain must be on the list,
+   and a DKIM signature by that domain, or a name under it, must verify at Echo on the mail as it arrives (RFC 7489
+   alignment, as Gmail's sender rules ask). Anything else is refused, with its reason.
 
-   SPF is never read, and neither is an `Authentication-Results` line that came with the mail.
+   An ARC seal (RFC 8617) is never read, and no forwarder's key is asked for. A seal is the forwarder's word that the
+   sender's signature held when the mail reached it; whatever the forwarder changed before sealing, a subject prefix or a
+   line in the body, would pass as the sender's (RFC 8617 section 9). Any Google Workspace or Microsoft 365 tenant can
+   seal in Google's or Microsoft's name, and its admin writes the mail-flow rules. Gmail and Outlook use ARC to decide
+   delivery, never as the author's signature over the content. SPF is never read, and neither is an
+   `Authentication-Results` line that came with the mail.
+
+   *Who decided (2026-12-22):* removing the ARC path is the advisor's recommendation (the final review's option (a)),
+   built on the product owner's go-ahead to finish the wave and drop what wastes time for now. The owner confirms it at
+   the merge.
 2. **The signature must cover what Echo reads:** the whole body (no `l=`), and `From`, `Subject`, `Date`, `Message-ID` and
-   `Content-Type`, which every mail must have; `MIME-Version` and `Content-Transfer-Encoding` when present. A forwarder
-   says the sender's signature held, not how much it covered, so behind an ARC seal every aligned `DKIM-Signature` in the
-   mail must itself cover all this, and the forwarder must have signed every such field. Ten signatures at most. Keys under
+   `Content-Type`, which every mail must have; `MIME-Version` and `Content-Transfer-Encoding` when present. Ten signatures
+   at most. Keys under
    1024 bits, SHA-1, expired signatures and keys marked as tests do not count.
-3. **Echo asks for keys only of listed senders and allowlisted forwarders.** A mail cannot make the server look up a name
+3. **Echo asks for keys only of listed senders.** A mail cannot make the server look up a name
    its author chose.
 4. **A forward made by hand is refused.** It comes from the person, and nothing in it proves the original.
 5. **The mail is read by a strict parser of Echo's own** (`domain/mime.ts`): 1 MB, 64 KB and 200 fields of header, 5
@@ -38,7 +45,7 @@ know the sender, and must read the mail without being attacked by it.
    time, and one answer for a key, a failed one too, serves every mail for five minutes (`sharedMailKeys`). Whoever wires
    the reader must wrap the DNS adapter in it.
 10. **A genuine mail can be sent again by anyone who holds it** (RFC 6376 section 8.6). A mail dated over three days ago, or
-   over an hour ahead, is refused, and so is a chain sealed that long ago. Every copy of one mail has the same key, made
+   over an hour ahead, is refused. Every copy of one mail has the same key, made
    from the sender and the `Message-ID` it signed, and a reader must do its work once for a key. Whether the mail was
    meant for this person is checked against their private address when it exists (D05-22).
 11. **Echo's own faults are told apart from the mail's.** A reader or storage fault counts as `FAILED`, not as a missing key,
@@ -51,8 +58,11 @@ know the sender, and must read the mail without being attacked by it.
 - The list holds `zomato.com`, `swiggy.in`, `blinkit.com` and `bookmyshow.com`. Each must be checked against a real receipt
   before launch: a brand may send from another domain, and then its mail is refused. District is left out until its
   sending domain is known.
-- **To check on a real forwarded mail before launch:** which fields Gmail's ARC message signature names. If it leaves out
-  `Content-Type`, a mail that only the seal can prove is refused; one whose own signature survived is not affected.
+- **The cost of decision 1:** a receipt that a forwarder altered (a subject prefix such as `[EXTERNAL]`, a disclaimer in the
+  body, a changed encoding) makes no draft, even when the forwarder is Google or Microsoft. Plain Gmail forwarding keeps the
+  sender's signature intact, so it is not affected. **To check on real forwarded receipts before launch:** how many arrive
+  with the sender's signature broken. If many do, a narrower rule (the sender's body hash and every field Echo reads still
+  match) goes to a new ADR, with the product owner.
 - The product owner owns the two lists and the one-day wait, and reviews them before launch and then every quarter, first on
   2027-03-20 (D05-22).
 - If real receipts turn out to carry PDFs, decision 6 is the one to look at again, with the product owner.

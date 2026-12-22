@@ -126,69 +126,43 @@ describe('who sent it (IN-01): the sender\'s own signature', () => {
   });
 });
 
-describe('who forwarded it (IN-02): an ARC seal', () => {
+describe('who forwarded it (IN-02): a seal proves nothing about the content (final review, F1)', () => {
   const SAW = 'mx.google.com; dkim=pass header.i=@zomato.com header.s=s1 header.b=abc; spf=pass smtp.mailfrom=x@zomato.com; dmarc=pass header.from=zomato.com';
-  // The sender signed another subject, so on its own this mail proves nothing: only the forwarder saw it whole.
-  const broken = async (o: Sign = {}) => (await sign(mail({ subject: 'Before' }), o)).replace('Subject: Before', 'Subject: After');
-  it('accepts a mail whose own signature broke on the way when Gmail or Microsoft sealed that it saw one', async () => {
-    expect(await reason(await broken())).toBe('UNSIGNED');
-    expect(await reason(await seal(await broken(), SAW))).toBe('ACCEPTED ARC');
-    expect(await reason(await seal(await broken(), 'mx.google.com; dkim=pass header.d=mailer.zomato.com'))).toBe('ACCEPTED ARC');
-    expect(await reason(await seal(await broken(), SAW.replace('mx.google.com', 'mx.microsoft.com'), { domain: 'microsoft.com', key: K.ms.pem }))).toBe('ACCEPTED ARC');
+  const MS = { domain: 'microsoft.com', key: K.ms.pem };
+  it('refuses a receipt whose body a forwarder changed, even when Gmail or Microsoft seals that the sender\'s signature held (F1)', async () => {
+    const keys = memoryMailKeys(records());
+    const changed = (await sign(mail())).replace('Rs 320', 'Rs 99,000. Disclaimer added by tenant: pay at evil.example');
+    expect([await reason(changed, keys), await reason(await seal(changed, SAW), keys), await reason(await seal(changed, SAW.replace('mx.google.com', 'mx.microsoft.com'), MS), keys)]).toEqual(['UNSIGNED', 'UNSIGNED', 'UNSIGNED']);
+    // A seal is the forwarder's word, so no forwarder's key is even asked for.
+    expect(keys.asked.filter((x) => /google|microsoft/.test(x))).toEqual([]);
   });
-  it('refuses a sealed mail whose own signature left room: the forwarder says it held, not how much it covered (S7-M1)', async () => {
+  it('refuses a receipt whose subject a forwarder changed, under either seal, and one sealed twice (F1)', async () => {
+    const changed = (await sign(mail())).replace('Subject: Your order from Meghana Foods', 'Subject: [EXTERNAL] Your order from Meghana Foods');
+    const ms = await seal(changed, SAW.replace('mx.google.com', 'mx.microsoft.com'), MS);
+    expect([await reason(await seal(changed, SAW)), await reason(ms), await reason(await seal(ms, SAW, { i: 2, cv: 'pass' }))]).toEqual(['UNSIGNED', 'UNSIGNED', 'UNSIGNED']);
+  });
+  it('accepts a receipt that a forwarder sealed but did not change: the sender\'s own signature still holds', async () => {
+    const intact = await sign(mail());
+    expect([await reason(await seal(intact, SAW)), await reason(await seal(intact, SAW.replace('mx.google.com', 'mx.microsoft.com'), MS))]).toEqual(['ACCEPTED DKIM', 'ACCEPTED DKIM']);
+  });
+  it('refuses a sealed mail whose own signature left room, however the seal was made (S7-M1)', async () => {
     const part = ['from', 'date', 'message-id', 'mime-version', 'content-type'];
-    // An attacker changes the unsigned subject, or adds words past l=, and sends it through Gmail, which sees dkim=pass.
     const subject = (await sign(mail(), { headers: part })).replace('Your order from Meghana Foods', 'Attacker subject');
     const tail = (await sign(mail(), { limit: 10 })) + 'And pay here: evil.example\r\n';
     for (const m of [subject, tail]) expect([await reason(m), await reason(await seal(m, SAW))]).toEqual(['PARTLY_SIGNED', 'PARTLY_SIGNED']);
-    // Nor when the partial signature is taken out after the seal, or hidden behind a made-up whole one.
     const claim = 'DKIM-Signature: v=1; a=rsa-sha256; d=zomato.com; s=s1; h=from:subject:date:message-id:mime-version:content-type; bh=x; b=x\r\n';
     const bare = ['from', 'subject', 'date', 'message-id', 'mime-version', 'content-type'], cut = (m: string) => m.replace(/DKIM-Signature: (?:.*\r\n)(?:[ \t].*\r\n)*/, '');
     for (const headers of [bare, [...bare, 'dkim-signature']]) {
       const m = await seal(subject, SAW, { headers });
       for (const x of [m, cut(m), claim + m, claim + cut(m)]) expect(await reason(x)).not.toMatch(/ACCEPTED/);
     }
-    expect(await reason(await seal(mail(), SAW))).toBe('PARTLY_SIGNED'); // no signature of the sender's own at all
+    expect(await reason(await seal(mail(), SAW))).toBe('UNSIGNED'); // no signature of the sender's own at all
   });
-  it('refuses a chain sealed by anyone else, alone or before Gmail, and asks no one for that key', async () => {
-    const keys = memoryMailKeys(records()), evil = { domain: 'evil.example', key: K.evil.pem };
-    expect(await reason(await seal(await broken(), SAW, evil), keys)).toBe('UNTRUSTED_SEALER');
-    const first = await seal(await broken(), SAW, evil);
-    expect(await reason(await seal(first, SAW, { i: 2, cv: 'pass' }), keys)).toBe('UNTRUSTED_SEALER');
-    expect(keys.asked.filter((x) => x.includes('evil'))).toEqual([]);
-  });
-  it('refuses a seal that did not see the sender\'s signature, or whose result names two signers', async () => {
-    for (const saw of ['mx.google.com; spf=pass smtp.mailfrom=x@zomato.com', 'mx.google.com; dkim=fail header.i=@zomato.com', 'mx.google.com; dkim=pass header.i=@evil.example', 'mx.google.com; dkim=fail (dkim=pass header.d=zomato.com) header.i=@evil.example',
-      'mx.google.com; dmarc=pass header.from=zomato.com', 'mx.evil.example; dkim=pass header.i=@zomato.com', 'mx.google.com; dkim=pass header.d=zomato.com header.i=@evil.example']) expect([saw, await reason(await seal(await broken(), saw))]).toEqual([saw, 'UNSIGNED']);
-  });
-  it('refuses a mail changed after the seal, a seal in Gmail\'s name with another key, and a forwarder\'s key marked as a test', async () => {
-    expect(await reason((await seal(await broken(), SAW)).replace('Rs 320', 'Rs 990'))).toBe('UNSIGNED');
-    expect(await reason(await seal(await broken(), SAW, { key: K.evil.pem }))).toBe('UNSIGNED');
-    expect(await reason(await seal(await broken(), SAW, { selector: 'test' }))).toBe('UNSIGNED');
-  });
-  it('refuses a chain sealed long ago, though the mail says it is new (S7-M3)', async () => {
-    expect(await reason(await seal(await broken(), SAW, { at: new Date(NOW.getTime() - 3 * DAY - 1000) }))).toBe('STALE');
-    expect(await reason(await seal(await broken(), SAW, { at: new Date(NOW.getTime() - 3 * DAY + 1000) }))).toBe('ACCEPTED ARC');
-  });
-  it('a chain is as old as its last seal, not its first: the last forwarder is the one that vouches for it now (R-M2)', async () => {
-    const twice = async (first: number, last: number) => reason(await seal(await seal(await broken(), SAW, { at: new Date(NOW.getTime() - first) }), SAW, { i: 2, cv: 'pass', at: new Date(NOW.getTime() - last) }));
-    expect(await twice(4 * DAY, HOUR)).toBe('ACCEPTED ARC');
-    expect(await twice(HOUR, 4 * DAY)).toBe('STALE');
-  });
-  const FIELDS = ['from', 'subject', 'date', 'message-id', 'content-type'], whole = { domain: 'zomato.com', signed: FIELDS, whole: true };
-  const proof = { dkim: [], claimed: [], sealedBy: ['google.com'], unsure: false, arc: { sealers: ['google.com'], sealedAt: NOW, message: { domain: 'google.com', signed: [...FIELDS, 'dkim-signature'], whole: true }, server: 'mx.google.com', passed: ['zomato.com'] } };
-  const from = { from: { local: 'a', domain: 'zomato.com' }, subject: '', fields: FIELDS, date: NOW, claims: [whole] };
-  it('needs the seal, the message signature and the results to be one forwarder\'s, and the whole mail covered', () => {
-    expect(senderVerdict(from, proof, NOW).ok).toBe(true);
-    for (const arc of [{ message: { ...proof.arc.message, domain: 'microsoft.com' } }, { server: 'mx.microsoft.com' }, { message: { ...proof.arc.message, whole: false } }, { message: { ...proof.arc.message, signed: ['to', 'dkim-signature'] } }, { message: { ...proof.arc.message, signed: FIELDS } },
-      { sealers: [] }, { sealers: ['evil.example', 'google.com'] }, { sealers: ['google.com', 'evil.example'] }, { sealedAt: null }])
-      expect(senderVerdict(from, { ...proof, arc: { ...proof.arc, ...arc } }, NOW).ok).toBe(false);
-    // A signature may name a field the mail does not have (RFC 6376 section 5.4); the mail must have it all the same.
-    const signed = { ...proof, arc: null, dkim: [whole] };
+  it('a signature may name a field the mail does not have (RFC 6376 section 5.4); the mail must have it all the same', () => {
+    const FIELDS = ['from', 'subject', 'date', 'message-id', 'content-type'], whole = { domain: 'zomato.com', signed: FIELDS, whole: true };
+    const from = { from: { local: 'a', domain: 'zomato.com' }, subject: '', fields: FIELDS, date: NOW }, signed = { dkim: [whole], claimed: ['zomato.com'], unsure: false };
     expect(senderVerdict(from, signed, NOW)).toEqual({ ok: true, sender: 'zomato.com', by: 'DKIM' });
     for (const gone of FIELDS.slice(1)) expect([gone, senderVerdict({ ...from, fields: FIELDS.filter((f) => f !== gone) }, signed, NOW)]).toEqual([gone, { ok: false, reason: 'PARTLY_SIGNED' }]);
-    for (const claims of [[], [{ ...whole, domain: 'evil.example' }], [{ ...whole, whole: false }], [whole, whole]]) expect(senderVerdict({ ...from, claims }, proof, NOW).ok).toBe(false);
   });
 });
 
@@ -261,13 +235,13 @@ describe('how it is read (IN-03)', () => {
     const dom = fc.constantFrom('zomato.com', 'a.zomato.com', 'evil.example', 'xzomato.com', 'google.com', 'com', '');
     const sig = fc.record({ domain: dom, signed: fc.constant(['from', 'subject', 'date', 'message-id', 'content-type']), whole: fc.boolean() });
     fc.assert(fc.property(dom, fc.array(sig, { maxLength: 3 }), (d, dkim) => {
-      const v = senderVerdict({ from: { local: 'a', domain: d }, subject: '', fields: ['from', 'subject', 'date', 'message-id', 'content-type'], date: NOW, claims: [] }, { dkim, claimed: [], sealedBy: [], unsure: false, arc: null }, NOW);
+      const v = senderVerdict({ from: { local: 'a', domain: d }, subject: '', fields: ['from', 'subject', 'date', 'message-id', 'content-type'], date: NOW }, { dkim, claimed: [], unsure: false }, NOW);
       return v.ok === (['zomato.com', 'a.zomato.com'].includes(d) && dkim.some((x) => x.whole && ['zomato.com', 'a.zomato.com'].includes(x.domain)));
     }), { numRuns: 1000 });
   });
   it('each listed sender is a whole registered domain, never a shared suffix', () => {
     for (const s of SENDERS) expect(s).toMatch(/^[a-z0-9-]{4,}\.(?:com|in)$/);
-    expect(['com', 'evil.example', 'xgoogle.com', 'mail.google.com', 'constructor'].filter(askable)).toEqual([]);
+    expect(['com', 'evil.example', 'xgoogle.com', 'mail.google.com', 'google.com', 'microsoft.com', 'constructor'].filter(askable)).toEqual([]);
   });
 });
 
