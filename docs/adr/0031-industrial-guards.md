@@ -160,6 +160,29 @@ land-blocking checks make a rule impossible to break rather than asking people t
 - **Shards.** The reruns cost 3 to 5 seconds for a unit test and 20 for a browser test on the builder's Mac, about 4 minutes a
   shard. With 62 more planted bugs, CI runs 24 shards instead of 20, to keep the slowest inside its 40-minute budget.
 
+### Amendment: the final review of slice 7 (2026-12-22)
+
+- **What the shell works out at run time (F2, R2-L1).** The guard read `$'stash'` as a variable, and lost a substitution in
+  an argument, so `git $'stash'`, `git push origin $'+main'` and `git $(echo stash)` passed. It now reads `$'…'` (with its
+  escapes) and `$"…"` as the quotes they are, and keeps a `$()` stand-in where a substitution stood. A `$` or backquote the
+  shell takes as it is (single-quoted, escaped, in `$'…'`) is kept apart from one it expands, so the rules below see only
+  the second. A git subcommand or option worked out at run time is refused, and for the commands a rule judges (stash,
+  add, commit, push, merge, rebase, config, checkout, restore, switch, reset, clean) so is any word: `git add $F` is `git
+  add -A` when F is `-A`. Only a commit's message may be worked out (`-m "$C"`). A GraphQL query that holds an expanded
+  `$` or backquote anywhere (`query=" $Q"`, `"mut$Q"`) is refused; a GraphQL variable in single quotes passes. The
+  amendment of 2026-12-20 said a shell variable in a query was refused; one after a space was not, until now.
+- **The tools that write a file (R2-L2).** The guard now refuses Write, Edit, MultiEdit and NotebookEdit on its own files,
+  found through links, `..` and, on the Mac, any case. Claude Code asks the guard about a tool only when the matcher in
+  `.claude/settings.json` names it, and the matcher does not name these four, so the rule is written and tested but not
+  yet asked. The product owner decides whether to add them. Once added, only the product owner can change the guard,
+  by hand.
+- **Limits named here, for the hardening before launch (R2-L3, F2).** The guard does not open these interpreters and
+  wrappers, as it opens `sh -c`: `fish -c`, `busybox sh -c`, `script -q /dev/null git stash`, `awk 'BEGIN{system("…")}'`
+  and `osascript -e`. They join `python3 -c` and `node -e` in the list above. A run of the planted-bug runner stopped
+  early can leave a test database running and its folder behind, even with no planted bug in the clean-up code, because
+  `reaper.test.ts` makes them outside the runner's root. The GitHub ruleset, with no bypass, is the wall behind the guard.
+  No more guard parsing is built for these this round; `docs/BACKLOG.md` holds them.
+
 ## Consequences
 
 - After the ruleset is applied, the builder, the advisor and Dependabot all land through pull requests; a direct push

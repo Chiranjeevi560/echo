@@ -316,5 +316,10 @@ From the recheck of slice 7 (2026-12-20), for the next boundary:
   (`HELD_LIMIT_MS`, `HELD_WARN_MS`, `KEY_LIFETIME_MS`); `kernels.test.ts` (`COLLISION_WINDOW_MS`); the browser tests
   (`TOLERANCE`, `CARD_TOLERANCE`); `score-rules.test.ts` (`SHARD_BUDGET`).
 - **`reaper.test.ts` makes its folders straight in `/tmp`** (`privateTemp`), outside the mutation runner's own root. When a planted
-  bug breaks the clean-up code, the test's databases and folders stay behind. The runner should reach and remove them.
-- **Before launch, check the live mail forwarder:** it must sign every DKIM-Signature field of a forwarded mail.
+  bug breaks the clean-up code, or a run is stopped early (R2-L3, final review of slice 7), the test's databases and folders
+  stay behind. The runner should reach and remove them. Pre-launch hardening.
+- **The guard's other interpreters (F2, final review of slice 7):** `fish -c`, `busybox sh -c`, `script -q /dev/null …`,
+  `awk 'BEGIN{system(…)}'` and `osascript -e` are not opened as `sh -c` is (ADR 0031, limits). Pre-launch hardening, with
+  `python3 -c` and `node -e`.
+- **Before launch, count real forwarded receipts whose sender's signature broke on the way** (ADR 0034, 2026-12-22). They are
+  refused now that an ARC seal does not count. If there are many, a narrower rule goes to a new ADR with the product owner.
