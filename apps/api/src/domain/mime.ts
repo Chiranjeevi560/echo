@@ -10,7 +10,7 @@ const refuse = (reason: MailRefusal): never => { throw new MailRefused(reason); 
 /** Bytes of a whole mail, bytes and fields of one header, depth of nested parts, parts in all, and DKIM signatures. */
 export const MAX_MAIL = 1024 * 1024, MAX_HEADER = 64 * 1024, MAX_FIELDS = 200, MAX_DEPTH = 5, MAX_PARTS = 20, MAX_SIGNATURES = 10;
 
-/** What a DKIM-Signature field says it covers. It proves nothing by itself: anyone can write one. */
+/** What a DKIM signature that verified covers (`MailProof`, ADR 0034). */
 export interface Claim {
   /** d=, the domain it names. */ domain: string;
   /** The fields it covers, in lower case, as often as it names them. */ signed: readonly string[];
@@ -22,7 +22,7 @@ export interface Mail {
   subject: string;
   /** The names of the fields the mail has, in lower case. */ fields: string[];
   /** When it says it was written, and its Message-ID; null without one. */ date: Date | null; id: string | null;
-  /** Every DKIM-Signature field it has, whether or not it verifies. */ claims: Claim[];
+  /** How many DKIM-Signature fields it has, whether or not they verify: each is a key to look up. */ signatures: number;
   /** The words of its text parts, or of its HTML parts when it has no text. */ text: string;
 }
 type Fields = { name: string; value: string }[];
@@ -102,10 +102,6 @@ export function mailDate(value: string): Date {
   return new Date(at - (m[7] === '-' ? -1 : 1) * (Number(m[8] ?? 0) * 60 + Number(m[9] ?? 0)) * 60_000);
 }
 const messageId = (value: string): string => (/^<[!-;=?-~]{1,250}>$/.test(value) ? value : refuse('MALFORMED'));
-function claim(value: string): Claim {
-  const tags = new Map(value.split(';').map((t) => { const i = t.indexOf('='); return [t.slice(0, Math.max(i, 0)).trim(), t.slice(i + 1).replace(/\s+/g, '')] as const; }));
-  return { domain: (tags.get('d') ?? '').toLowerCase().replace(/\.$/, ''), signed: (tags.get('h') ?? '').toLowerCase().split(':'), whole: !tags.has('l') };
-}
 
 function bodyBytes(body: string, encoding: string): Uint8Array {
   switch (encoding) {
@@ -177,8 +173,8 @@ export function readMail(raw: Uint8Array): Mail {
   // Mail ends its lines with CR LF. A CR or LF alone is an end of line to some readers only.
   if (s.includes('\0') || /\r(?!\n)|(?<!\r)\n/.test(s)) refuse('MALFORMED');
   const top = split(s), from = mailbox(field(top.fields, 'from') ?? refuse('MALFORMED'));
-  const claims = top.fields.filter((f) => f.name === 'dkim-signature').map((f) => claim(f.value));
-  if (claims.length > MAX_SIGNATURES) refuse('TOO_LARGE'); // each is a key to look up
+  const signatures = top.fields.filter((f) => f.name === 'dkim-signature').length;
+  if (signatures > MAX_SIGNATURES) refuse('TOO_LARGE'); // each is a key to look up
   const date = field(top.fields, 'date'), id = field(top.fields, 'message-id');
   const plain: string[] = [], html: string[] = [];
   let parts = 0;
@@ -201,5 +197,5 @@ export function readMail(raw: Uint8Array): Mail {
   };
   walk(top.fields, top.body, 1);
   const words = tidy(plain.join('\n'));
-  return { from, date: date === undefined ? null : mailDate(date), id: id === undefined ? null : messageId(id), claims, subject: tidy(decode(bytesOf(field(top.fields, 'subject') ?? ''), 'utf-8')), fields: [...new Set(top.fields.map((f) => f.name))], text: words || tidy(html.map(wordsOf).join('\n')) };
+  return { from, date: date === undefined ? null : mailDate(date), id: id === undefined ? null : messageId(id), signatures, subject: tidy(decode(bytesOf(field(top.fields, 'subject') ?? ''), 'utf-8')), fields: [...new Set(top.fields.map((f) => f.name))], text: words || tidy(html.map(wordsOf).join('\n')) };
 }
