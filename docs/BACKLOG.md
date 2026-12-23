@@ -132,8 +132,8 @@ many distinct subscribers share one /48 at the busiest minute of a busy cell. Se
    neither superuser nor login, through a new migration (ADR 0025). Add a test that fails when any definer function
    is owned by a superuser, plus its mutation.
 2. **The real-sender rule for forwarded receipts (IN-01 to IN-03).** D05-22 is built to ADR 0026 decision 7:
-   aligned DKIM, no SPF-only pass, ARC only from an allowlisted sealer, manual forwards refused, safe MIME
-   parsing. There is a negative test for each refusal, including a spoofed `zomato.com` mail signed by another
+   aligned DKIM, no SPF-only pass, no ARC seal counted (ADR 0034, amended 2026-12-22), manual forwards refused, safe
+   MIME parsing. There is a negative test for each refusal, including a spoofed `zomato.com` mail signed by another
    domain. The rest of the inbound gaps (IN-04 to IN-09) are built with their features. **Built in slice 7 (ADR 0034).**
 3. **Keys and OAuth before any linked-account token is stored (KD-01, IN-04).** KMS envelope encryption through a
    port with a local fake (D08-22, from P3), and RFC 9700 for account linking (D08-23, from Wave 6).
@@ -321,7 +321,19 @@ From the recheck of slice 7 (2026-12-20), for the next boundary:
 - **The guard's other interpreters (F2, final review of slice 7):** `fish -c`, `busybox sh -c`, `script -q /dev/null …`,
   `awk 'BEGIN{system(…)}'` and `osascript -e` are not opened as `sh -c` is (ADR 0031, limits). Pre-launch hardening, with
   `python3 -c` and `node -e`.
+- **The guard's bypasses from final review 2 of slice 7 (N4).** Pre-launch hardening, in this order; each needs a test and a
+  planted bug. None is new in slice 7, and none gets past GitHub's ruleset.
+  1. A line continuation: `git \` with `stash` on the next line. An ordinary way to write a command, so it comes first.
+  2. A substitution in double quotes: `echo "$(git stash)"`, `git commit -m "$(git stash)"`.
+  3. `git commit -mm "$X"` and `git commit -m -m "$X"`: git takes `$X` as an option, the guard as a message.
+  4. Brace expansion: `git s{t,}ash`, `git {stash,push}`.
+  5. `gh pr merge 15 $F`, `gh $X merge --admin`, `gh api $ARGS …/rulesets/1`.
+  6. Git commands that write files: `git log --output=scripts/guards/guards.ts`, `git read-tree --reset -u HEAD`.
 - **Drop the `plist` and `parse5` overrides in `package.json`** (GHSA-rwwr-mcmf-whxp, GHSA-wp8c-jm64-5g84; 2026-12-22) once
   Expo's tooling and jsdom depend on patched versions themselves; `npm audit` must stay at 0 without them.
 - **Before launch, count real forwarded receipts whose sender's signature broke on the way** (ADR 0034, 2026-12-22). They are
   refused now that an ARC seal does not count. If there are many, a narrower rule goes to a new ADR with the product owner.
+  First tell a broken signature apart from no signature: both are `UNSIGNED` today (final review 2 of slice 7, nit 3).
+- **Decode encoded words in a receipt's subject** (RFC 2047, `=?UTF-8?Q?…?=`). `readMail` keeps them as they are, so a draft
+  would show the code, not the words. Found while testing slice 7 (2026-12-24). It must be cleaned after decoding, as the
+  words are. Build it with the draft fields (D05-22).

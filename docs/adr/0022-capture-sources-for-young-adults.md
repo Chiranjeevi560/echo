@@ -84,7 +84,7 @@ exactly those.
      ticket emails from Zomato, Swiggy, Blinkit, BookMyShow and District (sender list *verify* per app). The pattern is
      TripIt's and Expensify's "forward your plans or receipts to us". Echo:
      - never sees the inbox;
-     - accepts mail only from the listed senders, with SPF and DKIM passing; *(amended by ADR 0026 decision 7: aligned DKIM is required, SPF alone is never enough, ARC only from an allowlisted sealer, manual forwards refused)*
+     - accepts mail only from the listed senders, with SPF and DKIM passing; *(amended by ADR 0026 decision 7: aligned DKIM is required, SPF alone is never enough, ARC only from an allowlisted sealer, manual forwards refused; amended again by ADR 0034, 2026-12-22: no ARC seal counts)*
      - keeps only the fields a draft needs (restaurant, dish, movie, show time, seats), never the address, payment or
        phone number;
      - deletes the raw email at once;

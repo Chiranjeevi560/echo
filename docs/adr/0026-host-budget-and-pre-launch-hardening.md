@@ -46,6 +46,8 @@ are bought, and whether any gap may wait until after launch. ADR 0002 picked no 
    - **SPF is never enough on its own,** because forwarding breaks it.
    - **ARC only with a trusted sealer.** An ARC chain (RFC 8617) counts only if it is sealed by an allowlisted
      forwarder (Gmail, Outlook) and its recorded results show an aligned DKIM pass.
+     *(Amended by ADR 0034, 2026-12-22: no ARC seal counts, whoever sealed it. Only the sender's own aligned DKIM signature,
+     intact on the mail as it arrives, proves the sender. The text above is kept as it was decided.)*
    - **Manual forwards are refused,** because the original sender cannot be proven from them.
    - **Safe MIME parsing:** depth and size limits, attachments refused, HTML never rendered, remote content never
      fetched.

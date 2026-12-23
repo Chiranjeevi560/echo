@@ -63,6 +63,6 @@ know the sender, and must read the mail without being attacked by it.
   sender's signature intact, so it is not affected. **To check on real forwarded receipts before launch:** how many arrive
   with the sender's signature broken. If many do, a narrower rule (the sender's body hash and every field Echo reads still
   match) goes to a new ADR, with the product owner.
-- The product owner owns the two lists and the one-day wait, and reviews them before launch and then every quarter, first on
+- The product owner owns the list of senders and the one-day wait, and reviews them before launch and then every quarter, first on
   2027-03-20 (D05-22).
 - If real receipts turn out to carry PDFs, decision 6 is the one to look at again, with the product owner.

@@ -150,9 +150,9 @@ land-blocking checks make a rule impossible to break rather than asking people t
   matcher and command, and tests run it. `.claude/settings.json` holds exactly that since 2026-12-21, with the product owner's
   yes in the builder's session, and a test fails if the two differ.
 - **The limits that remain.** The guard reads text. It does not see into another interpreter's string (`python3 -c`,
-  `node -e`), text piped into a shell (`echo … | sh`), a script run from a file, a subcommand held in a variable
-  (`git $SUB`), shell functions and aliases defined earlier, a file of its own reached after `cd`, a `curl` whose host is a
-  variable, a `gh` extension, or an interpreter that writes a file. The ruleset, CI and review are the line behind it.
+  `node -e`), text piped into a shell (`echo … | sh`), a script run from a file, shell functions and aliases defined earlier, a
+  file of its own reached after `cd`, a `curl` whose host is a variable, a `gh` extension, or an interpreter that writes a
+  file. The ruleset, CI and review are the line behind it.
 - **A planted bug is caught only on confirmed evidence (R-M1, R-L4).** The runner runs the named test again on the planted
   code, where it must fail, and on the clean code, where it must pass, and prints both answers. If either is wrong it
   judges afresh, at most three times, and then counts the bug as survived. A failure that came only from a hook is no
@@ -183,6 +183,10 @@ land-blocking checks make a rule impossible to break rather than asking people t
   early can leave a test database running and its folder behind, even with no planted bug in the clean-up code, because
   `reaper.test.ts` makes them outside the runner's root. The GitHub ruleset, with no bypass, is the wall behind the guard.
   No more guard parsing is built for these this round; `docs/BACKLOG.md` holds them.
+- **More limits, found by final review 2 (N4, 2026-12-24).** These pass the guard, and passed it before slice 7 too: a line
+  continuation (`git \` with `stash` on the next line), a substitution in double quotes (`echo "$(git stash)"`),
+  `git commit -mm "$X"`, brace expansion (`git s{t,}ash`), some `gh` commands with a word worked out at run time, and
+  `git log --output=…` or `git read-tree --reset -u` over files. `docs/BACKLOG.md` holds the list, the line continuation first.
 
 ## Consequences
 
