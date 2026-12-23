@@ -24,10 +24,10 @@ import { fsStorage } from '../src/infrastructure/adapters/storage/fsStorage.ts';
 const HOUR = 3_600_000, DAY = 24 * HOUR, MIB = 1_048_576;
 const NOW = new Date('2026-12-19T10:00:00Z');
 const pair = (bits = 2048) => { const k = generateKeyPairSync('rsa', { modulusLength: bits }); return { pem: k.privateKey.export({ type: 'pkcs8', format: 'pem' }) as string, txt: `v=DKIM1; k=rsa; p=${k.publicKey.export({ type: 'spki', format: 'der' }).toString('base64')}` }; };
-const K = { brand: pair(), evil: pair(), google: pair(), ms: pair(), weak: pair(768) };
+const K = { brand: pair(), other: pair(), evil: pair(), google: pair(), ms: pair(), weak: pair(768) };
 const records = () => new Map([
   ['s1._domainkey.zomato.com', K.brand.txt], ['s1._domainkey.mailer.zomato.com', K.brand.txt], ['weak._domainkey.zomato.com', K.weak.txt], ['test._domainkey.zomato.com', K.brand.txt.replace('k=rsa;', 'k=rsa; t=y;')],
-  ['s1._domainkey.evil.example', K.evil.txt], ['s1._domainkey.notzomato.com', K.evil.txt], ['arc._domainkey.google.com', K.google.txt], ['arc._domainkey.microsoft.com', K.ms.txt], ['test._domainkey.google.com', K.google.txt.replace('k=rsa;', 'k=rsa; t=y;')], ['arc._domainkey.evil.example', K.evil.txt],
+  ['s1._domainkey.swiggy.in', K.other.txt], ['s1._domainkey.evil.example', K.evil.txt], ['s1._domainkey.notzomato.com', K.evil.txt], ['arc._domainkey.google.com', K.google.txt], ['arc._domainkey.microsoft.com', K.ms.txt], ['test._domainkey.google.com', K.google.txt.replace('k=rsa;', 'k=rsa; t=y;')], ['arc._domainkey.evil.example', K.evil.txt],
 ]);
 const crlf = (s: string) => s.replace(/\r?\n/g, '\r\n');
 const mail = (o: { from?: string; subject?: string; type?: string; body?: string; head?: string; date?: string; id?: string } = {}) => crlf(`${o.head ?? ''}From: ${o.from ?? 'Zomato <noreply@zomato.com>'}
@@ -63,6 +63,14 @@ describe('who sent it (IN-01): the sender\'s own signature', () => {
     expect(await reason(await sign(mail(), { domain: 'evil.example', key: K.evil.pem }), keys)).toBe('UNALIGNED');
     expect(await reason(await sign(mail(), { domain: 'notzomato.com', key: K.evil.pem }), keys)).toBe('UNALIGNED');
     expect(keys.asked).toEqual([]);
+  });
+  it('refuses one listed sender\'s mail signed by another listed sender, both ways: a brand vouches for itself only (final review 2, N1)', async () => {
+    const zomato = { from: 'Zomato <a@zomato.com>', by: { domain: 'zomato.com', key: K.brand.pem } }, swiggy = { from: 'Swiggy <a@swiggy.in>', by: { domain: 'swiggy.in', key: K.other.pem } };
+    for (const [mine, theirs] of [[zomato, swiggy], [swiggy, zomato]] as const) {
+      const raw = mail({ from: mine.from });
+      expect([mine.from, await reason(await sign(raw, mine.by))]).toEqual([mine.from, 'ACCEPTED DKIM']); // the key and the signature are good
+      expect([mine.from, await reason(await sign(raw, theirs.by))]).toEqual([mine.from, 'UNALIGNED']);
+    }
   });
   it('refuses a mail that claims zomato.com\'s signature but was signed with another key', async () => {
     expect(await reason(await sign(mail(), { key: K.evil.pem }))).toBe('UNSIGNED');
@@ -234,6 +242,14 @@ describe('how it is read (IN-03)', () => {
       expect([t.codePointAt(0), m.subject, m.text]).toEqual([t.codePointAt(0), 'Your order from Meghana', 'Total paid: Rs 3 20\nPaneer Biryani x 1']);
     }
   });
+  it('strips control characters from the subject and the words, also one an encoding brings in (final review 2, N2)', () => {
+    // A bare NUL is refused (above); =00 becomes one only when the body is decoded. The subject takes the others bare.
+    for (const hex of ['00', '1B', '08', '7F']) {
+      const bare = hex === '00' ? ' ' : String.fromCharCode(parseInt(hex, 16));
+      const m = readMail(Buffer.from(mail({ head: 'Content-Transfer-Encoding: quoted-printable\n', subject: `Your${bare}order`, body: `Rs 3=${hex}20` })));
+      expect([hex, m.subject, m.text]).toEqual([hex, 'Your order', 'Rs 3 20']);
+    }
+  });
   it('whatever the bytes, it answers with words or a refusal, in time that grows with the size', () => {
     const any = fc.oneof(fc.uint8Array({ maxLength: 400 }), fc.array(fc.constantFrom('From: a@zomato.com', '\r\n', '\r\n\r\n', '--b', '--b--', 'Content-Type: multipart/mixed; boundary=b', 'Content-Type: text/html', '<script', '<!--', '>', '=', ';', '"', '&#', ' ', '\n', 'a'), { maxLength: 60 }).map((x) => Buffer.from(x.join(''))));
     fc.assert(fc.property(any, (b) => { try { return typeof readMail(b).text === 'string'; } catch (e) { return e instanceof MailRefused; } }), { numRuns: 2000 });
@@ -242,12 +258,13 @@ describe('how it is read (IN-03)', () => {
       expect([unit, performance.now() - t < 1000]).toEqual([unit, true]);
     }
   });
-  it('no mail from a domain outside the list is ever accepted, whatever its proof says', () => {
-    const dom = fc.constantFrom('zomato.com', 'a.zomato.com', 'evil.example', 'xzomato.com', 'google.com', 'com', '');
+  it('no mail is ever accepted but on a whole signature of its own listed sender, whatever its proof says', () => {
+    const dom = fc.constantFrom('zomato.com', 'a.zomato.com', 'swiggy.in', 'a.swiggy.in', 'evil.example', 'xzomato.com', 'google.com', 'com', '');
     const sig = fc.record({ domain: dom, signed: fc.constant(['from', 'subject', 'date', 'message-id', 'content-type']), whole: fc.boolean() });
+    const brand: Record<string, string> = { 'zomato.com': 'Zomato', 'a.zomato.com': 'Zomato', 'swiggy.in': 'Swiggy', 'a.swiggy.in': 'Swiggy' };
     fc.assert(fc.property(dom, fc.array(sig, { maxLength: 3 }), (d, dkim) => {
       const v = senderVerdict({ from: { local: 'a', domain: d }, subject: '', fields: ['from', 'subject', 'date', 'message-id', 'content-type'], date: NOW }, { dkim, claimed: [], unsure: false }, NOW);
-      return v.ok === (['zomato.com', 'a.zomato.com'].includes(d) && dkim.some((x) => x.whole && ['zomato.com', 'a.zomato.com'].includes(x.domain)));
+      return v.ok === (brand[d] !== undefined && dkim.some((x) => x.whole && brand[x.domain] === brand[d]));
     }), { numRuns: 1000 });
   });
   it('each listed sender is a whole registered domain, never a shared suffix', () => {

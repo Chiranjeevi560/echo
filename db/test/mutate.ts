@@ -651,8 +651,10 @@ const M: ([string, string, string] | [string, string, string, string])[] = [
   [RSN, "if (proof.unsure) return no('TRY_AGAIN');", ''], [RSN, "looksForwarded(mail.subject) ? 'MANUAL_FORWARD' : 'NOT_LISTED'", "'NOT_LISTED'"], [RSN, 'listedSender(domain) !== null;', 'true;'],
   // F1: only the sender's own signature, verified, aligned and whole, makes a mail the sender's.
   [RSN, 'if (aligned.some(covers)) return', "if (proof.claimed.some((d) => under(d, sender)) || aligned.some(covers)) return"], [MPR, 'dkim: results.filter(valid)', 'dkim: results'],
+  // Final review 2, N1: a listed sender vouches for itself only, not for another listed one.
+  [RSN, 'under(s.domain, sender)', 'listedSender(s.domain) !== null'],
   // F3: what a draft shows is what was signed, and a quoted name may hold a <.
-  [MIME, "open = bare.lastIndexOf('<')", "open = bare.indexOf('<')"], [MIME, '[\\p{Cc}\\p{Cf}]', '[\\p{Cc}]'], [MPR, "r.status.result === 'pass' && ", ''],
+  [MIME, "open = bare.lastIndexOf('<')", "open = bare.indexOf('<')"], [MIME, '[\\p{Cc}\\p{Cf}]', '[\\p{Cc}]'], [MIME, '[\\p{Cc}\\p{Cf}]', '[\\p{Cf}]'], [MPR, "r.status.result === 'pass' && ", ''],
   [MPR, ' && r.status.testing !== true', ''], [MPR, 'const MIN_BITS = 1024', 'const MIN_BITS = 512'], [MPR, ', curTime: at', ''], [MPR, 'minBitLength: MIN_BITS, strict: true', 'minBitLength: MIN_BITS'], [MPR, "|| !askable(domainOf(domain))", ''], 
   [MPR, 'whole: r.canonBodyLengthLimited === false', 'whole: true'], [MPR, 'unsure = true;', ''],
   [MIN, 'if (early) return { ok: false, reason: early };', ''], [MIN, '        await inbox.discard(id);\n', ''], [MIN, 'settled++;', ''], [MIN, 'settled + busy < limit', 'true'], [MIN, ' && performance.now() < until', ''], [MIN, 'Array.from({ length: lanes }, lane)', '[lane()]'],
@@ -731,6 +733,12 @@ const M: ([string, string, string] | [string, string, string, string])[] = [
   [GRD, "if (c === '$' && (line[i + 1] === \"'\" || line[i + 1] === '\"')) {", 'if (false) {'], [GRD, "else if (quote === \"'\") word += lit(c);", "else if (quote === \"'\") word += c;"],
   [GRD, "[/^([0-7]{1,3})/, 8]", "[/^(9)/, 8]"], [GRD, 'return [w, ...commands(literal(w[shell + 1]!))];', 'return [w, ...commands(w[shell + 1]!)];'], [GRD, 'JUDGED.has(sub) ? args.filter((_, i) => !message(i)) : opts', 'opts'],
   [GRD, 'args.filter((_, i) => !message(i))', 'args'], [GRD, 'queries.some((q) => /^@|[$`]/.test(q)', 'queries.some((q) => /^[@$`]/.test(q)'], [GRD, "if (unread !== undefined) return", 'if (false) return'], [GRD, "!args[i]!.includes(SPLIT) && ", ''], [GRD, "word += c === '$' ? `$${SPLIT}` : c;", 'word += c;'],
+  // Final review 2, N2: text handed to a shell is read again with its real $, and every word of a judged command counts.
+  [GRD, '[/^u([0-9a-fA-F]{1,4})/, 16], ', ''], [GRD, 'given.map(literal).flatMap(commands)', 'given.flatMap(commands)'], [GRD, "commands(literal(w.slice(at + 1).join(' ')))", "commands(w.slice(at + 1).join(' '))"],
+  [GRD, "commands(literal([...split, ...w.slice(at)].join(' ')))", "commands([...split, ...w.slice(at)].join(' '))"], [GRD, "a === ':/')).map(literal);", "a === ':/'));"],
+  [GRD, "'push', 'merge', 'rebase', 'config', 'checkout'", "'push', 'rebase', 'config', 'checkout'"], [GRD, "'merge', 'rebase', 'config', 'checkout', 'restore'", "'merge', 'config', 'checkout', 'restore'"],
+  [GRD, "'restore', 'switch', 'reset', 'clean']", "'restore', 'reset', 'clean']"], [GRD, "'switch', 'reset', 'clean']", "'switch', 'reset']"],
+  [GRD, "/^(-[a-zA-Z]*[mFC]|--message|--file|--reuse-message)$/.test(args[i - 1] ?? '')", "/^-/.test(args[i - 1] ?? '')"],
   // R2-L2: the tools that write a file may not write the guard's own.
   [GRD, 'if (EDITS.test(tool)) {', 'if (false) {'], [GRD, 'OWN.find((o) => real(o) === real(file)) ?? ownFile(file, false)', 'ownFile(file, false)'], [GRD, ' ?? input.tool_input?.notebook_path', ''], [GRD, "const EDITS = /^(Write|Edit|MultiEdit|NotebookEdit)$/;", "const EDITS = /^(Write|Edit)$/;"],
   [GRD, "claude || exit 2' }", "claude' }"], [GRD, "matcher: 'Bash|Monitor|mcp__terminal__run_in_terminal|mcp__.*_git_.*'", "matcher: 'Bash'"], [GRD, 'if (git && !GIT_READS.has(git)) return', 'if (false) return'], [GRD, '/^(Bash|Monitor|mcp__terminal__run_in_terminal)$/', '/^Bash$/'],

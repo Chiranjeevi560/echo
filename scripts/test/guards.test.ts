@@ -138,6 +138,14 @@ describe('the rules (ADR 0031)', () => {
       "gh api graphql -f query='query($n: Int!) { viewer { login } }' -F n=15", 'gh api graphql -f query="query(\\$n: Int!) { viewer { login } }" -F n=15', "echo $'git stash'", "printf '%s' '$(git stash)'"])
       expect([cmd, refusal(cmd, c)]).toEqual([cmd, null]);
   });
+  it('reads a literal $ again where a shell will, and judges every word of merge, rebase, switch and clean (final review 2, N2)', () => {
+    const c = ctx({ dirtyFiles: ['a$b.ts'] });
+    for (const [cmd, why] of [["eval 'git $S'", /run time/], ["bash <<< 'git $S'", /run time/], ["env -S 'git $S' x", /run time/], ["git checkout -- 'a$b.ts'", /uncommitted work in a\$b\.ts/],
+      ['git merge "$X"', /run time/], ['git rebase "$X"', /run time/], ['git switch "$X"', /run time/], ['git clean "$X"', /run time/], ['git commit --amend "$X"', /run time/], ["git $'\\u0073tash'", /^git stash is refused/]] as const)
+      expect([cmd, refusal(cmd, c)]).toEqual([cmd, expect.stringMatching(why)]);
+    for (const cmd of ["eval 'echo $S'", "bash <<< 'echo $S'", "env -S 'echo $S' x", "git checkout -- 'c$d.ts'", 'git merge main', 'git rebase main', 'git switch main', 'git clean -n', 'git commit --amend -m "$X"', "git $'\\u0073tatus'"])
+      expect([cmd, refusal(cmd, c)]).toEqual([cmd, null]);
+  });
   it('refuses replacing or deleting the guard\'s own files from the shell, and nothing else (R-L1)', () => {
     for (const cmd of ["echo '{}' > .claude/settings.json", 'cat x >| ./.claude/settings.json', 'echo x >> scripts/guards/guards.ts', 'rm scripts/guards/guards.ts', 'rm -rf .claude', 'rm -r scripts', 'rm scripts/guards/*', 'rm -f scripts/g*/guards.??', `rm ${resolve('scripts/guards/guards.ts')}`, 'unlink scripts/hooks/pre-push',
       'mv scripts/guards/guards.ts /tmp/x', 'mv scripts/guards /tmp', 'mv /tmp/x .claude/settings.json', 'cp /tmp/x .claude/settings.json', 'cp /tmp/settings.json .claude', 'echo x | tee .claude/settings.json', "sed -i '' s/a/b/ scripts/guards/guards.ts", 'sed --in-place s/a/b/ scripts/hooks/pre-push', 'truncate -s 0 scripts/hooks/pre-commit',
