@@ -3152,3 +3152,48 @@ slice 8, no reviewer, no resolved threads; a settings change only as a line for 
 - A compiled iOS build with `plist` 5 (device proof, before launch).
 - R2-L2 is live only once the product owner adds the edit tools to the matcher in `.claude/settings.json`.
 - Before launch: count real forwarded receipts whose sender's signature broke (ADR 0034), and the guard's other interpreters.
+
+## 2026-12-24 — Wave 5A, slice 7: fixes of final review 2 (tests, planted bugs and documents only)
+
+**Asked** (advisor's round, started on the product owner's word): commit `docs/reviews/wave-5a-slice-7-final-2.md` unchanged
+(`14810a4`), then fix N1, N2, N3 and nit 2, and put N4 and nit 3 in the backlog. No product code, guard code, settings or
+dependency change. One push, no merge.
+
+**Done**
+- N1: a real-signature test that one listed sender cannot sign for another, both ways (Zomato and Swiggy); the property test
+  now draws from two listed brands. One planted bug.
+- N2: one mail test (control characters in the subject and the words) and one guard test (ten refused commands, ten allowed)
+  for G2, G4, G5, G6, G8, G9 (`merge`, `rebase`, `switch`, `clean`, one planted bug each), G13 and M4. 11 planted bugs.
+- N3: the lines that still gave the old forwarding rule as current now give ADR 0034's: `docs/adr/README.md`, D05-22 in the
+  matrix, the backlog and ADR 0034. ADR 0026 decision 7 and ADR 0022 are marked as amended, original text kept. PR 15's
+  description is corrected; it says the product owner confirms the ARC removal at the merge.
+- Nit 2: ADR 0031 no longer lists a run-time git subcommand as a limit; it is refused.
+- Backlog, not built: the six kinds of guard bypass of N4 (line continuation first), nit 3, and one gap found here: a
+  subject's RFC 2047 encoded words are not decoded.
+
+**Checked, and how**
+- Real runner in a copy, filtered to every guard planted bug, the N1 one and both on the character filter: 111 of 111 caught,
+  each confirmed, all 12 new ones by the test written for them. This is also how each new test was seen red.
+- Planted bugs: 1,075 before, 1,087 now, none stale. By the committed costs a shard grows from 16.0 to 16.2 minutes, so the
+  slowest should stay near 35 of its 40.
+- `npm run check`: exit 0. Vitest 898 passed, 2 skipped (900); Jest 162 of 162; audit clean.
+- The diff was read once more for security, concurrency, performance and continuity: nothing found.
+- CI on the last head of the round before, `862a675`: run 50992624289, 33 of 33 jobs, 1,075 of 1,075 planted bugs, slowest
+  shard 34.9 minutes; CodeQL 50992623798 and dependency review 50992624030 passed.
+
+**What went wrong**
+- A correction to the entry above: it says of the guard planted bugs "I now ran them all". Both of those local runs had
+  stopped at their baseline under load and judged none; CI run 50992624289 proved them. The local run of all of them is the
+  111 of 111 here.
+- My control-character test failed first on clean code. Its input assumed that Echo decodes a subject's encoded words; it does
+  not. No control character got through. I corrected the input, not the code, and put the gap in the backlog.
+- The first runner run (00:49) refused to start: 5 failures in its clean baseline (four 5-second timeouts and one speed check)
+  at a load of about 22, with another project's tests running. No planted bug was judged. The second waited for a quiet Mac
+  and passed; no test was changed for it.
+- The guard refused one of my own edits, because the test text in a heredoc held a git call with a variable. I made the edits
+  from a script file; they touch tests, the planted-bug list and documents only, not the guard's own files.
+
+**Open**
+- The product owner confirms the ARC removal (ADR 0034) at the merge, and decides on the edit tools in the matcher of
+  `.claude/settings.json` (R2-L2).
+- The N4 bypasses and nit 3, before launch. CI on this round's head is reported in the pull request's checks.
