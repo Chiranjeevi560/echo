@@ -335,5 +335,6 @@ From the recheck of slice 7 (2026-12-20), for the next boundary:
   refused now that an ARC seal does not count. If there are many, a narrower rule goes to a new ADR with the product owner.
   First tell a broken signature apart from no signature: both are `UNSIGNED` today (final review 2 of slice 7, nit 3).
 - **Decode encoded words in a receipt's subject** (RFC 2047, `=?UTF-8?Q?…?=`). `readMail` keeps them as they are, so a draft
-  would show the code, not the words. Found while testing slice 7 (2026-12-24). It must be cleaned after decoding, as the
-  words are. Build it with the draft fields (D05-22).
+  would show the code, not the words (ADR 0034, Consequences). Build it with the draft fields (D05-22), under these rules
+  (final review 3 of slice 7, R3-4): clean after decoding, as the words are; refuse an unknown charset or a broken encoding,
+  as the body does; never let a decoded line break make a new line or field; keep signature checks on the raw bytes.
