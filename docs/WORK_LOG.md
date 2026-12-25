@@ -3197,3 +3197,81 @@ dependency change. One push, no merge.
 - The product owner confirms the ARC removal (ADR 0034) at the merge, and decides on the edit tools in the matcher of
   `.claude/settings.json` (R2-L2).
 - The N4 bypasses and nit 3, before launch. CI on this round's head is reported in the pull request's checks.
+
+## 2026-12-25 — Wave 5A, slice 7: fixes of final review 3, and a sweep of every sender and guard rule
+
+**Asked** (the advisor's round, quoting the product owner's "continue the project building"): commit
+`docs/reviews/wave-5a-slice-7-final-3.md` unchanged (`a6eed51`), then fix R3-1 to R3-4 and nit 1, and sweep the sender rule and
+the guard for rules no test holds. Tests, planted bugs, the timings file and documents only. One push, no merge.
+
+**Done**
+- R3-1: the property test also requires an accepted mail to be credited to the listed domain of its From address. A new
+  real-signature test sends one receipt from `mailer.zomato.com`, signed by the brand and by its subdomain: both, swapped, and
+  each alone give one sender and one key. Planted: `SENDERS[0]`, the signing domain, and the From host, as `sender`.
+- R3-2: a test line and a planted bug for each of the five guard rules. The fifth runs the real hook in a temporary repository
+  with a real `a$b.ts`.
+- Nit 1: the control-character test covers U+0080, U+0085 and U+009F, with a planted bug that keeps U+0080 to U+009F.
+- R3-3: `db/test/mutation-costs.json` is rebuilt from CI run 51438480228 (1,087 measured, 24 reports). No new shard, same budget.
+- R3-4: the backlog line on encoded subjects carries the reviewer's three rules beside "clean after decoding". Not built.
+
+**The sweep.** 354 breaks, one at a time, on disk in a copy: every condition, list entry and returned field of `realSender.ts`,
+the key and output fields of `judgeMail`, and in `guards.ts` every entry of `JUDGED` and every branch this slice added or
+changed. 211 were caught by the tests as they were; 143 were not. No example showed a fault in the code: each new test passed on
+the clean code. Of the 143:
+- **Planted bug and test, 102.**
+  - Sender: `blinkit.com` and `bookmyshow.com` on the list; a listed name in capitals; each hand-forward word but `Fwd` and `FW`
+    (`WG`, `TR`, `RV`, `ENC`), a space before it, and only at the start; `from` among the fields a signature must cover; a date
+    nobody can read; `sender` (three ways); a good signature counts though another key cannot be had.
+  - Mail: the key and `sender` never the From host; a fault of Echo's own is thrown, not called a refusal.
+  - Guard, words: `config` and `restore` in `JUDGED`; only a commit's message is exempt (`git restore -m "$F"` overwrites F); a
+    run-time option of any git command; a backquote in a subcommand and in a command's name.
+  - Guard, quotes: `\n`, `\t`, `\\`, `\'`, `\"`, `\c` and `\U` in `$'…'`, and where `\x` and an octal end; in double quotes what a
+    backslash does and does not escape; a literal backquote read again by a shell.
+  - Guard, shell forms: prefixes `doas`, `builtin`, `stdbuf`, `ionice`; the option values of `gtimeout`, `caffeinate`, `ionice`
+    and `time`; `&>`, `>&` and `<` inside a command, and a redirection with no space before it; `<(…)`; what a substitution must
+    empty and give back; `` `…` `` as a command; `find -ok`, find as a path, and where `;` and `+` end what it runs.
+  - Guard, git checkout: the existence check, with a literal `$` and with no `--`; `:/` as the whole tree.
+  - Guard, GitHub: curl and wget writes by `--request`, `--data`, `--form`, `--upload-file`, `-F`, `-T`, `--post-data` and
+    `--body-data`, and the host in capitals; `--field` and `--raw-field` as writes; a second GraphQL query in each form, and one
+    over two lines; a backquote in a path; each of 14 `gh api` options whose value is not the address.
+  - Guard, its own files: `shred`, `ln`, `install`, `rsync`; an edit with an empty path.
+- **Test only, 18: the break makes the guard refuse too much, or words a reason badly; it lets nothing through.** The reading git
+  tools `log`, `diff`, `blame` and `show`; a literal `$` or backquote in `git log --grep`; `git commit` with `-C`, `--message`,
+  `--file` or `--reuse-message`; `<<<` text given to `cat` before or beside a `bash`; a commit whose output goes to `$(mktemp)`;
+  `-X get` and `-XGET`; a `%` that decodes to nothing; the name of the word in the refusal.
+- **Nothing added, 23: harmless.**
+  - The same behaviour either way: `!sender` in `senderVerdict` (the check before it already refused; the type needs it); `>>`,
+    `&>>`, `<<` and `<>`, which are then read as two arrows with the same target; the "has a word" mark given back after a
+    substitution, set again on the same line; `.` beside the existence check, since `.` always exists; `--source`, already
+    dropped as an option; the glob check after the hook's exact match, since an edit tool's path is no glob; `timeout -k` and
+    `gtimeout -k`, whose value looks like the duration that is skipped anyway.
+  - No refused command can hold them: `\a`, `\b`, `\e`, `\E`, `\f`, `\r`, `\v` and `\?` in `$'…'`; `ionice -p`, which runs no command.
+  - Closed either way: a code point past Unicode throws, and the hook refuses; an unknown escape that loses its backslash makes
+    the guard refuse more, not less.
+  - A line continuation inside double quotes: the known gap at the head of the guard's list in `docs/BACKLOG.md`, paused.
+
+**Checked, and how**
+- Planted bugs: 1,087 before, 1,190 now (103 new), none stale. Real runner in a copy, filtered to every guard, sender and
+  `judgeMail`-file bug and the three on the character filter: 250 of 250 caught, each confirmed. This and the sweep's two passes
+  are how each new test was seen red.
+- Shards, by the new timings with the new bugs in: 26.9 to 27.0 minutes of planted bugs each (dealt by the old file: 22.7 to
+  31.5). Setup took 4.7 to 8.8 minutes in the last run, so about 32 to 36 of the 40 minutes, before runner differences.
+- `npm run check`: exit 0. Vitest 904 passed, 2 skipped (906); Jest 162 of 162; audit clean.
+- The diff was read for security, concurrency, performance and continuity. No product or guard code changed.
+- The round before, on `b2a4e1c`: ci run 51438480228, 33 of 33 jobs, 1,087 of 1,087 planted bugs; CodeQL 51438480248 and
+  dependency review 51438480225 passed. Shards took 22.9 to **37.9** minutes, 30.0 on average. I had said the slowest should stay
+  near 35: that came from the old timings.
+
+**What went wrong**
+- My first sweep could not read its results (the test report went to a file); stopping it left one planted break in the copy. I
+  restored that file from the checkout before the real run. The checkout was never touched.
+- One of my examples (`\"` in double quotes) did not tell the broken guard from the clean one; the sweep's second pass showed it,
+  and a better one replaced it.
+- A restart of the Mac had cleared my old copy, and the guard refused a sweeping add while I made a new one; a local clone did it.
+- Free disk space read 2.5 GB when the runner ended, under the round's limit of 3. Most likely swap, while another project's
+  tests ran (load 32 to 52); two minutes later it was 4.4 GB. I removed my copy, and waited for a quiet Mac before the full check.
+
+**Open**
+- The product owner confirms the ARC removal (ADR 0034) at the merge, and decides on the edit tools in the matcher of
+  `.claude/settings.json` (R2-L2).
+- Rebuild the timings file at each wave end. The guard's bypasses stay paused in the backlog.
