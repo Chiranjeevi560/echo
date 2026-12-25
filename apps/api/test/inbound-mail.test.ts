@@ -12,7 +12,7 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 import { judgeMail, nextTry, type ProvenMail, type Reading, readWaiting } from '../src/application/inboundMail.ts';
 import { type InboundMailPort, MailKeyError, type MailKeysPort } from '../src/application/ports.ts';
 import { mailbox, mailDate, MailRefused, readMail, wordsOf } from '../src/domain/mime.ts';
-import { askable, SENDERS, senderVerdict } from '../src/domain/realSender.ts';
+import { askable, looksForwarded, SENDERS, senderVerdict } from '../src/domain/realSender.ts';
 import { dnsMailKeys } from '../src/infrastructure/adapters/mail/dnsKeys.ts';
 import { mailProof } from '../src/infrastructure/adapters/mail/mailProof.ts';
 import { sharedMailKeys } from '../src/infrastructure/adapters/mail/sharedKeys.ts';
@@ -72,6 +72,14 @@ describe('who sent it (IN-01): the sender\'s own signature', () => {
       expect([mine.from, await reason(await sign(raw, theirs.by))]).toEqual([mine.from, 'UNALIGNED']);
     }
   });
+  it('credits a mail to its listed brand, never to the name that sent or signed it, and gives one receipt one key whichever of its signatures is left (final review 3, R3-1)', async () => {
+    const from = 'Zomato <orders@mailer.zomato.com>', raw = mail({ from }), just = async (domain: string) => (await sign(raw, { domain })).slice(0, -raw.length);
+    const brand = await just('zomato.com'), sub = await just('mailer.zomato.com');
+    const whole = { ok: true, mail: { key: 'zomato.com <a1@zomato.com>', sender: 'zomato.com', by: 'DKIM', subject: 'Your order from Meghana Foods', text: 'Paneer Biryani x 1\nTotal paid: Rs 320' } };
+    for (const [name, signatures] of [['both', brand + sub], ['swapped', sub + brand], ['the brand\'s alone', brand], ['the subdomain\'s alone', sub]] as const) expect([name, await judge(signatures + raw)]).toEqual([name, whole]);
+    // One good signature is enough, though another key cannot be had just now.
+    expect(await reason((await sign(raw, { selector: 'gone' })).slice(0, -raw.length) + sub + raw, memoryMailKeys(records(), new Set(['gone._domainkey.zomato.com'])))).toBe('ACCEPTED DKIM');
+  });
   it('refuses a mail that claims zomato.com\'s signature but was signed with another key', async () => {
     expect(await reason(await sign(mail(), { key: K.evil.pem }))).toBe('UNSIGNED');
   });
@@ -87,7 +95,9 @@ describe('who sent it (IN-01): the sender\'s own signature', () => {
     expect(keys.asked).toEqual([]);
   });
   it('refuses a forward made by hand: it comes from the person, and nothing proves the original', async () => {
-    for (const subject of ['Fwd: Your order', 'FW: Your order', 'fwd : Your order']) expect(await reason(mail({ from: 'me@gmail.com', subject, body: '---------- Forwarded message ---------\nFrom: Zomato <noreply@zomato.com>\n\nPaneer' }))).toBe('MANUAL_FORWARD');
+    for (const subject of ['Fwd: Your order', 'FW: Your order', 'fwd : Your order', 'WG: x', 'TR: x', 'RV: x', 'ENC: x']) expect(await reason(mail({ from: 'me@gmail.com', subject, body: '---------- Forwarded message ---------\nFrom: Zomato <noreply@zomato.com>\n\nPaneer' }))).toBe('MANUAL_FORWARD');
+    expect(await reason(mail({ from: 'me@gmail.com', subject: 'Order Fwd: x' }))).toBe('NOT_LISTED'); // only at the start
+    expect(looksForwarded('  Fwd: x')).toBe(true);
   });
   it('refuses a mail changed after it was signed', async () => {
     const s = await sign(mail());
@@ -170,7 +180,10 @@ describe('who forwarded it (IN-02): a seal proves nothing about the content (fin
     const FIELDS = ['from', 'subject', 'date', 'message-id', 'content-type'], whole = { domain: 'zomato.com', signed: FIELDS, whole: true };
     const from = { from: { local: 'a', domain: 'zomato.com' }, subject: '', fields: FIELDS, date: NOW }, signed = { dkim: [whole], claimed: ['zomato.com'], unsure: false };
     expect(senderVerdict(from, signed, NOW)).toEqual({ ok: true, sender: 'zomato.com', by: 'DKIM' });
-    for (const gone of FIELDS.slice(1)) expect([gone, senderVerdict({ ...from, fields: FIELDS.filter((f) => f !== gone) }, signed, NOW)]).toEqual([gone, { ok: false, reason: 'PARTLY_SIGNED' }]);
+    // Each listed field must be signed, the sender's own too, whatever the library that checks signatures asks for.
+    for (const left of FIELDS) expect([left, senderVerdict(from, { ...signed, dkim: [{ ...whole, signed: FIELDS.filter((f) => f !== left) }] }, NOW)]).toEqual([left, { ok: false, reason: 'PARTLY_SIGNED' }]);
+    expect(senderVerdict({ ...from, date: null }, signed, NOW)).toEqual({ ok: false, reason: 'PARTLY_SIGNED' }); // a Date nobody can read
+    for (const gone of FIELDS) expect([gone, senderVerdict({ ...from, fields: FIELDS.filter((f) => f !== gone) }, signed, NOW)]).toEqual([gone, { ok: false, reason: 'PARTLY_SIGNED' }]);
   });
 });
 
@@ -183,6 +196,9 @@ describe('how it is read (IN-03)', () => {
     expect(read(multi('alternative', 'Content-Type: text/html; charset=utf-8\n\n<head><title>t</title></head><style>a{}</style><SCRIPT>steal()</SCRIPT><!-- hidden --><p>Biryani &amp; raita</p><img src="https://evil.example/pixel?id=1"><a href="https://evil.example">&#8377;320</a>'))).toBe('Biryani & raita\n₹320');
     expect(wordsOf('İ<script>x</script>ok')).toBe('İok');
     for (const open of ['a<script>x', 'a<!-- x', 'a<b x']) expect(wordsOf(open)).toBe('a');
+  });
+  it('a fault of Echo\'s own is no refusal of the mail: it is thrown, so the mail is kept and tried again', async () => {
+    await expect(judgeMail(undefined as never, mailProof(memoryMailKeys(records())), NOW)).rejects.toThrow(TypeError);
   });
   it('fetches nothing, whatever the mail points at', async () => {
     const spy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('no'));
@@ -244,9 +260,10 @@ describe('how it is read (IN-03)', () => {
   });
   it('strips control characters from the subject and the words, also one an encoding brings in (final review 2, N2)', () => {
     // A bare NUL is refused (above); =00 becomes one only when the body is decoded. The subject takes the others bare.
-    for (const hex of ['00', '1B', '08', '7F']) {
-      const bare = hex === '00' ? ' ' : String.fromCharCode(parseInt(hex, 16));
-      const m = readMail(Buffer.from(mail({ head: 'Content-Transfer-Encoding: quoted-printable\n', subject: `Your${bare}order`, body: `Rs 3=${hex}20` })));
+    // U+0080 to U+009F are control characters too: two bytes in UTF-8 (final review 3, nit 1).
+    for (const hex of ['00', '1B', '08', '7F', '80', '85', '9F']) {
+      const bare = hex === '00' ? ' ' : String.fromCharCode(parseInt(hex, 16)), coded = hex < '80' ? `=${hex}` : `=C2=${hex}`;
+      const m = readMail(Buffer.from(mail({ head: 'Content-Transfer-Encoding: quoted-printable\n', subject: `Your${bare}order`, body: `Rs 3${coded}20` })));
       expect([hex, m.subject, m.text]).toEqual([hex, 'Your order', 'Rs 3 20']);
     }
   });
@@ -261,13 +278,18 @@ describe('how it is read (IN-03)', () => {
   it('no mail is ever accepted but on a whole signature of its own listed sender, whatever its proof says', () => {
     const dom = fc.constantFrom('zomato.com', 'a.zomato.com', 'swiggy.in', 'a.swiggy.in', 'evil.example', 'xzomato.com', 'google.com', 'com', '');
     const sig = fc.record({ domain: dom, signed: fc.constant(['from', 'subject', 'date', 'message-id', 'content-type']), whole: fc.boolean() });
-    const brand: Record<string, string> = { 'zomato.com': 'Zomato', 'a.zomato.com': 'Zomato', 'swiggy.in': 'Swiggy', 'a.swiggy.in': 'Swiggy' };
+    const brand: Record<string, string> = { 'zomato.com': 'zomato.com', 'a.zomato.com': 'zomato.com', 'swiggy.in': 'swiggy.in', 'a.swiggy.in': 'swiggy.in' };
     fc.assert(fc.property(dom, fc.array(sig, { maxLength: 3 }), (d, dkim) => {
       const v = senderVerdict({ from: { local: 'a', domain: d }, subject: '', fields: ['from', 'subject', 'date', 'message-id', 'content-type'], date: NOW }, { dkim, claimed: [], unsure: false }, NOW);
-      return v.ok === (brand[d] !== undefined && dkim.some((x) => x.whole && brand[x.domain] === brand[d]));
+      const good = brand[d] !== undefined && dkim.some((x) => x.whole && brand[x.domain] === brand[d]);
+      return v.ok ? good && v.sender === brand[d] : !good; // and it is credited to that sender (final review 3, R3-1)
     }), { numRuns: 1000 });
   });
   it('each listed sender is a whole registered domain, never a shared suffix', () => {
+    // The four of ADR 0022, written out, each credited to itself.
+    const FIELDS = ['from', 'subject', 'date', 'message-id', 'content-type'];
+    for (const d of ['zomato.com', 'swiggy.in', 'blinkit.com', 'bookmyshow.com']) expect(senderVerdict({ from: { local: 'a', domain: d }, subject: '', fields: FIELDS, date: NOW }, { dkim: [{ domain: d, signed: FIELDS, whole: true }], claimed: [d], unsure: false }, NOW)).toEqual({ ok: true, sender: d, by: 'DKIM' });
+    expect(askable('Zomato.COM')).toBe(true); // names ignore case (RFC 4343)
     for (const s of SENDERS) expect(s).toMatch(/^[a-z0-9-]{4,}\.(?:com|in)$/);
     expect(['com', 'evil.example', 'xgoogle.com', 'mail.google.com', 'google.com', 'microsoft.com', 'constructor'].filter(askable)).toEqual([]);
   });

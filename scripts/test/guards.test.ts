@@ -146,6 +146,48 @@ describe('the rules (ADR 0031)', () => {
     for (const cmd of ["eval 'echo $S'", "bash <<< 'echo $S'", "env -S 'echo $S' x", "git checkout -- 'c$d.ts'", 'git merge main', 'git rebase main', 'git switch main', 'git clean -n', 'git commit --amend -m "$X"', "git $'\\u0073tatus'"])
       expect([cmd, refusal(cmd, c)]).toEqual([cmd, null]);
   });
+  it('holds each rule the sweep of final review 3 found without a test: words worked out at run time and escapes (R3-2)', () => {
+    const c = ctx({ dirtyFiles: ['a.ts'], untracked: () => ['n.ts'] });
+    for (const [cmd, why] of [
+      // Every command a rule judges, and only a commit's message is exempt: restore -m is --merge, and $F the file it overwrites.
+      ['git config "$K" /tmp/x', /run time/], ['git restore "$F"', /run time/], ['git restore -m "$F"', /run time/], ['git log "--output=$F"', /run time/], ['git "`echo stash`"', /run time/], ['"`which git`" stash', /run time/], ['git $S', /^git with \$S is worked out/],
+      ["eval 'git `echo stash`'", /run time/], ["git $'\\U00000073tash'", /^git stash is refused/], ["git $'\\x61dd' -A", /by name/], ["gh api -X PUT repos/o/r/$'pulls/\\06115/merge'", /merging through gh api/],
+      // What $'…' and "…" hand to a shell is read again.
+      ["bash -c $'echo x\\ngit stash'", /^git stash is refused/], ["bash -c $'echo x\\cJgit stash'", /^git stash is refused/], ["bash -c $'git\\tstash'", /^git stash is refused/], ["bash -c $'git st\\\\ash'", /^git stash is refused/], ["bash -c $'git \\'stash\\''", /^git stash is refused/], ["bash -c $'git \\\"stash\\\"'", /^git stash is refused/],
+      ['bash -c "echo \\\'; git stash; echo \\\'"', /^git stash is refused/], ['bash -c "git \\"stash\\""', /^git stash is refused/], ['bash -c "git -C \\"a b\\" stash"', /^git stash is refused/], ['bash -c "git st\\\\ash"', /^git stash is refused/], ['bash -c "git \\`echo stash\\`"', /run time/]] as const)
+      expect([cmd, refusal(cmd, c)]).toEqual([cmd, expect.stringMatching(why)]);
+    // A guard that refuses ordinary commands gets switched off: these pass.
+    for (const cmd of ["git log --grep='`x`'", "git log --grep=$'a$x'", 'git log --grep=\\$x', 'git commit -C "$X"', 'git commit --message "$C"', 'git commit --file "$F"', 'git commit --reuse-message "$X"'])
+      expect([cmd, refusal(cmd, c)]).toEqual([cmd, null]);
+  });
+  it('holds each rule the sweep of final review 3 found without a test: prefixes, redirections, substitutions and find', () => {
+    const c = ctx({ dirtyFiles: ['a.ts'], untracked: () => ['n.ts'] });
+    for (const cmd of ['doas git stash', 'builtin eval git stash', 'stdbuf -o L git stash', 'ionice git stash', 'ionice -c 2 git stash', 'ionice -n 7 git stash', 'gtimeout -s KILL 5 git stash', 'caffeinate -w 12 git stash', '/usr/bin/time -o f git stash', '/usr/bin/time -f %e git stash',
+      'git &>/tmp/x stash', 'git >&2 stash', 'git </dev/null stash', 'git stash>/tmp/x', 'cat <(git stash)', 'x=$( git stash )', 'echo hi > $(git stash)', 'echo `git stash`', 'bash <<< "git stash" $(echo)', 'find . -ok git stash \\;', '/usr/bin/find . -exec git stash \\;'])
+      expect([cmd, refusal(cmd, c)]).toEqual([cmd, expect.stringMatching(/^git stash is refused/)]);
+    for (const [cmd, why] of [['export GIT_CONFIG_COUNT=$(echo 1)', /GIT_CONFIG_/], ['git checkout :/', /uncommitted work/],
+      // What follows ; or + is find's own: -name is not clean's -n.
+      ['find . -exec git clean -f \\; -name x', /untracked/], ['find . -exec git clean -f {} + -name x', /untracked/]] as const)
+      expect([cmd, refusal(cmd, c)]).toEqual([cmd, expect.stringMatching(why)]);
+    for (const cmd of ['cat <<< "git stash"; bash x.sh', 'cat <<< "git stash" $(bash x.sh)', 'git commit -m x > $(mktemp)'])
+      expect([cmd, refusal(cmd, c)]).toEqual([cmd, null]);
+  });
+  it('holds each rule the sweep of final review 3 found without a test: gh, curl, wget and the ways to replace a file', () => {
+    const api = 'https://api.github.com/repos/o/r/pulls/15/merge', rules = 'repos/o/r/rulesets/1';
+    for (const cmd of ['curl -X PUT https://API.GitHub.com/x', `curl --request PUT ${api}`, `curl --data x ${api}`, `curl --form a=b ${api}`, `curl --upload-file f ${api}`, `curl -F a=b ${api}`, `curl -T f ${api}`, `wget --post-data x ${api}`, `wget --body-data x ${api}`])
+      expect([cmd, refusal(cmd, ctx())]).toEqual([cmd, expect.stringMatching(/writing to GitHub with curl or wget/)]);
+    // An option's value is not the address: each stands before it here.
+    for (const o of ['--method PUT', ...['--field a=b', '--raw-field a=b', "--header 'A: b'", '--preview x', '--jq .x', '--template x', '--input f', '--hostname github.com', '--cache 1h', '-F a=b', '-p x', '-q .x', '-t x'].map((x) => `${x} -X PUT`)])
+      expect([o, refusal(`gh api ${o} ${rules}`, ctx())]).toEqual([o, expect.stringMatching(/rules of the default branch/)]);
+    for (const cmd of [`gh api ${rules} --field a=b`, `gh api ${rules} --raw-field a=b`]) expect([cmd, refusal(cmd, ctx())]).toEqual([cmd, expect.stringMatching(/rules of the default branch/)]);
+    expect(refusal('gh api -X PUT "repos/`cat p`"', ctx())).toMatch(/worked out at run time/);
+    // A second query replaces the first, however it is given.
+    for (const q of ["-fquery='mutation { x }'", "--field=query='mutation { x }'", "--raw-field=query='mutation { x }'", "-f query='mutation {\n x }'"])
+      expect([q, refusal(`gh api graphql -f query='{ x }' ${q}`, ctx())]).toEqual([q, expect.stringMatching(/graphql/)]);
+    for (const cmd of [`gh api -X get ${rules}`, `gh api -XGET ${rules}`, 'gh api -X PATCH repos/o/r/labels/100% -f color=x']) expect([cmd, refusal(cmd, ctx())]).toEqual([cmd, null]);
+    for (const cmd of ['shred scripts/guards/guards.ts', 'ln -sf /tmp/x .claude/settings.json', 'install /tmp/x scripts/hooks/pre-push', 'rsync /tmp/x .claude/settings.json'])
+      expect([cmd, refusal(cmd, ctx())]).toEqual([cmd, expect.stringMatching(/it is the guard itself/)]);
+  });
   it('refuses replacing or deleting the guard\'s own files from the shell, and nothing else (R-L1)', () => {
     for (const cmd of ["echo '{}' > .claude/settings.json", 'cat x >| ./.claude/settings.json', 'echo x >> scripts/guards/guards.ts', 'rm scripts/guards/guards.ts', 'rm -rf .claude', 'rm -r scripts', 'rm scripts/guards/*', 'rm -f scripts/g*/guards.??', `rm ${resolve('scripts/guards/guards.ts')}`, 'unlink scripts/hooks/pre-push',
       'mv scripts/guards/guards.ts /tmp/x', 'mv scripts/guards /tmp', 'mv /tmp/x .claude/settings.json', 'cp /tmp/x .claude/settings.json', 'cp /tmp/settings.json .claude', 'echo x | tee .claude/settings.json', "sed -i '' s/a/b/ scripts/guards/guards.ts", 'sed --in-place s/a/b/ scripts/hooks/pre-push', 'truncate -s 0 scripts/hooks/pre-commit',
@@ -183,6 +225,20 @@ describe('the Claude Code hook', () => {
     // Fails closed (S6-L2): input that is not a tool call is refused, never waved through.
     expect(spawnSync(process.execPath, ['scripts/guards/guards.ts', 'claude'], { input: 'not json', encoding: 'utf8' }).status).toBe(2);
   });
+  it('a file whose name holds a $ is found on disk, with no -- before it, and its uncommitted work is kept (final review 3, R3-2)', () => {
+    const at = mkdtempSync(join(tmpdir(), 'echo-dollar-')), git = (...args: string[]) => execFileSync('git', args, { cwd: at });
+    const judged = (command: string) => { const r = spawnSync(process.execPath, [resolve('scripts/guards/guards.ts'), 'claude'], { cwd: at, input: JSON.stringify({ tool_name: 'Bash', tool_input: { command } }), encoding: 'utf8' }); return [r.status, r.stderr]; };
+    try {
+      git('init', '-q');
+      for (const f of ['a$b.ts', 'plain.ts', 'same$x.ts']) writeFileSync(join(at, f), 'one\n');
+      git('add', 'a$b.ts', 'plain.ts', 'same$x.ts');
+      git('-c', 'user.name=t', '-c', 'user.email=t@example.test', '-c', 'core.hooksPath=/dev/null', 'commit', '-qm', 'one');
+      for (const f of ['a$b.ts', 'plain.ts']) writeFileSync(join(at, f), 'two\n');
+      expect(judged("git checkout 'a$b.ts'")).toEqual([2, expect.stringContaining('would overwrite uncommitted work in a$b.ts')]);
+      expect(judged('git checkout plain.ts')).toEqual([2, expect.stringContaining('would overwrite uncommitted work in plain.ts')]);
+      expect(judged("git checkout 'same$x.ts'")).toEqual([0, '']);
+    } finally { rmSync(at, { recursive: true, force: true }); }
+  });
   it('a guard that cannot start refuses: no file, a syntax error, an exit of its own (R-L2)', () => {
     const at = mkdtempSync(join(tmpdir(), 'echo-hook-')), guard = join(at, 'scripts/guards/guards.ts');
     const call = (command: string, dir = at) => spawnSync('sh', ['-c', CLAUDE_HOOK.command], { input: JSON.stringify({ tool_name: 'Bash', tool_input: { command } }), encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: dir } }).status;
@@ -200,7 +256,7 @@ describe('the Claude Code hook', () => {
     const call = (tool_name: string, tool_input: object = {}) => claudeHook(JSON.stringify({ tool_name, tool_input }), ctx()).code, asked = new RegExp(`^(?:${CLAUDE_HOOK.matcher})$`);
     for (const tool of ['Bash', 'Monitor', 'mcp__terminal__run_in_terminal']) expect([tool, asked.test(tool), call(tool, { command: 'git stash' }), call(tool, { command: 'git status' }), call(tool, { command: 1 })]).toEqual([tool, true, 2, 0, 2]);
     expect([call('Bash'), call('mcp__terminal__run_in_terminal'), call('Monitor', { ws: { url: 'wss://x.example' } })]).toEqual([2, 2, 0]);
-    for (const [tool, code] of [['mcp__gitkraken__git_stash', 2], ['mcp__plugin_gk_GitKraken__git_push', 2], ['mcp__x__git_add_or_commit', 2], ['mcp__x__git_checkout', 2], ['mcp__x__git_status', 0], ['mcp__x__git_log_or_diff', 0]] as const) expect([tool, asked.test(tool), call(tool)]).toEqual([tool, true, code]);
+    for (const [tool, code] of [['mcp__gitkraken__git_stash', 2], ['mcp__plugin_gk_GitKraken__git_push', 2], ['mcp__x__git_add_or_commit', 2], ['mcp__x__git_checkout', 2], ['mcp__x__git_status', 0], ['mcp__x__git_log_or_diff', 0], ['mcp__x__git_log', 0], ['mcp__x__git_diff', 0], ['mcp__x__git_blame', 0], ['mcp__x__git_show', 0]] as const) expect([tool, asked.test(tool), call(tool)]).toEqual([tool, true, code]);
     for (const tool of ['Read', 'mcp__terminal__read_terminal', 'mcp__claude-in-chrome__navigate']) expect([tool, asked.test(tool), call(tool)]).toEqual([tool, false, 0]);
   });
   it('refuses Write, Edit, MultiEdit and NotebookEdit on the guard\'s own files, however the path is written, and nothing else (R2-L2)', () => {
@@ -213,7 +269,7 @@ describe('the Claude Code hook', () => {
     // A link to the guard is the guard.
     const at = mkdtempSync(join(tmpdir(), 'echo-link-')), link = join(at, 'g.ts');
     try { symlinkSync(resolve('scripts/guards/guards.ts'), link); expect(call('Write', { file_path: link })).toEqual({ code: 2, why: expect.stringMatching(/it is the guard itself/) }); } finally { rmSync(at, { recursive: true, force: true }); }
-    expect([call('Edit', {}).code, call('Write', { file_path: 1 }).code]).toEqual([2, 2]); // no file to judge: refused
+    expect([call('Edit', {}).code, call('Write', { file_path: 1 }).code, call('Write', { file_path: '' }).code]).toEqual([2, 2, 2]); // no file to judge: refused
     for (const file_path of ['scripts/test/guards.test.ts', 'docs/adr/0031-industrial-guards.md', '.claude/settings.local.json', 'scripts/guards/ruleset.ts', resolve('apps/api/src/domain/mime.ts')])
       expect([file_path, call('Edit', { file_path })]).toEqual([file_path, { code: 0 }]);
   });
