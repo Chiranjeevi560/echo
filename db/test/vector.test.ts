@@ -36,33 +36,32 @@ describe('in-process vector search (fallback where pgvector is absent)', () => {
   });
 });
 
-// pgvector: required in CI (which installs postgresql-17-pgvector), skipped elsewhere when the extension is missing.
-let db: ReturnType<typeof startPg>, owner: pg.Pool, api: pg.Pool, available = false;
-beforeAll(async () => {
-  db = startPg(); await db.migrate(); owner = db.pool('owner'); api = db.pool('echo_api');
-  available = (await owner.query("SELECT 1 FROM pg_available_extensions WHERE name = 'vector'")).rowCount === 1;
-  if (!available && process.env.CI) throw new Error('CI must install postgresql-17-pgvector');
-  if (!available) return;
-  await db.migrateOptional(); // the order of db/migrations/optional/ORDER.json, the one list every runner reads
-  await owner.query(`INSERT INTO app.cultural_entities (domain, slug, canonical_url) SELECT 'MUSIC', 'v/' || g, 'https://open.spotify.com/track/v' || g FROM generate_series(1, ${N}) g`);
-  const ids = (await owner.query("SELECT entity_id FROM app.cultural_entities WHERE slug LIKE 'v/%' ORDER BY entity_id")).rows.map((r) => Number(r.entity_id));
-  for (let i = 0; i < N; i += 1000) {
-    const chunk = ids.slice(i, i + 1000);
-    await owner.query(`INSERT INTO app.entity_embeddings (entity_id, embedding, model) SELECT * FROM unnest($1::bigint[], $2::text[]::vector[], $3::text[])`,
-      [chunk, chunk.map((_, j) => `[${Array.from(row(i + j)).join(',')}]`), chunk.map(() => 'test')]);
-  }
-  await owner.query('ANALYZE app.entity_embeddings');
-}, 180_000);
-afterAll(async () => { await owner?.end(); await api?.end(); db?.stop(); });
-
 describe('the optional migrations', () => {
   it('the runner applies them in the one committed order, wherever it runs (pgvector or not)', async () => {
-    const applied: string[] = [];
-    await db.migrateOptional(async (f, sql) => { applied.push(f); expect(sql.length).toBeGreaterThan(0); });
+    const applied: string[] = [], pg = startPg(); // its own server: the one below cannot even start on a wrong order
+    try { await pg.migrateOptional(async (f, sql) => { applied.push(f); expect(sql.length).toBeGreaterThan(0); }); } finally { pg.stop(); }
     expect(applied).toEqual(['pgvector.sql', 'pgvector_definer_owner.sql', 'pgvector_definer_grants.sql']);
-  });
+  }, 60_000);
 });
 describe('pgvector HNSW', () => {
+  // pgvector: required in CI (which installs postgresql-17-pgvector), skipped elsewhere when the extension is missing.
+  let db: ReturnType<typeof startPg>, owner: pg.Pool, api: pg.Pool, available = false;
+  beforeAll(async () => {
+    db = startPg(); await db.migrate(); owner = db.pool('owner'); api = db.pool('echo_api');
+    available = (await owner.query("SELECT 1 FROM pg_available_extensions WHERE name = 'vector'")).rowCount === 1;
+    if (!available && process.env.CI) throw new Error('CI must install postgresql-17-pgvector');
+    if (!available) return;
+    await db.migrateOptional(); // the order of db/migrations/optional/ORDER.json, the one list every runner reads
+    await owner.query(`INSERT INTO app.cultural_entities (domain, slug, canonical_url) SELECT 'MUSIC', 'v/' || g, 'https://open.spotify.com/track/v' || g FROM generate_series(1, ${N}) g`);
+    const ids = (await owner.query("SELECT entity_id FROM app.cultural_entities WHERE slug LIKE 'v/%' ORDER BY entity_id")).rows.map((r) => Number(r.entity_id));
+    for (let i = 0; i < N; i += 1000) {
+      const chunk = ids.slice(i, i + 1000);
+      await owner.query(`INSERT INTO app.entity_embeddings (entity_id, embedding, model) SELECT * FROM unnest($1::bigint[], $2::text[]::vector[], $3::text[])`,
+        [chunk, chunk.map((_, j) => `[${Array.from(row(i + j)).join(',')}]`), chunk.map(() => 'test')]);
+    }
+    await owner.query('ANALYZE app.entity_embeddings');
+  }, 180_000);
+  afterAll(async () => { await owner?.end(); await api?.end(); db?.stop(); });
   it('finds at least 95% of the true 10 nearest through the index, as a signed-in person', async (ctx) => {
     if (!available) ctx.skip('pgvector is not installed here; CI installs it and fails without it');
     const ids = (await owner.query("SELECT entity_id FROM app.cultural_entities WHERE slug LIKE 'v/%' ORDER BY entity_id")).rows.map((r) => Number(r.entity_id));

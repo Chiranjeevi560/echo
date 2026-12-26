@@ -53,8 +53,8 @@ export function stopServer(data: string): boolean {
 /** Makes a fresh root. Roots stay flat in the system temp folder, because a Postgres socket path must fit in about
  *  103 bytes on macOS; when an outer runner's root is set, a link file in it names the new root, so the outer reap
  *  reaches it too. */
-export function newRoot(prefix = 'er-'): string {
-  const root = mkdtempSync(join(tmpdir(), prefix));
+export function newRoot(prefix = 'er-', dir = tmpdir()): string {
+  const root = mkdtempSync(join(dir, prefix));
   writeWhole(join(root, OWNER), JSON.stringify({ pid: process.pid, started: startedAt(process.pid) }));
   const outer = process.env[PG_ROOT_ENV];
   if (outer && existsSync(outer)) writeFileSync(join(outer, `${basename(root)}.root`), root);
@@ -100,7 +100,7 @@ export function reap(root: string, seen = new Set<string>()): { stopped: number;
     }
   };
   stopAll(root);
-  for (const e of readdirSync(root)) { if (RECORDS.has(e)) continue; rmSync(join(root, e), { recursive: true, force: true }); removed++; }
+  for (const e of readdirSync(root)) { if (RECORDS.has(e) || /^sweeper-\d+\.json$/.test(e)) continue; rmSync(join(root, e), { recursive: true, force: true }); removed++; }
   return { stopped, removed };
 }
 
@@ -111,18 +111,25 @@ const childStarts = new Map<number, string>();
 let guarded: string | null = null;
 const recordChildren = () => { if (guarded && existsSync(guarded)) writeWhole(join(guarded, KIDS), JSON.stringify([...children].map((pid) => ({ pid, started: childStarts.get(pid) ?? '' })))); };
 /** Runs a command without blocking the event loop, so a signal to the runner is handled at once rather than after
- *  the child finishes. Resolves with the exit status (null when killed) and, when asked, the captured output. */
-export function run(cmd: string, args: string[], opts: SpawnOptions & { capture?: boolean } = {}): Promise<{ status: number | null; out: string }> {
+ *  the child finishes. Resolves with the exit status (null when killed), the captured output when asked, and whether it
+ *  was stopped at `limitMs`. It is over when the command itself ends, not when its pipes close: a process it left behind
+ *  may hold those for ever (review of slice 7, S7-L2). */
+export function run(cmd: string, args: string[], { limitMs, ...opts }: SpawnOptions & { capture?: boolean; limitMs?: number } = {}): Promise<{ status: number | null; out: string; late: boolean }> {
   return new Promise((resolve) => {
     const c = spawn(cmd, args, { ...opts, detached: true, stdio: opts.capture ? ['ignore', 'pipe', 'pipe'] : 'ignore' });
-    let out = '';
+    let out = '', late = false;
+    const limit = limitMs === undefined ? undefined : setTimeout(() => { late = true; if (c.pid) stopGroup(c.pid); }, limitMs);
     c.stdout?.on('data', (d) => { out += d; });
     c.stderr?.on('data', (d) => { out += d; });
     if (c.pid) { children.add(c.pid); childStarts.set(c.pid, startedAt(c.pid)); recordChildren(); }
-    const done = () => { if (c.pid) { children.delete(c.pid); childStarts.delete(c.pid); recordChildren(); } };
+    const done = () => { clearTimeout(limit); if (c.pid) { children.delete(c.pid); childStarts.delete(c.pid); recordChildren(); } };
     // A test run that stops early leaves processes behind (an initdb half way): they go before anything is cleaned up.
-    c.on('close', (status) => { if (c.pid) stopGroup(c.pid); done(); resolve({ status, out }); });
-    c.on('error', () => { done(); resolve({ status: null, out }); });
+    c.on('exit', () => {
+      if (c.pid) stopGroup(c.pid);
+      setTimeout(() => { c.stdout?.destroy(); c.stderr?.destroy(); }, 2000).unref(); // held by one that left the group
+    });
+    c.on('close', (status) => { done(); resolve({ status, out, late }); });
+    c.on('error', () => { done(); resolve({ status: null, out, late }); });
   });
 }
 /** Stops every child group still running: SIGTERM first, then SIGKILL for any that do not go. */
@@ -159,7 +166,7 @@ export function restoreMutant(root: string): 'none' | 'restored' | 'clean' | 'ed
 /** Tests one mutant: journals and writes it, runs `check`, and always puts the file back. The mutation runner and the
  *  fixture of `reaper.test.ts` both go through this, so the kill tests exercise the runner's own path. A file edited
  *  during the check is not overwritten: the run stops and the journal keeps the original. */
-export async function tryMutant(root: string, file: string, original: string, mutant: string, check: () => Promise<boolean>): Promise<boolean> {
+export async function tryMutant<T>(root: string, file: string, original: string, mutant: string, check: () => Promise<T>): Promise<T> {
   try {
     writeMutant(root, file, original, mutant);
     return await check();
@@ -168,6 +175,19 @@ export async function tryMutant(root: string, file: string, original: string, mu
   }
 }
 
+let myStart: string | undefined;
+/** Takes a leftover root for this process to sweep, and returns its claim; null when another has it. Two runners that start
+ *  together would otherwise delete under each other's feet (recheck of slice 7, nit 4). A claim whose sweeper died is never
+ *  deleted: the next number is taken instead, and the system lets only one process create each file. */
+export function claim(root: string): string | null {
+  const me = JSON.stringify({ pid: process.pid, started: (myStart ??= startedAt(process.pid)) });
+  for (let n = 0; ; n++) {
+    const file = join(root, `sweeper-${n}.json`);
+    try { writeFileSync(file, me, { flag: 'wx' }); return file; } catch { /* taken, or the root is gone */ }
+    const by = readJson<{ pid: number; started: string }>(file);
+    if (!by || same(by)) return null;
+  }
+}
 /** Repairs what runners that were killed outright left behind: for every root in `dir` whose owner is gone, stops the
  *  children it recorded (only if still the same processes), restores its mutant, stops its servers and removes it.
  *  A root whose file was edited since is kept, with its journal, and named in `kept`. Live runners, and roots a live
@@ -182,13 +202,18 @@ export function sweepStale(dir = tmpdir()): { swept: string[]; restored: string[
   for (const root of roots) {
     const owner = ownerOf(root);
     if (!owner || same(owner) || linked.has(root)) continue;
+    const mine = claim(root);
+    if (!mine) continue;
     stopKids(root);
     const journal = readJson<Journal>(join(root, JOURNAL));
     const r = restoreMutant(root);
     if (r === 'restored') out.restored.push(journal!.file);
     reap(root);
-    if (r === 'edited') { out.kept.push(root); continue; }
-    rmSync(root, { recursive: true, force: true });
+    if (r === 'edited') { rmSync(mine, { force: true }); out.kept.push(root); continue; }
+    // Out of the sweep's sight in one step: a root half deleted has lost its claims, so another sweeper would take it.
+    const gone = join(dir, `gone-${basename(root)}`);
+    renameSync(root, gone);
+    rmSync(gone, { recursive: true, force: true });
     out.swept.push(root);
   }
   if (out.restored.length || out.kept.length) {

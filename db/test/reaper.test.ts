@@ -3,9 +3,9 @@
 // Each case cleans up after itself even when the cleanup code under test is broken (the mutation runner breaks it on
 // purpose), so a mutated run cannot leak either.
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { newRoot, ours, reap, run, stopServer, sweepStale } from './reaper.ts';
 
@@ -14,7 +14,7 @@ const gone = async (pid: number) => { for (let i = 0; i < 200 && alive(pid); i++
 const kill = (pid?: number) => { if (pid && alive(pid)) try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ } };
 /** Starts a node script and resolves with its first JSON line, plus a promise of how it ends. */
 function start(args: string[], env: NodeJS.ProcessEnv = {}) {
-  const c = spawn('node', args, { env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const c = spawn('node', ['--import', new URL('./fixtures/with-parent.ts', import.meta.url).href, ...args], { env: { ...process.env, ECHO_PARENT_PID: String(process.pid), ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
   let out = '';
   const ended = new Promise<{ code: number | null }>((r) => c.on('close', (code) => r({ code })));
   const ready = new Promise<Record<string, number | string>>((resolve, reject) => {
@@ -23,6 +23,11 @@ function start(args: string[], env: NodeJS.ProcessEnv = {}) {
   });
   return { c, ready, ended };
 }
+
+/** A private temp folder for a runner a test starts. Each runner sweeps its temp folder first: in the machine's own one, a
+ *  broken sweep would stop the mutation runner that is judging it and put the file back, and every test would then pass
+ *  on the unbroken code (CI run 50602266178). It is short, because a Postgres socket path must fit in about 103 bytes. */
+const privateTemp = () => mkdtempSync('/tmp/ert-');
 
 describe('test Postgres cleanup', () => {
   it('reap stops a server whose owning process was killed, and removes its folder', async () => {
@@ -58,6 +63,12 @@ describe('test Postgres cleanup', () => {
       expect([status, alive(pid)]).toEqual([3, false]);
     } finally { kill(pid); rmSync(root, { recursive: true, force: true }); }
   }, 30_000);
+  it('a command is over when it ends, though a process it left holds its output open; and it is stopped at its limit (S7-L2, S7-L9)', async () => {
+    const began = performance.now();
+    expect(await run('sh', ['-c', 'sleep 40 & echo done'], { capture: true })).toEqual({ status: 0, out: 'done\n', late: false });
+    expect(await run('sleep', ['40'], { limitMs: 200 })).toEqual({ status: null, out: '', late: true });
+    expect(performance.now() - began).toBeLessThan(20_000);
+  }, 60_000);
   it('reap stops the children an inner runner left before it deletes their folder, and no process that only has a child\'s old number', async () => {
     const outer = newRoot(), inner = newRoot(), other = spawn('sleep', ['30'], { detached: true });
     const c = spawn('sh', ['-c', 'while :; do mkdir -p "$INNER/echopg-x/d"; date > "$INNER/echopg-x/d/f$(date +%s)$$"; rm -f "$INNER/echopg-x/d/"*; date > "$INNER/echopg-x/d/f"; done'], { detached: true, stdio: 'ignore', env: { ...process.env, INNER: inner } });
@@ -69,6 +80,16 @@ describe('test Postgres cleanup', () => {
       reap(outer);
       expect([await gone(c.pid!), alive(other.pid!), existsSync(inner)]).toEqual([true, true, false]);
     } finally { kill(c.pid); kill(other.pid); for (const r of [inner, outer]) rmSync(r, { recursive: true, force: true }); }
+  }, 30_000);
+  it('a helper ends when the process that started it is gone, even one gone before the helper could look (R-L5)', async () => {
+    const helper = new URL('./fixtures/with-parent.ts', import.meta.url).href, idle = 'setInterval(() => {}, 1000)';
+    const asked = (end: string) => Number(spawnSync('sh', ['-c', `ECHO_PARENT_PID=$$ node --import "$HELPER" -e "${idle}" >/dev/null 2>&1 & echo $!; ${end}`], { encoding: 'utf8', env: { ...process.env, HELPER: helper } }).stdout);
+    const pids = [asked('exit 0'), asked('sleep 1')]; // the parent is gone at once; the parent is gone a little later
+    const mine = spawn('node', ['--import', helper, '-e', idle], { stdio: 'ignore', env: { ...process.env, ECHO_PARENT_PID: String(process.pid) } });
+    try {
+      expect(await Promise.all(pids.map(gone))).toEqual([true, true]);
+      expect(alive(mine.pid!)).toBe(true); // while its parent lives, so does it
+    } finally { [...pids, mine.pid].forEach((p) => { kill(p); }); }
   }, 30_000);
   it('reap never signals a process that does not serve the named data folder', () => {
     const root = newRoot();
@@ -84,10 +105,10 @@ describe('test Postgres cleanup', () => {
   const cases: [string, NodeJS.Signals | null, number][] = [['exit', null, 0], ['throw', null, 1], ['SIGINT', 'SIGINT', 130], ['SIGTERM', 'SIGTERM', 143], ['SIGHUP', 'SIGHUP', 129]];
   for (const [mode, signal, code] of cases) {
     it(`a guarded runner that ends by ${mode} restores the file and leaves no server, child or folder`, async () => {
-      const outer = newRoot();
+      const base = privateTemp(), outer = newRoot('er-', base);
       const file = join(outer, 'mutated.txt');
       let ids: { root: string; pid: number; childPid: number; dir: string } | undefined;
-      const s = start([new URL('./fixtures/guarded.ts', import.meta.url).pathname, mode, file], { ECHO_PG_ROOT: outer });
+      const s = start([new URL('./fixtures/guarded.ts', import.meta.url).pathname, mode, file], { ECHO_PG_ROOT: outer, TMPDIR: base });
       try {
         ids = await s.ready as typeof ids & object;
         expect(existsSync(join(outer, `${ids.root.split('/').at(-1)}.root`))).toBe(true);
@@ -101,7 +122,7 @@ describe('test Postgres cleanup', () => {
       } finally {
         s.c.kill('SIGKILL'); kill(ids?.childPid);
         if (ids) { stopServer(join(ids.dir, 'd')); rmSync(ids.dir, { recursive: true, force: true }); }
-        reap(outer); rmSync(outer, { recursive: true, force: true });
+        reap(outer); rmSync(base, { recursive: true, force: true });
       }
     }, 60_000);
   }
@@ -109,16 +130,16 @@ describe('test Postgres cleanup', () => {
 
 describe('nested runners', () => {
   it('an outer reap stops the server of an inner runner that was killed outright', async () => {
-    const outer = newRoot();
+    const base = privateTemp(), outer = newRoot('er-', base);
     const file = join(outer, 'mutated.txt');
     let ids: { root: string; pid: number; childPid: number; dir: string } | undefined;
-    const s = start([new URL('./fixtures/guarded.ts', import.meta.url).pathname, 'wait', file], { ECHO_PG_ROOT: outer });
+    const s = start([new URL('./fixtures/guarded.ts', import.meta.url).pathname, 'wait', file], { ECHO_PG_ROOT: outer, TMPDIR: base });
     try {
       ids = await s.ready as typeof ids & object;
       s.c.kill('SIGKILL'); // the inner runner gets no chance to clean up
       await s.ended;
       // A sweep leaves it to the live outer runner that links to it.
-      expect(sweepStale().swept).not.toContain(ids.root);
+      expect(sweepStale(base)).toEqual({ swept: [], restored: [], kept: [] });
       expect(alive(ids.pid) && existsSync(ids.root)).toBe(true);
       expect(reap(outer).stopped).toBe(1);
       expect(await gone(ids.pid)).toBe(true);
@@ -126,19 +147,19 @@ describe('nested runners', () => {
     } finally {
       s.c.kill('SIGKILL'); kill(ids?.childPid);
       if (ids) { stopServer(join(ids.dir, 'd')); rmSync(ids.dir, { recursive: true, force: true }); }
-      reap(outer); rmSync(outer, { recursive: true, force: true });
+      reap(outer); rmSync(base, { recursive: true, force: true });
     }
   }, 60_000);
 });
 
 /* A hard kill (SIGKILL, the OOM killer, a power cut) runs no handler (review of Wave 5A slices 1 to 3, M4). Each case
    runs its runners in a private temp folder (TMPDIR), so a sweep started by another suite on this machine never sees
-   them; it is short, because a Postgres socket path must fit in about 103 bytes. */
+   them. */
 describe('a runner killed outright', () => {
   const GUARDED = new URL('./fixtures/guarded.ts', import.meta.url).pathname;
   /** A guarded runner in its own temp folder, not linked to any outer root, so only a sweep can clean up after it. */
   const lone = (base: string, mode: string, file: string) => start([GUARDED, mode, file], { TMPDIR: base, ECHO_PG_ROOT: '' });
-  const setUp = () => { const base = mkdtempSync('/tmp/ert-'); return { base, file: join(base, 'mutated.txt') }; };
+  const setUp = () => { const base = privateTemp(); return { base, file: join(base, 'mutated.txt') }; };
   const tearDown = (base: string, ids?: { pid: number; childPid: number; dir: string }) => {
     kill(ids?.childPid);
     if (ids) { stopServer(join(ids.dir, 'd')); rmSync(ids.dir, { recursive: true, force: true }); }
@@ -235,6 +256,50 @@ describe('a runner killed outright', () => {
       expect(readFileSync(file, 'utf8')).toBe('original');
     } finally { rmSync(base, { recursive: true, force: true }); }
   });
+});
+
+describe('two sweeps at once (recheck of slice 7, nit 4)', () => {
+  it('a root another live runner is sweeping is left to it; one whose sweeper is gone too is taken over', () => {
+    const base = mkdtempSync(join(tmpdir(), 'er-base-')), root = mkdtempSync(join(base, 'er-')), claim = join(root, 'sweeper-0.json');
+    const started = spawnSync('ps', ['-o', 'lstart=', '-p', String(process.pid)], { encoding: 'utf8' }).stdout.trim();
+    try {
+      writeFileSync(join(root, 'owner.json'), JSON.stringify({ pid: 999_999, started: 'x' })); mkdirSync(join(root, 'echopg-x'));
+      writeFileSync(claim, JSON.stringify({ pid: process.pid, started }));
+      expect([sweepStale(base).swept, existsSync(join(root, 'echopg-x'))]).toEqual([[], true]);
+      writeFileSync(claim, JSON.stringify({ pid: 999_999, started: 'x' }));
+      expect([sweepStale(base).swept, existsSync(root)]).toEqual([[root], false]);
+    } finally { rmSync(base, { recursive: true, force: true }); }
+  });
+  it('a swept root is out of sight before its deletion starts: one that stops half way leaves nothing to take', () => {
+    const base = mkdtempSync(join(tmpdir(), 'er-base-')), root = mkdtempSync(join(base, 'er-')), stuck = join(root, 'sweeper-99.json');
+    try {
+      writeFileSync(join(root, 'owner.json'), JSON.stringify({ pid: 999_999, started: 'x' }));
+      mkdirSync(stuck); writeFileSync(join(stuck, 'x'), ''); chmodSync(stuck, 0o500); // its file cannot be deleted
+      expect(() => sweepStale(base)).toThrow();
+      expect(readdirSync(base).filter((e) => e.startsWith('er-'))).toEqual([]);
+    } finally { for (const d of [root, join(base, `gone-${basename(root)}`)]) if (existsSync(d)) chmodSync(join(d, 'sweeper-99.json'), 0o700); rmSync(base, { recursive: true, force: true }); }
+  });
+  it('runners that all find a dead sweeper take its root over once', async () => {
+    const base = mkdtempSync(join(tmpdir(), 'er-base-')), roots = Array.from({ length: 30 }, () => mkdtempSync(join(base, 'er-')));
+    const script = `const { claim } = await import(process.env.REAPER); while (Date.now() < Number(process.env.AT)); console.log(JSON.stringify({ got: JSON.parse(process.env.ROOTS).filter((r) => claim(r)) })); setTimeout(() => {}, 4000);`; // all stay alive until the last has answered
+    try {
+      for (const r of roots) writeFileSync(join(r, 'sweeper-0.json'), JSON.stringify({ pid: 999_999, started: 'x' }));
+      const at = String(Date.now() + 1500), all = Array.from({ length: 4 }, () => start(['--input-type=module', '-e', script], { AT: at, REAPER: new URL('./reaper.ts', import.meta.url).href, ROOTS: JSON.stringify(roots) }));
+      const got = (await Promise.all(all.map((s) => s.ready))).flatMap((r) => r.got as unknown as string[]);
+      expect(got.sort()).toEqual(roots.sort());
+      expect(roots.filter((r) => !readFileSync(join(r, 'sweeper-0.json'), 'utf8').includes('999999'))).toEqual([]); // a dead sweeper's claim is passed over, never deleted
+    } finally { rmSync(base, { recursive: true, force: true }); }
+  }, 30_000);
+  it('runners that start together sweep each leftover root once, and none of them fails', async () => {
+    const base = mkdtempSync(join(tmpdir(), 'er-base-')), roots = Array.from({ length: 150 }, () => mkdtempSync(join(base, 'er-')));
+    const script = `const { sweepStale } = await import(process.env.REAPER); while (Date.now() < Number(process.env.AT)); console.log(JSON.stringify(sweepStale(process.env.BASE)));`;
+    try {
+      for (const r of roots) { writeFileSync(join(r, 'owner.json'), JSON.stringify({ pid: 999_999, started: 'x' })); for (let i = 0; i < 3; i++) mkdirSync(join(r, `echopg-${i}`, 'd'), { recursive: true }); }
+      const at = String(Date.now() + 1500), all = Array.from({ length: 4 }, () => start(['--input-type=module', '-e', script], { AT: at, REAPER: new URL('./reaper.ts', import.meta.url).href, BASE: base }));
+      const swept = (await Promise.all(all.map((s) => s.ready))).flatMap((r) => r.swept as unknown as string[]);
+      expect(swept.sort()).toEqual(roots.sort());
+    } finally { rmSync(base, { recursive: true, force: true }); }
+  }, 30_000);
 });
 
 describe('roots that are not ours (Claude Security candidates 17, 18 and 44)', () => {

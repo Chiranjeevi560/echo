@@ -1,6 +1,7 @@
 /* The confirmed candidates of the Claude Security scan of 2026-12-13 that live in the API. Each test was seen to fail on
    the code before the fix; the verdicts are in docs/reviews/claude-security-triage.md. */
 import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { request, ServerResponse } from 'node:http';
 import { connect } from 'node:net';
 import fc from 'fast-check';
@@ -13,6 +14,7 @@ import { turns } from '../src/domain/turns.ts';
 import { securityEvent } from '../src/domain/securityEvents.ts';
 import { kmsDecision, localKms } from '../src/infrastructure/adapters/kms/localKms.ts';
 import { pgDatabase } from '../src/infrastructure/adapters/postgres/database.ts';
+import { mostlyRefused, refusedPushes } from '../src/domain/refusedPushes.ts';
 import { startWorker } from '../src/infrastructure/adapters/postgres/worker.ts';
 import { expoPush } from '../src/infrastructure/adapters/push/expoPush.ts';
 import { hash, type Options } from '../src/infrastructure/http/context.ts';
@@ -73,6 +75,8 @@ describe('2: forwarding headers count only from a listed proxy', () => {
     const get = (xff: string) => call(s, 'GET', '/v1/auth/methods', { headers: { 'x-forwarded-for': xff } });
     expect((await get('1.1.1.1, 203.0.113.50, 10.1.2.3')).statusCode).toBe(200);
     expect((await get('2.2.2.2, 203.0.113.50, 10.1.2.3')).statusCode).toBe(429);
+    // Another client behind the same proxies has its own allowance: the second proxy is believed, not counted as the client.
+    expect((await get('203.0.113.51, 10.1.2.3')).statusCode).toBe(200);
     await s.close();
   });
 });
@@ -128,6 +132,20 @@ describe('6, 7, 10, 28 and 33: what the security log says happened', () => {
       expect(await rows(id)).toEqual([{ event_type: 'SIGN_IN_FAILED', status: 401, named: false }]);
     } finally { await hold.query('ROLLBACK'); hold.release(); await s.close(); }
   });
+  it('10: a client that hangs up while its answer is being sent is logged then, once', async () => {
+    const s = server(), id = `late-${randomUUID()}`;
+    let reached: () => void = () => undefined, go: () => void = () => undefined;
+    const decided = new Promise<void>((r) => { reached = r; }), held = new Promise<void>((r) => { go = r; });
+    s.addHook('onSend', async () => { reached(); await held; }); // after the log's own hook: the status is known by now
+    await s.listen({ port: 0, host: '127.0.0.1' });
+    const body = JSON.stringify({ handle: 'no_one_here', code: 'AAAA-AAAA-AAAA-AAAA' });
+    const req = request({ port: (s.server.address() as { port: number }).port, host: '127.0.0.1', method: 'POST', path: '/v1/auth/recovery/use', headers: { origin: ORIGIN, 'content-type': 'application/json', 'content-length': Buffer.byteLength(body), 'x-request-id': id } });
+    req.on('error', () => undefined); req.end(body);
+    try { await decided; req.destroy(); expect(await until(async () => (await rows(id)).length > 0)).toBe(true); } finally { go(); }
+    await pause(100);
+    expect(await rows(id)).toEqual([{ event_type: 'SIGN_IN_FAILED', status: 401, named: false }]);
+    await s.close();
+  });
   it('28: a replayed answer is not a second event', async () => {
     const u = await user(), key = { 'idempotency-key': `replay-${randomUUID()}` };
     const first = await call(app, 'POST', '/v1/auth/logout', { ck: u.ck, headers: key });
@@ -137,6 +155,15 @@ describe('6, 7, 10, 28 and 33: what the security log says happened', () => {
     const gone = [await call(app, 'DELETE', `/v1/devices/${device}`, { ck: v.ck, headers: key }), await call(app, 'DELETE', `/v1/devices/${device}`, { ck: v.ck, headers: key })];
     expect(gone.map((r) => [r.statusCode, r.headers['idempotent-replayed']])).toEqual([[200, undefined], [200, 'true']]);
     expect([(await rows(gone[0]!.headers['x-request-id'])).length, (await rows(gone[1]!.headers['x-request-id'])).length]).toEqual([1, 0]);
+  });
+  it('33: the way back from the provider, when another site sends it until its limit, is refused and not logged as the person', async () => {
+    const base = 'http://localhost:9', u = await user(), s = server({ limits: { ...ROOMY, auth: [1, 3600] }, oauth: { issuer: base, clientId: 'client', authorizationEndpoint: base, tokenEndpoint: base, jwksUri: base } });
+    const back = () => call(s, 'GET', '/v1/auth/oauth/callback?code=x&state=y', { ck: u.ck, headers: { 'sec-fetch-site': 'cross-site', 'x-forwarded-for': '203.0.113.75' } });
+    await back(); const r = await back();
+    expect(r.statusCode).toBe(429);
+    await s.securityLog.idle();
+    expect(await rows(r.headers['x-request-id'])).toEqual([{ event_type: 'RATE_LIMITED', status: 429, named: false }]);
+    await s.close();
   });
   it('33: what another site makes a browser do is refused, and is neither logged nor counted as the person', async () => {
     const u = await user(), s = server({ limits: { ...ROOMY, read: [2, 3600], write: [2, 3600] } });
@@ -149,7 +176,7 @@ describe('6, 7, 10, 28 and 33: what the security log says happened', () => {
     expect((await owner.query("SELECT count(*)::int n FROM app.security_events WHERE event_type = 'BAD_ORIGIN' AND subject IS NOT NULL")).rows[0].n).toBe(0);
     await call(s, 'GET', '/v1/me', { ck: u.ck, headers: cross }); await call(s, 'GET', '/v1/me', { ck: u.ck, headers: cross });
     for (const site of ['same-origin', 'none']) expect((await call(s, 'GET', '/v1/me', { ck: u.ck, headers: { 'sec-fetch-site': site } })).statusCode).toBe(200);
-    expect((await call(s, 'GET', '/v1/auth/methods', { ck: u.ck, headers: { 'sec-fetch-site': 'cross-site', 'x-forwarded-for': '203.0.113.72' } })).statusCode).toBe(200); // public: the sign-in provider's way back
+    expect((await call(s, 'GET', '/v1/auth/methods', { ck: u.ck, headers: { 'sec-fetch-site': 'cross-site', 'x-forwarded-for': '203.0.113.72' } })).statusCode).toBe(200);  // public, and needs no session
     await s.close();
   });
 });
@@ -162,6 +189,14 @@ describe('9, 12, 20 and 31: live threads', () => {
       expect(most).toBe(Math.min(n, jobs.length)); expect(began).toEqual(jobs.map((_, i) => i));
       expect(all.map((r) => r.status)).toEqual(jobs.map((j) => (j.bad ? 'rejected' : 'fulfilled')));
     }), { numRuns: 60 });
+  });
+  it('9: a turn given to the one who waited is not also given to one who comes later', async () => {
+    const turn = turns(1); let now = 0, most = 0;
+    const work = () => turn(async () => { most = Math.max(most, ++now); await pause(10); now--; });
+    const first = work(), second = work();
+    await first;
+    await Promise.all([second, work(), work()]);
+    expect(most).toBe(1);
   });
   const thread = async () => {
     const a = await user(), b = await user();
@@ -198,13 +233,40 @@ describe('9, 12, 20 and 31: live threads', () => {
     for (const x of all) x.close();
     await s.close(); await small.end();
   });
+  it('9: a stream that ended gives its place to the next', async () => {
+    const t = await thread(), { s, port } = await live({ maxStreams: 1 });
+    const x = await open(port, t.a, t.id);
+    expect([x.status, (await open(port, t.b, t.id)).status]).toEqual([200, 429]);
+    x.close();
+    let next = await open(port, t.b, t.id);
+    for (let i = 0; i < 100 && next.status === 429; i++) { await pause(20); next = await open(port, t.b, t.id); }
+    expect(next.status).toBe(200);
+    next.close(); await s.close();
+  });
+  it('20: a stream whose socket fails ends, and the server goes on; one that will not close is cut off', async () => {
+    const t = await thread(), { s, port } = await live({ streamBeatMs: 50, streamCutMs: 100 }), answers: ServerResponse[] = [];
+    s.server.on('request', (_q, r: ServerResponse) => { answers.push(r); });
+    const x = await open(port, t.a, t.id);
+    answers[0]!.emit('error', new Error('EPIPE')); // with no one listening for it, this would end the process
+    expect(await until(() => x.ended())).toBe(true);
+    const y = await open(port, t.b, t.id), stuck = answers[1]!;
+    stuck.end = () => stuck; // a client that takes nothing more: the end never goes out
+    await owner.query('DELETE FROM app.sessions WHERE token_hash = $1', [hash(t.b.ck)]);
+    expect(await until(() => stuck.destroyed)).toBe(true);
+    expect(await until(() => y.ended())).toBe(true);
+    expect((await call(s, 'GET', '/v1/me', { ck: t.a.ck })).statusCode).toBe(200);
+    await s.close();
+  });
   it('12: each message reaches a listener once, however often the shared connection was used before', async () => {
     const one = db.pool('echo_api', 1), d = pgDatabase(one), got: string[] = [];
     for (let i = 0; i < 4; i++) { const stop = new AbortController(), done = d.listen('thread_messages', () => undefined, stop.signal); await pause(50); stop.abort(); await done; }
     const stop = new AbortController(), done = d.listen('thread_messages', (p) => { got.push(p); }, stop.signal);
     await pause(50); await owner.query("SELECT pg_notify('thread_messages', 'once')"); await until(() => got.length > 0); await pause(100);
     expect(got).toEqual(['once']);
-    stop.abort(); await done; await one.end();
+    stop.abort(); await done;
+    const c = await one.connect(); // the same connection, as it went back to the pool: no visit left a listener on it
+    expect(c.listenerCount('notification')).toBe(0);
+    c.release(); await one.end();
   });
   it('12: a lost connection ends the wait with its error, and the next listener gets a new one', async () => {
     const one = db.pool('echo_api', 2), d = pgDatabase(one), stop = new AbortController(), got: string[] = [];
@@ -216,6 +278,19 @@ describe('9, 12, 20 and 31: live threads', () => {
     await pause(100); await owner.query("SELECT pg_notify('thread_messages', 'back')");
     expect(await until(() => got.length > 0)).toBe(true);
     stop.abort(); await again; await one.end();
+  });
+  it('12: one that comes in the moment the connection is lost gets a new one, not the dead one', async () => {
+    const two = db.pool('echo_api', 2), d = pgDatabase(two), stop = new AbortController(), got: string[] = [];
+    let late: Promise<string> | undefined;
+    // Asked before any listener has heard of the loss: nextTick runs ahead of their promises.
+    two.on('connect', (c) => c.on('error', () => { process.nextTick(() => { late ??= d.listen('thread_messages', (p) => { got.push(p); }, stop.signal).then(() => 'ended', () => 'failed'); }); }));
+    const first = d.listen('thread_messages', () => undefined, stop.signal).then(() => 'ended', () => 'failed');
+    await pause(100);
+    await owner.query("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE query LIKE 'LISTEN%' AND usename = 'echo_api'");
+    expect(await first).toBe('failed');
+    for (let i = 0; i < 50 && !got.length; i++) { await owner.query("SELECT pg_notify('thread_messages', 'new')"); await pause(20); }
+    expect(got[0]).toBe('new');
+    stop.abort(); expect(await late).toBe('ended'); await two.end();
   });
   it('20: nothing is written to a stream after it ended, though its read was still running', async () => {
     const t = await thread(), { s, port } = await live({});
@@ -264,23 +339,78 @@ describe('9, 12, 20 and 31: live threads', () => {
 });
 
 describe('11 and 15: the worker\'s stages do not wait for one another', () => {
-  it('a push service that hangs holds back neither the next jobs nor detection, and ticks never overlap', async () => {
-    await owner.query('UPDATE app.outbox_events SET delivered_at = now() WHERE delivered_at IS NULL');
+  const phone = async (b: U, name: string) => {
+    const sid = (await owner.query("INSERT INTO app.sessions (token_hash, user_id, expires_at, kind) VALUES (sha256($2::bytea), $1, now() + interval '1 day', 'MOBILE') RETURNING session_id", [b.id, Buffer.from(name)])).rows[0].session_id;
+    await owner.query("INSERT INTO app.push_tokens (token, user_id, platform, session_id) VALUES ($3, $1, 'ios', $2)", [b.id, sid, `ExponentPushToken[${name}]`]);
+  };
+  const card = (a: U, n = 1) => owner.query("INSERT INTO app.outbox_events (topic, user_id, payload) SELECT 'CARD_PUBLISHED', $1, '{\"entity_id\": 1}' FROM generate_series(1, $2::int)", [a.id, n]);
+  const quiet = async () => { await owner.query('UPDATE app.outbox_events SET delivered_at = now() WHERE delivered_at IS NULL'); await owner.query("UPDATE app.jobs SET next_run = now() + interval '1 day'"); };
+  const ROTA = { start: '2026-11-30', handoverHourIst: 10, people: [{ id: 'asha', role: 'x' }] };
+  it('a stage that fails stops neither the next one nor the next tick', async () => {
+    await quiet();
     const order: string[] = [], errors: string[] = [];
-    const broken = { query: pool.query.bind(pool), connect: pool.connect.bind(pool) } as unknown as pg.Pool;
-    await owner.query("UPDATE app.jobs SET next_run = now() + interval '1 day'");
     await owner.query("UPDATE app.security_detection SET detected_to = clock_timestamp() - interval '40 minutes'");
-    const w = startWorker(broken, { info: () => undefined, error: (o) => { errors.push(String((o as { stage?: string }).stage)); } }, 40,
+    const a = await user(), b = await user(); await friends(a, b); await phone(b, 'workerxxxxxx'); await card(a);
+    const w = startWorker(pool, { info: () => undefined, error: (o) => { errors.push(String((o as { stage?: string }).stage)); } }, 40,
       { send: async (ms) => { order.push('push'); return ms.map(() => ({ ok: true as const })); } },
-      { pager: { page: async (p) => { order.push(p.rule); throw new Error('pager down'); } }, rota: { start: '2026-11-30', handoverHourIst: 10, people: [{ id: 'asha', role: 'x' }] } });
-    const a = await user(), b = await user(); await friends(a, b);
-    const sid = (await owner.query("INSERT INTO app.sessions (token_hash, user_id, expires_at, kind) VALUES (sha256('w'), $1, now() + interval '1 day', 'MOBILE') RETURNING session_id", [b.id])).rows[0].session_id;
-    await owner.query("INSERT INTO app.push_tokens (token, user_id, platform, session_id) VALUES ('ExponentPushToken[workerxxxxxx]', $1, 'ios', $2)", [b.id, sid]);
-    await owner.query("INSERT INTO app.outbox_events (topic, user_id, payload) VALUES ('CARD_PUBLISHED', $1, '{\"entity_id\": 1}')", [a.id]);
+      { pager: { page: async (p) => { order.push(p.rule); throw new Error('pager down'); } }, rota: ROTA });
     expect(await until(() => order.includes('push'))).toBe(true); // the failing pager did not stop it
     await w.stop();
     expect(order[0]).toBe('DETECTION_LAG');
     expect(errors).toContain('detection');
+  });
+  it('a tick that is still running when the next is due is left to finish: ticks never overlap', async () => {
+    await quiet();
+    const a = await user(), b = await user(); await friends(a, b); await phone(b, 'slowpushxxxx'); await card(a);
+    let sends = 0, free: () => void = () => undefined;
+    const held = new Promise<void>((r) => { free = r; });
+    const w = startWorker(pool, undefined, 20, { send: async (ms) => { sends++; await held; return ms.map(() => ({ ok: true as const })); } });
+    try {
+      expect(await until(() => sends === 1)).toBe(true);
+      await pause(200); // the pass's other lanes have found nothing and ended
+      await card(a); await pause(400); // twenty ticks' time: an overlapping one would send this now
+      expect(sends).toBe(1);
+    } finally { free(); }
+    expect(await until(() => sends === 2)).toBe(true);
+    await w.stop();
+  });
+  it('when most pushes are refused the person on call is paged, once, and one refusal alone is not an outage (S7-L3)', async () => {
+    await quiet();
+    const pages: { rule: string; count: number; summary: string; runbook: string; onCall: string }[] = [], a = await user(), b = await user(); await friends(a, b); await phone(b, 'refusedxxxxx');
+    let sent = 0;
+    let down = true; // the pager fails once: the page is sent again at the next pass
+    const w = startWorker(pool, undefined, 30, { send: async (ms) => { sent += ms.length; return ms.map(() => ({ ok: false as const, reason: 'REFUSED' as const })); } }, { pager: { page: async (p) => { if (p.rule === 'PUSH_REFUSED' && down) { down = false; throw new Error('pager down'); } pages.push(p); } }, rota: ROTA });
+    const push = () => pages.filter((p) => p.rule === 'PUSH_REFUSED');
+    await card(a); expect(await until(() => sent === 1)).toBe(true); await pause(100);
+    expect(push()).toEqual([]);
+    const c = await owner.connect(); // all six in one pass
+    try { await c.query('BEGIN'); await c.query("INSERT INTO app.outbox_events (topic, user_id, payload) SELECT 'CARD_PUBLISHED', $1, '{\"entity_id\": 1}' FROM generate_series(1, 6)", [a.id]); await c.query('COMMIT'); } finally { c.release(); }
+    expect(await until(() => push().length > 0)).toBe(true);
+    await card(a, 6); expect(await until(() => sent === 13)).toBe(true); await pause(100);
+    expect(push().map((p) => [p.count, p.onCall, p.summary, p.runbook])).toEqual([[7, 'asha', 'the push service refused 7 of 7 notifications; they are not tried again', 'docs/runbooks/push-refused.md']]); // the second try says all that was refused by then
+    expect(existsSync(push()[0]!.runbook)).toBe(true);
+    await w.stop();
+    expect([{ answered: 10, refused: 5 }, { answered: 11, refused: 5 }, { answered: 4, refused: 4 }].map(mostlyRefused)).toEqual([true, false, false]);
+  });
+  it('refusals a few at a time are an outage too; it is paged once a window, again if the page failed, and old successes do not hide it (S7-L3)', () => {
+    const from = new Date(0), later = new Date(60_000), one = { answered: 1, refused: 1 }, none = { answered: 0, refused: 0 }, all = { answered: 6, refused: 6 };
+    const slow = refusedPushes();
+    expect([0, 1, 2, 3].map((i) => slow.add(one, i ? later : from, i * 60_000))).toEqual([null, null, null, null]);
+    expect(slow.add(one, later, 240_000)).toEqual({ answered: 5, refused: 5, from });
+    expect(slow.add(none, later, 300_000)).toEqual({ answered: 5, refused: 5, from }); // the page failed: it is still owed
+    slow.paged(300_000);
+    expect(slow.add(all, later, 360_000)).toBeNull(); // the same outage
+    // A window is fifteen minutes.
+    expect(slow.add(none, later, 1_199_999)).toBeNull();
+    expect(slow.add(none, later, 1_200_000)).toEqual({ ...all, from: later }); // what was refused since the last page
+    const busy = refusedPushes();
+    expect(busy.add({ answered: 1000, refused: 0 }, from, 0)).toBeNull();
+    expect(busy.add(all, later, 60_000)).toEqual({ ...all, from: later }); // one bad pass is enough, whatever went before
+    expect(busy.add({ answered: 100, refused: 0 }, later, 120_000)).toEqual({ ...all, from: later }); // and still owed after a page that failed
+    const after = refusedPushes();
+    after.add({ answered: 1000, refused: 0 }, from, 0);
+    for (let i = 0; i < 4; i++) expect(after.add(one, later, 900_000 + i)).toBeNull();
+    expect(after.add(one, later, 900_004)).toEqual({ answered: 5, refused: 5, from: later });
   });
 });
 
@@ -339,6 +469,7 @@ describe('24, 27, 30, 34, 45 and 46', () => {
     const stub = Fastify(), asked: number[] = [];
     stub.post('/push', async (req, rep) => {
       const ms = req.body as { to: string }[]; asked.push(ms.length);
+      if (ms.some((m) => m.to.includes('big'))) return { data: ms.map(() => ({ status: 'error', details: { error: 'MessageTooBig' } })) };
       if (ms.some((m) => m.to.includes('poison'))) return rep.code(400).send({ errors: [{ code: 'VALIDATION_ERROR' }] });
       return { data: ms.map(() => ({ status: 'ok' })) };
     });
@@ -351,6 +482,7 @@ describe('24, 27, 30, 34, 45 and 46', () => {
     const all = await send(() => true); // every message refused: the cost stays bounded, the rest wait for the next try
     expect(asked.length).toBeLessThanOrEqual(30);
     expect(new Set(all.map((x) => (x.ok ? 'ok' : x.reason)))).toEqual(new Set(['REFUSED', 'FAILED']));
+    expect(await push.send([{ token: 'ExponentPushToken[bigxxxxxxxxx]', title: 'x', body: 'y' }])).toEqual([{ ok: false, reason: 'REFUSED' }]); // the same message would be too big again
     await stub.close();
   });
 });

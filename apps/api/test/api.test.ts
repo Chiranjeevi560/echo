@@ -273,7 +273,9 @@ describe('OAuth PKCE', () => {
     idpState.challenge = u.searchParams.get('code_challenge')!;
     return { flow: { [F]: r.cookies[F]! }, p: u.searchParams };
   };
-  const back = (flow: object, state: string, ck = {}) => call('GET', `/v1/auth/oauth/callback?code=c&state=${state}`, { ...ck, ...flow });
+  // As real browsers send it: the provider is another site, and the Lax cookies come along (review of slice 7, S7-H1).
+  const FROM_PROVIDER = { 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' };
+  const back = (flow: object, state: string, ck = {}) => call('GET', `/v1/auth/oauth/callback?code=c&state=${state}`, { ...ck, ...flow }, undefined, FROM_PROVIDER);
   const reset = (claims: object) => { Object.assign(idpState, { claims, key: 'good', aud: 'client' }); };
   // The security event a response was logged as (review of slice 2, L1), or null when it was none.
   const logged = async (r: Res) => { await app.securityLog.idle(); return ((await owner.query('SELECT event_type FROM app.security_events WHERE request_id = $1', [r.headers['x-request-id']])).rows[0]?.event_type ?? null) as string | null; };
@@ -302,6 +304,14 @@ describe('OAuth PKCE', () => {
       const s = await start(); reset({ sub: 's22', nonce: s.p.get('nonce'), auth_time });
       const r = await back(s.flow, s.p.get('state')!);
       expect([auth_time, (await call('GET', '/v1/me', { [S]: r.cookies[S]! })).body.fresh]).toEqual([auth_time, fresh]);
+    }
+  });
+  it('a sign-up finished here is as fresh as the sign-in at the provider (scan candidate 22)', async () => {
+    for (const [sub, auth_time, fresh] of [['s22a', Math.floor(Date.now() / 1000) - 3600, false], ['s22b', undefined, false], ['s22c', Math.floor(Date.now() / 1000) - 10, true]] as const) {
+      const s = await start(); reset({ sub, nonce: s.p.get('nonce'), auth_time });
+      const r = await back(s.flow, s.p.get('state')!);
+      const done = await call('POST', '/v1/auth/oauth/finish', { [F]: r.cookies[F]! }, { handle: `o_${++n}`, country: 'IN', adult: true, terms: 1 });
+      expect([sub, (await call('GET', '/v1/me', { [S]: done.cookies[S]! })).body.fresh]).toEqual([sub, fresh]);
     }
   });
   it.each([
@@ -334,6 +344,16 @@ describe('OAuth PKCE', () => {
     expect((await call('GET', '/v1/export', ck)).body.error).toBe('STEP_UP');
     expect(await go({ sub: 's3', auth_time: t })).toEqual([303, 'STEP_UP']);
     expect((await call('GET', '/v1/export', ck)).status).toBe(200);
+    // Deleting the account is refused until the person confirms at the provider, and then works.
+    await old(); expect((await call('DELETE', '/v1/me', ck)).body.error).toBe('STEP_UP');
+    expect(await go({ sub: 's3', auth_time: t })).toEqual([303, 'STEP_UP']);
+    expect((await call('DELETE', '/v1/me', ck)).status).toBe(200);
+    expect((await call('GET', '/v1/me', ck)).status).toBe(401);
+  });
+  it('a way back no one started is not put down to the person whose browser another site sent there', async () => {
+    const ck = await signUp('s5'), r = await back({}, 'made-up', ck);
+    await app.securityLog.idle();
+    expect([r.body.error, (await owner.query('SELECT subject IS NOT NULL AS named FROM app.security_events WHERE request_id = $1', [r.headers['x-request-id']])).rows]).toEqual(['FLOW_EXPIRED', [{ named: false }]]);
   });
 });
 describe('block, mute and report over HTTP', () => {

@@ -59,10 +59,15 @@ export const explain = (e: unknown): string => (e instanceof ApiError ? errorTex
 let on = false, era = 0, queue: object[] = [], device: string | null = null, session = Crypto.randomUUID(); // one id per foreground visit (D05-07)
 /** Starts a new session id; called when the app comes to the foreground. */
 export const newSession = (): void => { session = Crypto.randomUUID(); };
-export function setTelemetry(enabled: boolean): void { if (!enabled) { queue = []; era++; } on = enabled; }
+let timer: ReturnType<typeof setTimeout> | undefined;
+/** Sends what waits in ten seconds, and again while anything is left. With nothing waiting no timer runs: the phone can
+ *  sleep, and a test run can end (S7-L9). */
+const soon = (): void => { timer ??= setTimeout(() => { timer = undefined; void flush().finally(() => { if (queue.length) soon(); }); }, 10_000); };
+export function setTelemetry(enabled: boolean): void { if (!enabled) { queue = []; era++; clearTimeout(timer); timer = undefined; } on = enabled; }
 export function track(e: TrackEvent): void {
   if (!on) return;
   queue.push({ ...e, event_id: Crypto.randomUUID(), occurred_at: new Date().toISOString(), session_id: session });
+  soon();
   if (queue.length >= 25) void flush();
 }
 export async function flush(): Promise<void> {
@@ -73,6 +78,5 @@ export async function flush(): Promise<void> {
   device ??= (await store.get('echo-device')) ?? Crypto.randomUUID();
   await store.set('echo-device', device);
   if (era !== mine) return;
-  try { await api('POST', '/v1/events', { events }, { 'x-echo-device': device, authorization: auth }); } catch { if (on && era === mine && queue.length < 200) queue.unshift(...events); }
+  try { await api('POST', '/v1/events', { events }, { 'x-echo-device': device, authorization: auth }); } catch { if (on && era === mine && queue.length < 200) { queue.unshift(...events); soon(); } }
 }
-setInterval(() => void flush(), 10_000);

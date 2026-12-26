@@ -1,0 +1,7 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      { "matcher": "Bash|Monitor|mcp__terminal__run_in_terminal|mcp__.*_git_.*", "hooks": [ { "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR/scripts/guards/guards.ts\" claude || exit 2", "timeout": 60 } ] }
+    ]
+  }
+}

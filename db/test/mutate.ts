@@ -1,10 +1,11 @@
 // Breaks one rule at a time and checks that the suite notices.
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
-import { guardRoot, reap, run as sh, tryMutant } from './reaper.ts';
+import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { guardRoot, reap, run as sh } from './reaper.ts';
 import { fingerprint, REPORTS, writeReport } from '../../scripts/report.ts';
 import { COSTS, costGroup, costKey, deal } from '../../scripts/mutation-shards.ts';
 import { shadowedBy } from '../../scripts/mutation-targets.ts';
+import { said, type Verdict } from '../../scripts/mutation-verdict.ts';
+import { judgeIn, PHONE } from './judge.ts';
 const A = 'packages/shared/src/math/anomalyCusumEwma.ts', C = 'packages/shared/src/math/collisionStacker.ts', G = 'packages/shared/src/privacy/sensitiveCategoryGuard.ts',
   Q = 'db/migrations/0001_core.sql', T = 'db/migrations/0002_identity_telemetry.sql', S = 'apps/api/src/infrastructure/http/server.ts', H = 'apps/api/src/modules/identity/auth.ts', O = 'ROUTES', R = 'apps/api/src/infrastructure/adapters/postgres/database.ts', P = 'apps/extension/src/plays.ts',
   F = 'db/migrations/0004_safety.sql', D = 'apps/api/src/domain/devAuth.ts', K = 'apps/mobile/src/capture.ts',
@@ -16,8 +17,9 @@ const A = 'packages/shared/src/math/anomalyCusumEwma.ts', C = 'packages/shared/s
   NO = 'apps/mobile/src/notifications.ts', AC = 'apps/mobile/app.config.ts', WS = 'apps/mobile/plugins/withShare.ts', UI = 'apps/mobile/src/ui.tsx', BIO = 'apps/mobile/src/biometric.ts', APPX = 'apps/mobile/App.tsx',
   PS = 'db/migrations/0008_push_session.sql', LDB = 'apps/mobile/src/offline/db.ts', SE = 'apps/mobile/src/session.ts',
   SSRF = 'apps/api/src/infrastructure/adapters/http/safeFetch.ts', SHM = 'scripts/mutation-shards.ts', V17 = 'db/migrations/0017_scan_findings.sql', PRX = 'apps/api/src/infrastructure/http/proxies.ts', FEEDM = 'apps/api/src/modules/feed/http.ts', TURN = 'apps/api/src/domain/turns.ts', XP = 'apps/api/src/infrastructure/adapters/push/expoPush.ts',
-  CTX = 'apps/api/src/infrastructure/http/context.ts', EXO = 'apps/extension/origin.ts', MAPI = 'apps/mobile/src/api.ts', SR = 'scripts/score-rules.ts', WSC = 'scripts/wave-score.ts', RP = 'scripts/report.ts', GS = 'e2e/global-setup.ts', CS = 'scripts/check-steps.ts', V9 = 'db/migrations/0009_deleted_sessions.sql', CWC = 'scripts/crosswalk-check.ts', MT = 'scripts/mutation-targets.ts', QR = 'scripts/quarantine.ts', PWC = 'playwright.config.ts', V10 = 'db/migrations/0010_flags_default_on.sql', V11 = 'db/migrations/0011_definer_owner.sql', ML = 'scripts/migration-lock.ts', STD = 'scripts/standards.ts', TRN = 'apps/api/src/domain/transport.ts', SEC = 'e2e/secrets.ts', SKP = 'scripts/skips.ts', SUP = 'scripts/supply-chain.ts', SG = 'scripts/security-gates.ts', V12 = 'db/migrations/0012_security_log.sql', V13 = 'db/migrations/0013_security_log_fixes.sql', V14 = 'db/migrations/0014_detection_hold_back.sql', V15 = 'db/migrations/0015_record_commit_bound.sql', V16 = 'db/migrations/0016_record_timeout_cheap.sql', CIY = '.github/workflows/ci.yml', PCH = 'scripts/hooks/pre-commit', PPH = 'scripts/hooks/pre-push', GRD = 'scripts/guards/guards.ts', RS = 'scripts/guards/ruleset.ts', RSJ = '.github/rulesets/default-branch.json', CQL = '.github/workflows/codeql.yml', DRV = '.github/workflows/dependency-review.yml', SEV = 'apps/api/src/domain/securityEvents.ts', DET = 'apps/api/src/domain/detection.ts', RES = 'apps/api/src/domain/residency.ts', KMS = 'apps/api/src/infrastructure/adapters/kms/localKms.ts', PGR = 'apps/api/src/infrastructure/adapters/pager/pagers.ts', SLOG = 'apps/api/src/infrastructure/http/securityLog.ts', POOLD = 'apps/api/src/domain/pool.ts', CK = 'apps/api/src/domain/clientKey.ts', SIG = 'scripts/secrets-ignore.ts', WRK = 'apps/api/src/infrastructure/adapters/postgres/worker.ts', ING = 'apps/api/src/modules/ingestion/http.ts',
-  RAP = 'db/test/reaper.ts', MS = 'scripts/matrix-score.ts', PGT = 'db/test/pg.ts', DEMO = 'apps/api/src/domain/demo.ts', DEMOH = 'apps/api/src/modules/demo/http.ts', DSEED = 'db/demo.ts', IDH = 'apps/api/src/modules/identity/http.ts', DBAR = 'apps/mobile/src/DemoBar.tsx', FID = 'e2e/fidelity.ts',
+  CTX = 'apps/api/src/infrastructure/http/context.ts', EXO = 'apps/extension/origin.ts', MIME = 'apps/api/src/domain/mime.ts', RSN = 'apps/api/src/domain/realSender.ts', MPR = 'apps/api/src/infrastructure/adapters/mail/mailProof.ts', MIN = 'apps/api/src/application/inboundMail.ts',
+  V18 = 'db/migrations/0018_worker_notes.sql', DNSK = 'apps/api/src/infrastructure/adapters/mail/dnsKeys.ts', SHK = 'apps/api/src/infrastructure/adapters/mail/sharedKeys.ts', MEMA = 'apps/api/src/infrastructure/adapters/memory/index.ts', SIN = 'apps/api/src/infrastructure/adapters/mail/storedInbox.ts', MAPI = 'apps/mobile/src/api.ts', SR = 'scripts/score-rules.ts', WSC = 'scripts/wave-score.ts', RP = 'scripts/report.ts', GS = 'e2e/global-setup.ts', CS = 'scripts/check-steps.ts', V9 = 'db/migrations/0009_deleted_sessions.sql', CWC = 'scripts/crosswalk-check.ts', MT = 'scripts/mutation-targets.ts', QR = 'scripts/quarantine.ts', PWC = 'playwright.config.ts', V10 = 'db/migrations/0010_flags_default_on.sql', V11 = 'db/migrations/0011_definer_owner.sql', ML = 'scripts/migration-lock.ts', STD = 'scripts/standards.ts', TRN = 'apps/api/src/domain/transport.ts', SEC = 'e2e/secrets.ts', SKP = 'scripts/skips.ts', SUP = 'scripts/supply-chain.ts', SG = 'scripts/security-gates.ts', V12 = 'db/migrations/0012_security_log.sql', V13 = 'db/migrations/0013_security_log_fixes.sql', V14 = 'db/migrations/0014_detection_hold_back.sql', V15 = 'db/migrations/0015_record_commit_bound.sql', V16 = 'db/migrations/0016_record_timeout_cheap.sql', CIY = '.github/workflows/ci.yml', PCH = 'scripts/hooks/pre-commit', PPH = 'scripts/hooks/pre-push', GRD = 'scripts/guards/guards.ts', RS = 'scripts/guards/ruleset.ts', RSJ = '.github/rulesets/default-branch.json', CQL = '.github/workflows/codeql.yml', DRV = '.github/workflows/dependency-review.yml', SEV = 'apps/api/src/domain/securityEvents.ts', DET = 'apps/api/src/domain/detection.ts', RES = 'apps/api/src/domain/residency.ts', KMS = 'apps/api/src/infrastructure/adapters/kms/localKms.ts', PGR = 'apps/api/src/infrastructure/adapters/pager/pagers.ts', SLOG = 'apps/api/src/infrastructure/http/securityLog.ts', POOLD = 'apps/api/src/domain/pool.ts', CK = 'apps/api/src/domain/clientKey.ts', SIG = 'scripts/secrets-ignore.ts', WRK = 'apps/api/src/infrastructure/adapters/postgres/worker.ts', ING = 'apps/api/src/modules/ingestion/http.ts',
+  RAP = 'db/test/reaper.ts', JDG = 'db/test/judge.ts', MV = 'scripts/mutation-verdict.ts', MS = 'scripts/matrix-score.ts', PGT = 'db/test/pg.ts', DEMO = 'apps/api/src/domain/demo.ts', DEMOH = 'apps/api/src/modules/demo/http.ts', DSEED = 'db/demo.ts', IDH = 'apps/api/src/modules/identity/http.ts', DBAR = 'apps/mobile/src/DemoBar.tsx', FID = 'e2e/fidelity.ts',
   CT = 'packages/shared/src/contracts/api.ts', LK = 'apps/mobile/src/look.tsx', TH = 'apps/mobile/src/theme.ts', WEB = 'apps/web/src/app.ts', CSS = 'apps/web/src/app.css', SWF = 'apps/web/src/sw.ts', BLD = 'apps/web/build.ts';
 /* An entry is [file, text, replacement] and, for code only a browser test can reach (the web app), a fourth item:
    the Playwright test names (a -g pattern) that must catch it. Those run in Chromium after a fresh web build. */
@@ -326,7 +328,7 @@ const M: ([string, string, string] | [string, string, string, string])[] = [
   [V, 'WHERE u.sensitive_consent OR NOT e.sensitive', 'WHERE u.sensitive_consent OR NOT e.sensitive OR EXISTS (SELECT 1 FROM app.flags() f WHERE f.enabled)'],
   [T, 'partner_consent = t AND NOT p_gpc AND', 'partner_consent = t AND (NOT p_gpc OR EXISTS (SELECT 1 FROM app.flags() f WHERE f.enabled)) AND'],
   // Wave 5A, first backlog item: the runner leaves no test server, child or folder behind, however it ends.
-  [RAP, "if (existsSync(join(dir, 'postmaster.pid')) && stopServer(dir)) stopped++;", 'if (false) stopped++;'], [RAP, 'if (e.isDirectory()) stopAll(join(dir, e.name));', ''], [RAP, 'const r = reap(inner, seen);', 'const r = { stopped: 0 };'], [RAP, 'if (!cmd.includes(data)) return false;', ''],
+  [RAP, "if (existsSync(join(dir, 'postmaster.pid')) && stopServer(dir)) stopped++;", 'if (false) stopped++;'], [RAP, 'if (e.isDirectory()) stopAll(join(dir, e.name));', 'if (e.isDirectory()) continue;'], [RAP, 'const r = reap(inner, seen);', 'const r = { stopped: 0 };'], [RAP, 'if (!cmd.includes(data)) return false;', ''],
   [RAP, 'try { killChildren(); restoreMutant(root); cleanup(); }', 'try { restoreMutant(root); cleanup(); }'], [RAP, 'try { killChildren(); restoreMutant(root); cleanup(); }', 'try { killChildren(); cleanup(); }'],
   // A hard kill (review of Wave 5A slices 1 to 3, M4): the journal, the sweep at start-up and what it may touch.
   [RAP, "  writeWhole(join(root, JOURNAL), JSON.stringify({ file: resolve(file), original, mutant } satisfies Journal));\n", ''],
@@ -337,7 +339,7 @@ const M: ([string, string, string] | [string, string, string, string])[] = [
   [RAP, 'const same = (p: { pid: number; started: string }) => alive(p.pid) && startedAt(p.pid) === p.started;', 'const same = (p: { pid: number; started: string }) => alive(p.pid);'],
   [RAP, '    stopKids(root);\n', ''], [RAP, 'if (!alive(k.pid) || same(k)) stopGroup(k.pid);', 'stopGroup(k.pid);'], [RAP, 'stopKids(inner);', ''], [RAP, 'if (c.pid) stopGroup(c.pid);', ''], [RAP, "['SIGKILL', 100]] as const", '] as const'],
   [RAP, '  sweepStale();\n  const root = newRoot();', '  const root = newRoot();'],
-  [RAP, 'if (RECORDS.has(e)) continue; ', ''],
+  [RAP, 'if (RECORDS.has(e) || ', 'if ('],
   [RAP, "    if (restoreMutant(root) === 'edited') throw new Error(`${file} was edited during the run; its original is journalled in ${root}`);\n", ''],
   [RAP, "if (restoreMutant(root) === 'edited') throw", "if (restoreMutant(root) === 'none') throw"],
   // The fidelity tests' one font must really be in use (review of Wave 5A slices 1 to 3, M3).
@@ -597,7 +599,7 @@ const M: ([string, string, string] | [string, string, string, string])[] = [
   [GRD, " && !opts.includes('--worktree') && !opts.includes('-W');", ';'], [GRD, "if (sub === 'reset' && opts.some((o) => long(o, '--hard')) && ctx.dirty([]).length)", 'if (false)'],
   [GRD, 'const gone = ctx.untracked();\n      if (gone.length)', 'const gone = ctx.untracked();\n      if (false)'], [GRD, "if (opts.some((o) => short(o, 'f') || short(o, 'd') || ['--force', '--force-with-lease', ", "if (opts.some((o) => short(o, 'f') || ['--force-with-lease', "],
   [GRD, 'if (running) return', 'if (false) return'], [GRD, 'catch (e) { return `cannot tell whether a CI run is in progress', 'catch (e) { running = null; void `cannot tell whether a CI run is in progress'],
-  [GRD, 'if (shell > 0 && w[shell + 1]) return [w, ...commands(w[shell + 1]!)];', ''], [GRD, 'if (PREFIXES.has(base(w))) { prefix = base(w);', 'if (false) { prefix = base(w);'],
+  [GRD, 'if (shell > 0 && w[shell + 1]) return [w, ...commands(literal(w[shell + 1]!))];', ''], [GRD, 'if (PREFIXES.has(base(w))) { prefix = base(w);', 'if (false) { prefix = base(w);'],
   [GRD, '\\.env(\\.(?!example$)[^/]+)?', '\\.env(\\.[^/]+)?'], [GRD, 'if (bad.length) { console.error(`pre-commit: refused', 'if (false) { console.error(`pre-commit: refused'],
   [GRD, 'if (running) { console.error(`pre-push: refused, a CI run', 'if (false) { console.error(`pre-push: refused, a CI run'],
   [GRD, "if (r.status !== 0) { console.error('pre-push: refused, npm run check failed", "if (false) { console.error('pre-push: refused, npm run check failed"],
@@ -614,7 +616,7 @@ const M: ([string, string, string] | [string, string, string, string])[] = [
   [GRD, "if (sub === 'switch' && opts.some((o) => long(o, '--discard-changes')", "if (false && opts.some((o) => long(o, '--discard-changes')"],
   [GRD, "return { code: 2, why: `the guard could not judge this command", "return { code: 0, why: `the guard could not judge this command"],
   [GRD, "if (typeof input !== 'object' || input === null) throw", 'if (false) throw'], [GRD, "if (typeof input.tool_input?.command !== 'string') throw", "if (typeof input.tool_input?.command !== 'string') return { code: 0 }; if (false) throw"],
-  [GRD, "stdio: ['ignore', 'pipe', 'pipe'], timeout: CALL_TIMEOUT_MS })", "stdio: ['ignore', 'pipe', 'pipe'] })"],
+  [GRD, "stdio: ['ignore', 'pipe', 'pipe'], timeout: limitMs })", "stdio: ['ignore', 'pipe', 'pipe'] })"],
   [PCH, '--exit-code 1 . || { echo "pre-commit: refused, gitleaks found', '--exit-code 1 . || true || { echo "pre-commit: refused, gitleaks found'],
   [PCH, 'if [ -e "$f" ]; then', 'if false; then'], [PCH, 'unset GITLEAKS_CONFIG GITLEAKS_CONFIG_TOML', ':'],
   [PCH, 'if ! command -v "$GITLEAKS" >/dev/null 2>&1; then', 'if false; then'], [PPH, 'exec node "$here/guards.mts" pre-push', 'exit 0'], [PPH, 'unset $(git rev-parse --local-env-vars)', ''],
@@ -642,15 +644,46 @@ const M: ([string, string, string] | [string, string, string, string])[] = [
   [V16, "WHEN 's' THEN 1000", "WHEN 's' THEN 1"], [V16, "WHEN 'min' THEN 60000", "WHEN 'min' THEN 1000"], [V16, "WHEN 'h' THEN 3600000", "WHEN 'h' THEN 1"],
   [V16, 'ELSE 86400000 END END;', 'ELSE 1 END END;'], [V16, "coalesce(m[2], 'ms') WHEN 'ms' THEN 1", "coalesce(m[2], 'ms') WHEN 'ms' THEN 1000"],
   [V15, 'CHECK (commit_within_ms BETWEEN 100 AND 25000)', 'CHECK (commit_within_ms BETWEEN 100 AND 60000)'],
+  // Slice 7, Part B: the real-sender rule for forwarded receipts (IN-01 to IN-03, ADR 0034).
+  [RSN, 'host === domain || host.endsWith(`.${domain}`)', 'host.endsWith(domain)'], [RSN, 'proof.dkim.filter((s) => under(s.domain, sender))', 'proof.dkim.filter(() => true)'], [RSN, 'const covers = (s: Claim) => s.whole && ', 'const covers = (s: Claim) => '],
+  [RSN, "'message-id', 'content-type'];", "'message-id'];"], [RSN, "const MUST = ['from', 'subject',", "const MUST = ['from',"], [RSN, "'date', 'message-id', 'content-type'", "'date', 'content-type'"], [RSN, "'subject', 'date', 'message-id'", "'subject', 'message-id'"],
+  [RSN, " && IF_THERE.every((f) => !mail.fields.includes(f) || s.signed.includes(f))", ''], [RSN, '!mail.date || !MUST.every((f) => mail.fields.includes(f))', '!mail.date'], [RSN, 'at.getTime() - d.getTime() <= MAX_AGE_MS && ', ''], [RSN, ' && d.getTime() - at.getTime() <= MAX_AHEAD_MS', ''],
+  [RSN, "if (proof.unsure) return no('TRY_AGAIN');", ''], [RSN, "looksForwarded(mail.subject) ? 'MANUAL_FORWARD' : 'NOT_LISTED'", "'NOT_LISTED'"], [RSN, 'listedSender(domain) !== null;', 'true;'],
+  // F1: only the sender's own signature, verified, aligned and whole, makes a mail the sender's.
+  [RSN, 'if (aligned.some(covers)) return', "if (proof.claimed.some((d) => under(d, sender)) || aligned.some(covers)) return"], [MPR, 'dkim: results.filter(valid)', 'dkim: results'],
+  // Final review 2, N1: a listed sender vouches for itself only, not for another listed one.
+  [RSN, 'under(s.domain, sender)', 'listedSender(s.domain) !== null'],
+  // Final review 3 (R3-1, nit 1) and its sweep: whose mail it is, one key for one receipt, and each condition no test held.
+  [RSN, "'blinkit.com', 'bookmyshow", "'bookmyshow"], [RSN, ", 'bookmyshow.com'", ''], [RSN, 'host.toLowerCase(), ', 'host, '], [RSN, '(?:fwd?|wg|tr|rv|enc', '(?:fwd?|tr|rv|enc'], [RSN, 'fwd?|wg|tr|rv|enc)', 'fwd?|wg|rv|enc)'], [RSN, 'fwd?|wg|tr|rv|enc)', 'fwd?|wg|tr|enc)'], [RSN, 'fwd?|wg|tr|rv|enc)', 'fwd?|wg|tr|rv)'],
+  [RSN, '/^\\s*(?:', '/^(?:'], [RSN, '/^\\s*(?:', '/(?:'], [RSN, "['from', 'subject'", "['subject'"], [RSN, 'if (!mail.date || ', 'if ('], [RSN, ': true, sender, by', ': true, sender: SENDERS[0], by'], [RSN, ': true, sender, by', ': true, sender: aligned.find(covers)!.domain, by'],
+  [RSN, ': true, sender, by', ': true, sender: mail.from.domain, by'], [RSN, '  if (aligned.some', "  if (proof.unsure) return no('TRY_AGAIN');\n  if (aligned.some"], [MIN, '`${v.sender} ${mail', '`${mail.from.domain} ${mail'], [MIN, 'sender: v.sender,', 'sender: mail.from.domain,'],
+  [MIN, 'if (e instanceof MailRefused) return { ok: false, reason: e.reason }; throw e', "return { ok: false, reason: e instanceof MailRefused ? e.reason : 'MALFORMED' }"],
+  [MIME, '[\\p{Cc}\\p{Cf}]', '[\\0-\\x1f\\x7f\\p{Cf}]'],
+  // F3: what a draft shows is what was signed, and a quoted name may hold a <.
+  [MIME, "open = bare.lastIndexOf('<')", "open = bare.indexOf('<')"], [MIME, '[\\p{Cc}\\p{Cf}]', '[\\p{Cc}]'], [MIME, '[\\p{Cc}\\p{Cf}]', '[\\p{Cf}]'], [MPR, "r.status.result === 'pass' && ", ''],
+  [MPR, ' && r.status.testing !== true', ''], [MPR, 'const MIN_BITS = 1024', 'const MIN_BITS = 512'], [MPR, ', curTime: at', ''], [MPR, 'minBitLength: MIN_BITS, strict: true', 'minBitLength: MIN_BITS'], [MPR, "|| !askable(domainOf(domain))", ''], 
+  [MPR, 'whole: r.canonBodyLengthLimited === false', 'whole: true'], [MPR, 'unsure = true;', ''],
+  [MIN, 'if (early) return { ok: false, reason: early };', ''], [MIN, '        await inbox.discard(id);\n', ''], [MIN, 'settled++;', ''], [MIN, 'settled + busy < limit', 'true'], [MIN, ' && performance.now() < until', ''], [MIN, 'Array.from({ length: lanes }, lane)', '[lane()]'],
+  [MIN, 'now().getTime() - at.getTime() < KEEP_MS;', 'true;'], [MIN, "(out === 'WAITING' || out === 'FAILED') && again", "out === 'WAITING' && again"], [MIN, '), at.getTime() + KEEP_MS));', '), Infinity));'], [MIN, ', 60_000), 3_600_000)', ', 60_000), Infinity)'], [MIN, 'await inbox.postpone(id, nextTry(at, now()));', ';'],
+  [MIN, "out = 'FAILED'; log.error(kindOf(e), 'a forwarded mail could not be read; it is tried again');", "out = 'FAILED';"], [MIN, "error: e instanceof Error ? e.name : typeof e", 'error: String(e)'], [MIN, '`${v.sender} ${mail.id!}`', 'v.sender'], [MIN, 'await proofs.prove(raw, at, deadline)', 'await proofs.prove(raw, at)'],
+  [DNSK, ", 'EBADNAME'", ''], [DNSK, "if (found.flat().join('').length > 4096) throw new MailKeyError(true, 'ENODATA');", ''], [DNSK, 'timeout: 900, tries: 2', 'timeout: 3000, tries: 2'], [DNSK, 'timeout: 900, tries: 2', 'timeout: 900, tries: 1'],
+  [MPR, '[over, keys.txt(name)]', '[keys.txt(name)]'], [SHK, 'if (hit && hit.until > now()) return hit.answer;', ''], [SHK, 'hit && hit.until > now()', 'hit'], [SHK, 'if (seen.size >= MAX_NAMES) seen.delete(seen.keys().next().value!);', ''], [SHK, 'name.toLowerCase(), hit', 'name, hit'],
+  [MIME, "if (signatures > MAX_SIGNATURES) refuse('TOO_LARGE');", ''], [MIME, 'back.getUTCDate() !== d', 'false'], [MIME, "m[7] === '-' ? -1 : 1", '1'],
+  [MEMA, 'm.due <= now).sort', 'true).sort'], [SIN, '.filter((m) => m.due <= now.getTime())', ''], [SIN, 'Number(a.due !== a.at) - Number(b.due !== b.at) || ', ''], [SIN, 'if (until.getTime() !== m.due) await storage.delete(id);', ''],
+  [MIME, "if (raw.length > MAX_MAIL) refuse('TOO_LARGE');", ''], [MIME, "if (head.length > MAX_HEADER) refuse('TOO_LARGE');", ''], [MIME, "if (fields.length > MAX_FIELDS) refuse('TOO_LARGE');", ''], [MIME, "if (depth > MAX_DEPTH) refuse('TOO_DEEP');", ''], [MIME, "if (++parts > MAX_PARTS) refuse('TOO_MANY_PARTS');", ''],
+  [MIME, "if (SINGLE.has(name) && seen.has(name)) refuse('MALFORMED');", ''], [MIME, "if (out.has(name)) refuse('MALFORMED');", ''], [MIME, "s.includes('\\0') || ", ''], [MIME, '/\\r(?!\\n)|(?<!\\r)\\n/.test(s)', 'false'], [MIME, "place.value !== 'inline' || ", ''], [MIME, "place.params.has('filename') || ", ''], [MIME, " || type.params.has('name')", ''],
+  [MIME, "if (type.value !== 'text/plain' && type.value !== 'text/html') refuse('ATTACHMENT');", ''], [MIME, "return refuse('MALFORMED'); // never closed", 'return out;'], [MIME, "quoted ? /[\"\\\\]/.test(name.slice(1, -1)) : /[\"<>@,;:()\\\\]/.test(name)", 'false'], [MIME, 'if (HIDDEN.has(tag)', 'if (false'], [MIME, 'Object.hasOwn(CHARSETS, charset)', 'charset in CHARSETS'],
+  [MIME, 'html.replace(/[A-Z]/g, (c) => c.toLowerCase())', 'html.toLowerCase()'], [MIME, 'const words = tidy(', "const words = '' && tidy("],
+  [DNSK, "new Set(['ENOTFOUND', 'ENODATA', 'EBADNAME'])", "new Set(['ENOTFOUND', 'ENODATA', 'ETIMEOUT'])"], [SIN, "if (!m) throw new Error('bad mail id');", ''], [SIN, "if (raw.length > MAX_MAIL) throw new Error('mail too large');", ''], [SIN, 'a.due - b.due ||', 'b.due - a.due ||'],
   // Slice 7: the confirmed candidates of the Claude Security scan (docs/reviews/claude-security-triage.md), by number.
   [V17, 'n := app.shred_security_keys(clock_timestamp(), lim)', 'n := app.shred_security_keys(app.clock(), lim)'], [V17, 'n := app.purge_security_events(clock_timestamp(), lim)', 'n := app.purge_security_events(app.clock(), lim)'],
-  [PRX, 'n >= (v === 6 ? 16 : 8) && n <= all', 'n >= 0 && n <= all'], [PRX, "addr.replace(/^::ffff:(?=\\d+\\.\\d+\\.\\d+\\.\\d+$)/i, '')", 'addr'], [S, 'req.viaProxy = viaProxy(req.socket.remoteAddress);', 'req.viaProxy = true;'],
+  [PRX, 'n >= (v === 6 ? 16 : 8) && n <= all', 'n >= 0 && n <= all'], [PRX, 'more !== undefined', 'false'], [S, 'req.viaProxy = viaProxy(req.socket.remoteAddress);', 'req.viaProxy = true;'],
   [S, "const person = cfg.public && cls === 'auth' ? null : req.session;", 'const person = req.session;'], [S, "person.kind === 'EXTENSION' ? 'x' : 'u'", "'u'"],
   [V17, "  IF held >= p_wide_limit THEN RETURN 'WIDE'; END IF;\n", ''], [V17, "IF NOT app.rate_hit(p_key, p_limit, p_secs) THEN RETURN 'OWN'; END IF;", "IF NOT app.rate_hit(p_wide, p_wide_limit, p_secs) THEN RETURN 'WIDE'; END IF; IF NOT app.rate_hit(p_key, p_limit, p_secs) THEN RETURN 'OWN'; END IF;"],
   [V17, 'CREATE INDEX rate_windows_over_idx ON app.rate_windows (((win + 2) * secs));', ''], [V17, 'CREATE INDEX auth_flows_expires_at_idx ON app.auth_flows (expires_at);', ''],
   [DET, 'slice(0, SUBJECT_PAGES)', 'slice(0)'], [SEV, "method === 'HEAD' ? 'GET'", "method === 'HEAD' ? 'HEAD'"], [I, "req.securityOutcome = 'NONE'", 'void 0'],
   [SLOG, 'left.add(req); if (known.has(req)) record(req, rep);', 'left.add(req);'], [SLOG, 'if (logged.has(req)) return;', ''], [SLOG, 'known.add(req); if (left.has(req)) record(req, rep);', 'known.add(req);'],
-  [S, 'if (forged || crossRead) req.session = null;', 'if (forged) req.session = null;'], [S, ': crossRead && !cfg.public;', ': false;'],
+  [S, 'if (forged || (crossRead && !cfg.fromAnotherSite)) req.session = null;', 'if (forged || crossRead) req.session = null;'], [S, 'if (forged || (crossRead && !cfg.fromAnotherSite)) req.session = null;', 'if (forged) req.session = null;'], [H, '.catch((e: unknown) => { req.session = null; throw e; })', ''], [S, ': crossRead && !cfg.public;', ': false;'],
   [FEEDM, 'const full = (uid: number) => (open.get(uid) ?? 0) >= MAX_STREAMS || total >= maxOpen;', 'const full = (uid: number) => (open.get(uid) ?? 0) >= MAX_STREAMS;'], [FEEDM, 'turn = turns(STREAM_READS)', 'turn = turns(1000)'],
   [FEEDM, 'if (stop.signal.aborted) return; // the client left during the read (candidate 20)', ''], [FEEDM, 'if (res.writableLength > MAX_BACKLOG) { stop.abort(); res.destroy(); }', ''],
   [FEEDM, 'if (stop.signal.aborted || !(await live())) return;', 'if (stop.signal.aborted) return;'], [FEEDM, 'void turn(live).then(', 'void turn(async () => true).then('],
@@ -664,8 +697,8 @@ const M: ([string, string, string] | [string, string, string, string])[] = [
   [V17, 'IF t.opened_xact = pg_current_xact_id_if_assigned() THEN', 'IF false THEN'], [V17, " AND r.reader = session_user AND r.opened_at", ' AND r.opened_at'], [V17, " AND r.opened_at > clock_timestamp() - interval '1 hour'", ''], [V17, 'r.ticket = p_ticket AND r.kind = p_kind', 'r.ticket = p_ticket'],
   [CTX, "if (t.length > max) throw new HttpError(400, 'BAD_REQUEST');", ''], [O, ' || at.toISOString().slice(0, 19) !== e.occurred_at.slice(0, 19)', ''], [O, 'ext && WATCHED_HOSTS.includes(new URL(g.canonicalUrl).hostname)', 'ext'],
   [O, "await spendDaily(c, 'captures', 1);", ''], [V17, "p_cost < 1 THEN RAISE", 'false THEN RAISE'], [V17, "'day:' || p_what || ':u' || app.uid()", "'day:' || p_what"], [O, "await spendDaily(c, 'events', rows.length);", "await spendDaily(c, 'events', 1);"],
-  [GRD, 'full.startsWith(name); };', 'name === full; };'], [GRD, "if (/[$`]/.test(name) && w.some((x) => JUDGED.has(x)))", 'if (false)'], [GRD, "if (named.pop()) { word = '$()'; has = true; }", 'named.pop();'],
-  [GRD, "args.some((a) => long(a, '--admin') || long(a, '--auto'))", 'false'], [GRD, "if (args[0] === 'api' && writes &&", 'if (false &&'], [GRD, ".trim() === dir\n      && Object", '.trim() === dir || Object'], [GRD, "sh('git', ['config', 'core.hooksPath', dir]);", "sh('git', ['config', 'core.hooksPath', HOOKS_PATH]);"],
+  [GRD, 'full.startsWith(name); };', 'name === full; };'], [GRD, "if (/[$`]/.test(name) && w.some((x) => JUDGED.has(x)))", 'if (false)'], [GRD, "word += SUBST; has = true; } };", '} };'],
+  [GRD, "args.some((a) => long(a, '--admin') || long(a, '--auto'))", 'false'], [GRD, "if (/(^|\\/)(rulesets|protection|actions\\/permissions)(\\/|$)/.test(path)) return", 'if (false) return'], [GRD, ".trim() === dir\n      && Object", '.trim() === dir || Object'], [GRD, "sh('git', ['config', 'core.hooksPath', dir]);", "sh('git', ['config', 'core.hooksPath', HOOKS_PATH]);"],
   [RS, "if (rank(ALERTS, g?.alerts_threshold)", 'if (false && rank(ALERTS, g?.alerts_threshold)'],
   [RAP, '.filter(ours);', ';'], [RAP, "if (`${basename(inner)}.root` !== e.name || dirname(inner) !== dirname(root) || !ours(inner)) continue;", ''], [RAP, ' && (s.mode & 0o077) === 0', ''],
   [EXO, "if (env.NODE_ENV === 'production') throw", 'if (false) throw'], [EXO, "u.protocol !== 'https:' || ", ''],
@@ -674,6 +707,63 @@ const M: ([string, string, string] | [string, string, string, string])[] = [
   [SLOG, 'failed += j.repeats;', 'failed += 1;'], [SLOG, 'failLogged.set(j.type, m); ', ''], [S, 'if (minute === wideLast.minute) return;', ''], [S, 'bucketKey = null; throw e;', 'throw e;'],
   [H, 'await startSession(db, rep, Number(known), new Date(authTime * 1000));', 'await startSession(db, rep, Number(known));'],
   [MAPI, 'if (on && era === mine && queue.length < 200)', 'if (on && queue.length < 200)'], [MAPI, '  if (era !== mine) return;\n', ''],
+  // The fixes of the independent review of slice 7, and the reviewer's own planted bugs that no test noticed (S7-M4, §6).
+  [W, "if (name === 'PURGE_ENTITIES' && n * 2 >= ENTITY_PAGE)", 'if (false)'], [W, 'n * 2 >= ENTITY_PAGE', 'true'], [V18, 'least(next_run, now())', 'next_run'], [V18, 'last_error = left(p_note, 500)', 'last_error = NULL'],
+  [W, "r.reason === 'REFUSED').length;", "r.reason === 'RATE_LIMITED').length;"], [W, "if (refused) log?.error({", 'if (false) log?.error({'], [W, 'topic: o.topic, refused, of: messages.length', 'topic: o.topic, refused, of: messages.length, token: messages[0]!.token'],
+  ['apps/api/src/domain/refusedPushes.ts', 't.refused >= REFUSED_PAGE_MIN && ', ''], ['apps/api/src/domain/refusedPushes.ts', ' && t.refused * 2 >= t.answered', ''], [W, 'watch.paged(performance.now());', ''],
+  ['apps/api/src/domain/refusedPushes.ts', ' || at - sum.at >= REFUSED_WINDOW_MS', ''], ['apps/api/src/domain/refusedPushes.ts', 'mostlyRefused(pass) ? { ...pass, from } : ', ''], ['apps/api/src/domain/refusedPushes.ts', 'from: sum.from } : owed;', 'from: sum.from } : null;'],
+  ['apps/api/src/domain/refusedPushes.ts', 'at - pagedAt >= REFUSED_WINDOW_MS ? found : null', 'found'], ['apps/api/src/domain/refusedPushes.ts', 'owed = null; sum = null;', 'owed = null;'], [S, 'if (crossRead) req.session = null; // refused', '// refused'], [W, "if (!r.ok && r.reason === 'INVALID_TOKEN') await", 'if (!r.ok) await'],
+  [GRD, 'pulls\\/\\d+\\/merge|merges', 'merges'], [GRD, ' || /\\bmutation\\b/i.test(literal(q))', ''], [GRD, '!queries.length || ', ''], [GRD, '/^@|[$`]/.test(q) || ', ''], [GRD, 'queries.some(', 'queries.slice(0, 1).some('], [GRD, ' || args.some((a) => /^--input/.test(a))) return', ') return'],
+  [MAPI, 'if (queue.length) soon(); }', '}'], [MAPI, 'queue.unshift(...events); soon();', 'queue.unshift(...events);'], [MAPI, ' era++; clearTimeout(timer); timer = undefined;', ' era++;'], [UI, 'useEffect(() => () => clearTimeout(timer.current), []);', ''],
+  [XP, "t.details?.error === 'MessageTooBig' ? 'REFUSED' : 'FAILED'", "'FAILED'"], [FEEDM, 'res.end(); setTimeout(() => res.destroy(), deps.streamCutMs ?? 10_000).unref();', 'res.end();'], [FEEDM, "res.on('error', () => stop.abort());", ''], [FEEDM, ' total--;', ''],
+  [SLOG, 'await within(report(true));', 'await report(true);'], [H, "issuer: oidc.issuer, subject: claims.subject, authTime }", 'issuer: oidc.issuer, subject: claims.subject, authTime: Date.now() / 1000 }'],
+  [V17, 'OR EXISTS (SELECT 1 FROM app.thread_messages x WHERE x.entity_id = p_entity)', ''], [V17, 'OR EXISTS (SELECT 1 FROM app.draft_inbox x WHERE x.entity_id = p_entity)', ''], [V17, 'OR EXISTS (SELECT 1 FROM app.draft_seen x WHERE x.entity_id = p_entity)', ''],
+  [MIME, "MAX_SIGNATURES = 10;", 'MAX_SIGNATURES = 1000;'],
+  // The recheck of slice 7: limits no test held (R-M2, R-L3), with the neighbours whose tests read the number they check.
+  [RSN, 'MAX_AGE_MS = 3 * 24', 'MAX_AGE_MS = 365 * 24'], [RSN, 'MAX_AGE_MS = 3 * 24', 'MAX_AGE_MS = 2 * 24'], [RSN, 'MAX_AHEAD_MS = 3_600_000', 'MAX_AHEAD_MS = 7_200_000'],
+  [MIN, 'RUN_MS = 45_000', 'RUN_MS = 3_600_000'], [MIN, 'MAIL_MS = 5_000', 'MAIL_MS = 50_000'], [MIN, 'KEEP_MS = 24 *', 'KEEP_MS = 72 *'], [MIN, "out = 'FAILED'; log.error(kindOf(e), 'a forwarded mail could not be put back or deleted');", "out = 'FAILED';"],
+  [MIME, 'Number(m[9] ?? 0) > 59', 'Number(m[9] ?? 0) > 99'], [MIME, 'MAX_MAIL = 1024 * 1024', 'MAX_MAIL = 2048 * 1024'], [MIME, 'MAX_DEPTH = 5', 'MAX_DEPTH = 6'], [MIME, 'MAX_PARTS = 20', 'MAX_PARTS = 21'],
+  [SHK, 'SHARE_MS = 5 * 60_000', 'SHARE_MS = 1440 * 60_000'], [SHK, 'MAX_NAMES = 1000', 'MAX_NAMES = 2000'], [W, 'onCall: onCall(detection.rota, to).primary', "onCall: ''"], ['apps/api/src/domain/refusedPushes.ts', 'REFUSED_WINDOW_MS = 15 *', 'REFUSED_WINDOW_MS = 60 *'],
+  // How a catch is confirmed (R-M1), and a hook's failure told from a test's (R-L4).
+  [MV, "if (planted === 'failed' && clean === 'passed') return v;", 'return v;'], [MV, "if (planted === 'failed' && clean === 'passed') return v;", "if (clean === 'passed') return v;"], [MV, "if (planted === 'failed' && clean === 'passed') return v;", "if (planted === 'failed') return v;"],
+  [MV, 'const ROUNDS = 3;', 'const ROUNDS = 1;'], [MV, 'for (const alone of [true, false])', 'for (const alone of [true])'], [MV, "x.tests?.some((t) => t.status === 'skipped')", 'false'], [MV, "r.state === 'failed' && hook.has(said(r))", 'false'],
+  [JDG, "code === 'planted' ? tryMutant(root, f, src, mutant, once) : once()", 'once()'], [MV, '...(JUDGE_FILES.some((f) => file.startsWith(f)) ? [] : [JUDGE_TEST])', ''], [MV, '(JUDGE_FILES.some((f) => file.startsWith(f)) ? [] : [JUDGE_TEST])', '[JUDGE_TEST]'], [JDG, "name.replaceAll(' ', '(?: > | )')", 'name'], [JDG, "t.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&')", 't'],
+  ['scripts/mutation-hooks/vitest.ts', '(r.errors?.length ?? 0) > hooks) return;', 'true) return;'], ['scripts/mutation-hooks/playwright.ts', 'if (hooks && r.errors.length <= hooks)', 'if (false)'], ['scripts/mutation-hooks/jest.mjs', '!event.test.errors.length || this.own.has(event.test)', 'true'],
+  // The command guard's ordinary shell forms, GitHub writes, its own files, and the tools it judges (R-L1, R-L2).
+  [GRD, "while (KEYWORDS.has(words[i] ?? '')) i++;", ''], [GRD, "words[0] === 'function' && words[2] === '{' ? 3 : 0", '0'], [GRD, "'timeout', 'gtimeout', 'caffeinate',", "'gtimeout',"], [GRD, "if (/^g?timeout$/.test(prefix ?? '')", 'if (false'],
+  [GRD, 'end(); redirect = arrow;', 'end();'], [GRD, "if (/^(\\d+|\\{\\w+\\})$/.test(word)) { word = ''; has = false; }", ''], [GRD, "if (SHELL.test(words[afterPrefixes(words)] ?? '')) out.push(...given.map(literal).flatMap(commands));", ''], [GRD, "if (base(w[at] ?? '') === 'find') {", 'if (false) {'], [GRD, "if (w[at] === 'eval')", "if (w[0] === 'eval')"],
+  [GRD, "if (/[$`]|\\/$|^$/.test(path)) return", 'if (false) return'], [GRD, '/[$`]|\\/$|^$/.test(path)', '/[$`]/.test(path)'], [GRD, "if (/(^|\\/)git\\/refs(\\/|$)/.test(path)) return", 'if (false) return'], [GRD, ".replace(/[?#].*$/s, '')", ''], [GRD, 'return decodeURIComponent(path);', 'return path;'],
+  [GRD, "if (args[0] === 'alias' &&", 'if (false &&'], [GRD, "if (/^(curl|wget)$/.test(name) &&", 'if (false &&'], [GRD, ' ?? ownRefusal(w);', ';'], [GRD, "else if (redirect.includes('>')) out.push(['>', word]);", ''], [GRD, 'p === own[i] || matchesGlob(own[i]!, p)', 'p === own[i]'], [GRD, "'.git/echo-hooks/guards.mts', '.git/echo-hooks/pre-commit', '.git/echo-hooks/pre-push'", "'.git/echo-hooks/guards.mts'"], [GRD, 'ownFile(a, true)', 'ownFile(a, false)'], [GRD, "if (git && name !== 'rm' && name !== 'mv') return null;", 'if (git) return null;'],
+  [GRD, '[into, ...from.map((f) => `${into}/${base(f)}`)]', '[into]'],
+  // F2 and R2-L1: what the shell works out at run time is refused; what it takes as it is passes.
+  [GRD, "if (c === '$' && (line[i + 1] === \"'\" || line[i + 1] === '\"')) {", 'if (false) {'], [GRD, "else if (quote === \"'\") word += lit(c);", "else if (quote === \"'\") word += c;"],
+  [GRD, "[/^([0-7]{1,3})/, 8]", "[/^(9)/, 8]"], [GRD, 'return [w, ...commands(literal(w[shell + 1]!))];', 'return [w, ...commands(w[shell + 1]!)];'], [GRD, 'JUDGED.has(sub) ? args.filter((_, i) => !message(i)) : opts', 'opts'],
+  [GRD, 'args.filter((_, i) => !message(i))', 'args'], [GRD, 'queries.some((q) => /^@|[$`]/.test(q)', 'queries.some((q) => /^[@$`]/.test(q)'], [GRD, "if (unread !== undefined) return", 'if (false) return'], [GRD, "!args[i]!.includes(SPLIT) && ", ''], [GRD, "word += c === '$' ? `$${SPLIT}` : c;", 'word += c;'],
+  // Final review 2, N2: text handed to a shell is read again with its real $, and every word of a judged command counts.
+  [GRD, '[/^u([0-9a-fA-F]{1,4})/, 16], ', ''], [GRD, 'given.map(literal).flatMap(commands)', 'given.flatMap(commands)'], [GRD, "commands(literal(w.slice(at + 1).join(' ')))", "commands(w.slice(at + 1).join(' '))"],
+  [GRD, "commands(literal([...split, ...w.slice(at)].join(' ')))", "commands([...split, ...w.slice(at)].join(' '))"], [GRD, "a === ':/')).map(literal);", "a === ':/'));"],
+  [GRD, "'push', 'merge', 'rebase', 'config', 'checkout'", "'push', 'rebase', 'config', 'checkout'"], [GRD, "'merge', 'rebase', 'config', 'checkout', 'restore'", "'merge', 'config', 'checkout', 'restore'"],
+  [GRD, "'restore', 'switch', 'reset', 'clean']", "'restore', 'reset', 'clean']"], [GRD, "'switch', 'reset', 'clean']", "'switch', 'reset']"],
+  [GRD, "/^(-[a-zA-Z]*[mFC]|--message|--file|--reuse-message)$/.test(args[i - 1] ?? '')", "/^-/.test(args[i - 1] ?? '')"],
+  // Final review 3 (R3-2) and its sweep: each guard rule no test held, where the bug lets a refused command through.
+  [GRD, ", 'config', 'checkout'", ", 'checkout'"], [GRD, "'checkout', 'restore', 'switch'", "'checkout', 'switch'"], [GRD, "'sudo', 'doas', 'builtin'", "'sudo', 'builtin'"], [GRD, "'doas', 'builtin', 'xargs'", "'doas', 'xargs'"], [GRD, "'nice', 'stdbuf', 'timeout'", "'nice', 'timeout'"],
+  [GRD, "'setsid', 'ionice', 'watch'", "'setsid', 'watch'"], [GRD, "gtimeout: new Set(['-k', '-s'])", "gtimeout: new Set(['-k'])"], [GRD, " Set(['-t', '-w'])", " Set(['-t'])"], [GRD, "Set(['-c', '-n', '-", "Set(['-n', '-"], [GRD, "'-c', '-n', '-p'])", "'-c', '-p'])"], [GRD, " Set(['-o', '-f'])", " Set(['-f'])"],
+  [GRD, " Set(['-o', '-f'])", " Set(['-o'])"], [GRD, "n: '\\n', ", ''], [GRD, "t: '\\t', ", ''], [GRD, "'\\\\': '\\\\', ", ''], [GRD, '"\'": "\'", ', ''], [GRD, '\'"\': \'"\', ', ''], [GRD, '[/^U([0-9a-fA-F]{1,8})/, 16], ', ''], [GRD, "c === 'c' && i + 1 < line.length", 'false'], [GRD, '([0-9a-fA-F]{1,2})', '([0-9a-fA-F]{1,4})'],
+  [GRD, '^([0-7]{1,3})', '^([0-7]{1,6})'], [GRD, ".replaceAll(LITERAL['`']!, '`')", ''], [GRD, '\'$`"\\\\\\n\'.includes(line[i + 1]!)', 'true'], [GRD, '\'$`"\\\\\\n\'.includes', '\'$"\\\\\\n\'.includes'], [GRD, '\'$`"\\\\\\n\'.includes', "'$`\\\\\\n'.includes"], [GRD, '\'$`"\\\\\\n\'.includes', '\'$`"\\n\'.includes'],
+  [GRD, '&>>?|<<<', '<<<'], [GRD, '|>&|', '|'], [GRD, '|[<>])/', '|>)/'], [GRD, 'end(); redirect = arrow', "word = ''; has = false; redirect = arrow"], [GRD, "); redirect = '';\n", ');\n'], [GRD, "''; has = false; redirect", "''; redirect"], [GRD, "; redirect = ''; given", '; given'],
+  [GRD, '({ words, word, has, redirect, given } ', '({words,has,redirect,given} '], [GRD, '({ words, word, has, redirect, given } ', '({words,word,has,redirect} '], [GRD, "') { flush(); outer", "') { outer"], [GRD, "if (c === '`') {", 'if (false) {'], [GRD, '(exec|ok)', '(exec)'], [GRD, "= ';' || y === '+')", "= '+')"],
+  [GRD, " ';' || y === '+')", " ';')"], [GRD, "base(w[at] ?? '') =", 'w[at] ='], [GRD, 'message(i)) : opts)]', 'message(i)) : [])]'], [GRD, 'x) => /[$`]/.test(x', 'x) => /[$]/.test(x'], [GRD, 'if (/[$`]/.test(name', 'if (/[$]/.test(name'], [GRD, "sub === 'commit' && !args", '!args'],
+  [GRD, 'existsSync(literal(a))', 'existsSync(a)'], [GRD, 'existsSync(literal(a)) || ', ''], [GRD, ".' || a === ':/'))", ".'))"], [GRD, 'bapi\\.github\\.com\\b/i', 'bapi\\.github\\.com\\b/'], [GRD, '|--request.*|--method', '|--method'], [GRD, '].*|--(data|json|form', '].*|--(json|form'],
+  [GRD, 'data|json|form|upload-', 'data|json|upload-'], [GRD, 'form|upload-file|post', 'form|post'], [GRD, 'upload-file|post|body).*', 'upload-file|body).*'], [GRD, 'file|post|body).*)', 'file|post).*)'], [GRD, '[dFT]', '[dT]'], [GRD, '[dFT]', '[dF]'], [GRD, 'fF]|--field|--raw-field', 'fF]|--raw-field'],
+  [GRD, '|--raw-field|--input', '|--input'], [GRD, '(?:-[fF]|--(?:raw-', '(?:--(?:raw-'], [GRD, '(?:-[fF]|--(?:raw-', '(?:-F|--(?:raw-'], [GRD, 'fF]|--(?:raw-)?field', 'fF]|--raw-field'], [GRD, 'fF]|--(?:raw-)?field', 'fF]|--field'], [GRD, '=(.*)$/s.exec(a)', '=(.*)$/.exec(a)'],
+  [GRD, '/[$`]|\\/$|^$/.test(', '/[$]|\\/$|^$/.test('], [GRD, '(method|field|raw-field', '(field|raw-field'], [GRD, 'method|field|raw-field', 'method|raw-field'], [GRD, 'field|raw-field|header', 'field|header'], [GRD, 'field|header|preview', 'field|preview'], [GRD, 'header|preview|jq|template', 'header|jq|template'],
+  [GRD, 'preview|jq|template', 'preview|template'], [GRD, 'preview|jq|template|input', 'preview|jq|input'], [GRD, 'template|input|hostname', 'template|hostname'], [GRD, 'input|hostname|cache', 'input|cache'], [GRD, 'input|hostname|cache)', 'input|hostname)'], [GRD, '-[XfFHpqt]', '-[XfHpqt]'], [GRD, '-[XfFHpqt]', '-[XfFHqt]'],
+  [GRD, '-[XfFHpqt]', '-[XfFHpt]'], [GRD, '-[XfFHpqt]', '-[XfFHpq]'], [GRD, 'rm|unlink|shred)$/', 'rm|unlink)$/'], [GRD, '^(cp|mv|ln|install|', '^(cp|mv|install|'], [GRD, 'mv|ln|install|rsync', 'mv|ln|rsync'], [GRD, 'ln|install|rsync)$/', 'ln|install)$/'], [GRD, "'string' || file === ''", "'string'"],
+  // R2-L2: the tools that write a file may not write the guard's own.
+  [GRD, 'if (EDITS.test(tool)) {', 'if (false) {'], [GRD, 'OWN.find((o) => real(o) === real(file)) ?? ownFile(file, false)', 'ownFile(file, false)'], [GRD, ' ?? input.tool_input?.notebook_path', ''], [GRD, "const EDITS = /^(Write|Edit|MultiEdit|NotebookEdit)$/;", "const EDITS = /^(Write|Edit)$/;"],
+  [GRD, "claude || exit 2' }", "claude' }"], [GRD, "matcher: 'Bash|Monitor|mcp__terminal__run_in_terminal|mcp__.*_git_.*'", "matcher: 'Bash'"], [GRD, 'if (git && !GIT_READS.has(git)) return', 'if (false) return'], [GRD, '/^(Bash|Monitor|mcp__terminal__run_in_terminal)$/', '/^Bash$/'],
+  // A helper's parent that is already gone (R-L5), and two sweeps at once (nit 4).
+  ['db/test/fixtures/with-parent.ts', 'Number(process.env.ECHO_PARENT_PID)', 'process.ppid'], [RAP, 'if (!mine) continue;', ''], [RAP, 'if (!by || same(by)) return null;', 'return null;'], [RAP, "{ flag: 'wx' }", '{}'], [RAP, '    renameSync(root, gone);\n    rmSync(gone,', '    rmSync(root,'], [RAP, ' || /^sweeper-\\d+\\.json$/.test(e)', ''],
 ];
 // Vitest leaves apps/mobile out (vitest.config.ts) and no Vitest test imports it, so a mutation inside the phone app
 // can only be caught by the phone's Jest suite; skipping Vitest for those saves minutes without losing a catch.
@@ -686,23 +776,27 @@ const M: ([string, string, string] | [string, string, string, string])[] = [
    OOM killer) the next runner's start puts the file back (sweepStale, review of Wave 5A slices 1 to 3, M4). */
 const ROOT = guardRoot();
 const child = async (cmd: string, args: string[], opts: Parameters<typeof sh>[2] = {}) => { try { return await sh(cmd, args, opts); } finally { reap(ROOT); } };
-const vitest = async () => (await child('npx', ['vitest', 'run', '--bail=1'])).status === 0;
-const jest = async () => (await child('npx', ['jest', '--ci', '--bail'], { cwd: 'apps/mobile' })).status === 0;
-const passes = async (file = '') => (file.startsWith('apps/mobile/') || await vitest()) && await jest();
-/* Browser-caught mutations: rebuild the web app from the mutated source, then run the named tests. A grep that starts
-   with "phone:" rebuilds the phone app's web build instead and runs the phone tests. Their reports go to a scratch
-   folder and the reporter is the console only, so nothing measured on mutated code reaches reports/. */
-const PHONE = 'phone:';
-const browser = async (grep: string, bail = true) => {
-  const phone = grep.startsWith(PHONE), g = phone ? grep.slice(PHONE.length) : grep;
-  const cmd = phone ? `npm run -w @echo/mobile export:web >/dev/null 2>&1 && npx playwright test e2e/mobile.spec.ts` : `npm run build >/dev/null 2>&1 && npx playwright test e2e/web.spec.ts`;
-  // The scratch reports folder sits in the root, so the reap after this child removes it.
-  return (await child('sh', ['-c', `${cmd} --project=chromium --reporter=line${bail ? ' -x' : ''} -g ${JSON.stringify(g)}`], { env: { ...process.env, ECHO_REPORTS_DIR: mkdtempSync(join(ROOT, 'mutate-e2e-')) } })).status === 0;
+/* A planted bug is caught only by a test that fails on it, fails on it again, and passes without it; the run names that
+   test and prints both answers (judge.ts). */
+const { vitest, jest, browser, tried } = judgeIn(ROOT);
+const judge = async (file: string): Promise<Verdict> => {
+  if (file.startsWith('apps/mobile/')) return jest();
+  const v = await vitest(file);
+  return v.caught ? v : jest();
 };
+const good = (v: Verdict): boolean => !v.caught && v.why === 'every test passed';
+/* Changes that cannot alter any behaviour, one for each way a planted bug is judged. They must survive on every run: if
+   one is "caught", something fails on any edit at all and no count can be believed, so the run stops (S7-H2). */
+const HARMLESS: [file: string, from: string, to: string, browser?: true][] = [
+  [RSN, 'Did this mail really come from', 'Did this letter really come from'],
+  [V17, '-- 1. The security log\'s retention', '-- 1. The security journal\'s retention'],
+  [MAPI, '/* Telemetry. Nothing', '/* The telemetry. Nothing'],
+  ['apps/web/build.ts', '// The service worker\'s cache', '// The service worker\'s own cache', true],
+];
 // MUTATE_DRY=1 lists the defined count and any mutation whose text is no longer in its file, without running tests.
 if (process.env.MUTATE_DRY === '1') {
   const MODS = ['identity/http', 'identity/auth', 'privacy/http', 'ingestion/http', 'feed/http', 'safety/http', 'taste-graph/http', 'release/http'].map((m) => `apps/api/src/modules/${m}.ts`);
-  const missing = M.filter(([f, from]) => !(f === O ? MODS : [f]).some((x) => { try { return readFileSync(x, 'utf8').includes(from); } catch { return false; } }));
+  const missing = [...M, ...HARMLESS].filter(([f, from]) => !(f === O ? MODS : [f]).some((x) => { try { return readFileSync(x, 'utf8').includes(from); } catch { return false; } }));
   // A mutated SQL function body that a later migration re-creates never runs, so it would survive in CI.
   const shadowed = M.filter((m) => !missing.includes(m) && shadowedBy(m[0], m[1]) !== null);
   // A planted bug whose text holds an action pinned by SHA goes stale on Dependabot's next bump of that action, and
@@ -733,30 +827,42 @@ const run = shard ? deal(wanted, Number(shard[2]), JSON.parse(readFileSync(COSTS
 // The browser tests this run relies on must pass on the unmodified code first, like the unit suites above.
 const greps = [...new Set(run.map((m) => m[3]).filter((g): g is string => !!g))];
 for (const [kind, gs] of [['web', greps.filter((g) => !g.startsWith(PHONE))], ['phone', greps.filter((g) => g.startsWith(PHONE)).map((g) => g.slice(PHONE.length))]] as const) {
-  if (gs.length && !await browser(`${kind === 'phone' ? PHONE : ''}${gs.join('|')}`, false)) throw new Error(`the unmodified code must pass the ${kind} browser tests first: ${gs.join(' | ')}`);
+  if (gs.length && !good(await browser(`${kind === 'phone' ? PHONE : ''}${gs.join('|')}`, false))) throw new Error(`the unmodified code must pass the ${kind} browser tests first: ${gs.join(' | ')}`);
 }
 let survived = 0;
 const survivors: string[] = [];
+/** The test that noticed each one. */
+const caughtBy: { bug: string; by: string }[] = [];
 /** What each planted bug took, for the next deal of the shards. */
 const seconds: { group: string; key: string; s: number }[] = [];
 // O ("ROUTES") means whichever HTTP module holds the text; the routes were split into modules in Wave 2A.
 const MODULES = ['identity/http', 'identity/auth', 'privacy/http', 'ingestion/http', 'feed/http', 'safety/http', 'taste-graph/http', 'release/http'].map((m) => `apps/api/src/modules/${m}.ts`)
   .filter((m) => { try { readFileSync(m); return true; } catch { return false; } });
+for (const [f, from, to, web] of HARMLESS) {
+  const gs = greps.filter((g) => !g.startsWith(PHONE));
+  if (web && !gs.length) continue;
+  const src = readFileSync(f, 'utf8');
+  const v = await tried(f, src.replace(from, () => to), () => web ? browser(gs.join('|'), false) : f.startsWith('apps/mobile/') ? jest() : vitest(f), web ? '' : undefined);
+  if (!good(v)) throw new Error(`a harmless change to ${f} did not survive, so this run proves nothing: ${v.caught ? said(v.by) : v.why}`);
+  console.log('harmless', f, ':: survived, as it must');
+}
 for (const planted of run) {
   const [where, from, to, grep] = planted, began = performance.now();
   const f = where === O ? (MODULES.find((m) => readFileSync(m, 'utf8').includes(from)) ?? MODULES[0]!) : where;
   const src = readFileSync(f, 'utf8');
   if (!src.includes(from)) { console.log('STALE   ', f, from); survived++; survivors.push(`STALE ${f} :: ${from.slice(0, 90)}`); continue; }
-  if (await tryMutant(ROOT, f, src, src.replace(from, () => to), () => grep ? browser(grep) : passes(f))) { survived++; survivors.push(`${f} :: ${from.slice(0, 90)}`); console.log('SURVIVED', f, '::', from.slice(0, 90)); }
+  const v = await tried(f, src.replace(from, () => to), () => grep ? browser(grep) : judge(f), grep);
+  if (v.caught) { console.log('caught  ', f, '::', from.slice(0, 90), '\n          by', said(v.by)); caughtBy.push({ bug: `${f} :: ${from.slice(0, 90)}`, by: said(v.by) }); }
+  else { survived++; survivors.push(`${f} :: ${from.slice(0, 90)} (${v.why})`); console.log('SURVIVED', f, '::', from.slice(0, 90), `\n          ${v.why}`); }
   seconds.push({ group: costGroup(planted), key: costKey(planted), s: (performance.now() - began) / 1000 });
 }
 // Builds back to the unmodified code.
 if (greps.some((g) => !g.startsWith(PHONE))) await child('npm', ['run', 'build']);
 if (greps.some((g) => g.startsWith(PHONE))) await child('npm', ['run', '-w', '@echo/mobile', 'export:web']);
-console.log(`${run.length - survived}/${run.length} mutations caught${only ? ' (filtered)' : ''}${shard ? ` (shard ${shard[1]} of ${shard[2]})` : ''}`);
+console.log(`${run.length - survived}/${run.length} mutations caught, each confirmed${only ? ' (filtered)' : ''}${shard ? ` (shard ${shard[1]} of ${shard[2]})` : ''}`);
 // Reports from another shard count can never complete a set with this one; remove them so they cannot mislead.
 const keep = shard ? new RegExp(`^mutation-\\d+-of-${shard[2]}\\.json$`) : /^mutation\.json$/;
 if (!only && existsSync(REPORTS)) for (const f of readdirSync(REPORTS)) if (/^mutation(-\d+-of-\d+)?\.json$/.test(f) && !keep.test(f)) rmSync(`${REPORTS}/${f}`);
 // The fingerprint was taken before the first mutation, so it names the unmodified code.
-writeReport(shard ? `mutation-${shard[1]}-of-${shard[2]}` : 'mutation', { total: run.length, caught: run.length - survived, survivors, filtered: Boolean(only), shard: shard ? [Number(shard[1]), Number(shard[2])] : null, defined: M.length, seconds });
+writeReport(shard ? `mutation-${shard[1]}-of-${shard[2]}` : 'mutation', { total: run.length, caught: run.length - survived, survivors, caughtBy, filtered: Boolean(only), shard: shard ? [Number(shard[1]), Number(shard[2])] : null, defined: M.length, seconds });
 if (survived) process.exitCode = 1;

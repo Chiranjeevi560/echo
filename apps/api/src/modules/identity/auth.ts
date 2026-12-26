@@ -123,8 +123,9 @@ export function authRoutes(app: FastifyInstance, { db, passkeys, oidc, origin, d
       await begin(rep, 'OAUTH', f);
       return rep.redirect(oidc.authorizationUrl({ state: f.state, nonce: f.nonce, codeChallenge: hash(f.verifier).toString('base64url'), redirectUri: redirect, forceLogin: stepUp !== null }), 303);
     });
-    app.get<{ Querystring: { code?: string; state?: string } }>('/v1/auth/oauth/callback', { config: pub, exposeHeadRoute: false }, async (req, rep) => {
-      const f = await take<Flow>(req, rep, 'OAUTH');
+    app.get<{ Querystring: { code?: string; state?: string } }>('/v1/auth/oauth/callback', { config: { ...pub, fromAnotherSite: true }, exposeHeadRoute: false }, async (req, rep) => {
+      // With no flow of this browser's own, another site sent it here: not the person's doing.
+      const f = await take<Flow>(req, rep, 'OAUTH').catch((e: unknown) => { req.session = null; throw e; });
       // The route's own outcome names the event (review of slice 2, L1): a step-up is not a sign-in, and a first-time
       // identity sent to finish signing up has signed no one in (its sign-up is logged by /v1/auth/oauth/finish).
       if (f.stepUp !== null) req.securityOutcome = 'STEP_UP_FAILED';

@@ -20,6 +20,42 @@ it('a batch that fails is sent again in the same session', async () => {
   expect(sent).toEqual([{ auth: 'Bearer a', n: 1 }, { auth: 'Bearer a', n: 1 }]);
   setTelemetry(false);
 });
+it('what waits is sent within ten seconds, and again while it fails; with nothing waiting no timer runs (S7-L9)', async () => {
+  jest.useFakeTimers();
+  try {
+    await signIn('a'); expect(jest.getTimerCount()).toBe(0);
+    answer = async () => { throw new Error('offline'); };
+    track({ type: 'TAP', surface: 'log' }); expect(jest.getTimerCount()).toBe(1);
+    await jest.advanceTimersByTimeAsync(10_000); expect([sent.length, jest.getTimerCount()]).toEqual([1, 1]);
+    answer = ok;
+    await jest.advanceTimersByTimeAsync(10_000); expect([sent.length, jest.getTimerCount()]).toEqual([2, 0]);
+    await jest.advanceTimersByTimeAsync(60_000); expect(sent.length).toBe(2);
+    track({ type: 'TAP', surface: 'log' }); setTelemetry(false); expect(jest.getTimerCount()).toBe(0);
+  } finally { jest.useRealTimers(); }
+});
+it('a backlog bigger than one batch goes out batch after batch, with nothing new to set it off', async () => {
+  jest.useFakeTimers();
+  try {
+    await signIn('a'); answer = async () => { throw new Error('offline'); };
+    for (let i = 0; i < 60; i++) { track({ type: 'TAP', surface: 'log' }); await jest.advanceTimersByTimeAsync(0); }
+    sent.length = 0; answer = ok;
+    await jest.advanceTimersByTimeAsync(10_000); expect(sent.map((s) => s.n)).toEqual([50]);
+    await jest.advanceTimersByTimeAsync(10_000); expect(sent.map((s) => s.n)).toEqual([50, 10]);
+    expect(jest.getTimerCount()).toBe(0);
+  } finally { setTelemetry(false); jest.useRealTimers(); }
+});
+it('a batch that fails after the timer found nothing waiting is tried again all the same', async () => {
+  jest.useFakeTimers();
+  try {
+    await signIn('a'); track({ type: 'TAP', surface: 'log' });
+    let fail: (e: Error) => void = () => undefined;
+    answer = () => new Promise((_, no) => { fail = no; });
+    const stuck = flush();
+    await jest.advanceTimersByTimeAsync(10_000); expect(jest.getTimerCount()).toBe(0); // the batch is on its way, so the queue is empty
+    fail(new Error('offline')); await stuck;
+    answer = ok; await jest.advanceTimersByTimeAsync(10_000); expect(sent.length).toBe(2);
+  } finally { setTelemetry(false); jest.useRealTimers(); }
+});
 it('a batch that fails after the next person signed in is dropped', async () => {
   await signIn('a'); track({ type: 'TAP', surface: 'log' });
   let fail: (e: Error) => void = () => undefined;

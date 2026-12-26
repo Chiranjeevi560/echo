@@ -11,8 +11,8 @@ export type Planted = readonly [file: string, from: string, to: string, grep?: s
 /** Seconds by kind and file, then by planted bug (costKey). */
 export type Costs = Record<string, Record<string, number>>;
 export const COSTS = 'db/test/mutation-costs.json';
-/** Used only until a kind has been measured in CI: the seconds seen on the Mac, 2026-12-19. */
-const DEFAULT: Record<string, number> = { suite: 13, phone: 2, browser: 30 };
+/** Used only until a kind has been measured in CI. A suite bug costs about 40 seconds when a real test must notice it. */
+const DEFAULT: Record<string, number> = { suite: 40, phone: 2, browser: 30 };
 
 const kind = ([file, , , grep]: Planted): string => (grep ? 'browser' : file.startsWith('apps/mobile/') ? 'phone' : 'suite');
 export const costGroup = (m: Planted): string => `${kind(m)} ${m[0]}`;

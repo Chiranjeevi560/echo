@@ -1,8 +1,12 @@
 import type pg from 'pg';
 import type { PagerPort, PushMessage, PushNotificationPort } from '../../../application/ports.ts';
 import { evaluate, LAG_PAGE_AFTER_MS, MAX_CLAIMS_PER_TICK, onCall, type Rota } from '../../../domain/detection.ts';
+import { refusedPushes, type Tally } from '../../../domain/refusedPushes.ts';
 
 interface Log { info(o: object, m: string): void; error(o: object, m: string): void }
+/** PURGE_ENTITIES reads this many entries a run (migration 0017). A page that was mostly deletions means more of the same
+ *  behind it, so the job is due again at once (S7-L5); else it waits its minute. */
+export const ENTITY_PAGE = 2000;
 /** Claims one due job with SKIP LOCKED and runs it in the same transaction; a failure backs the job off (ADR 0005). */
 export async function runOneJob(pool: pg.Pool, log?: Log): Promise<string | null> {
   const c = await pool.connect();
@@ -14,6 +18,7 @@ export async function runOneJob(pool: pg.Pool, log?: Log): Promise<string | null
       await c.query('SAVEPOINT job');
       try {
         const n = (await c.query('SELECT app.run_job($1) n', [name])).rows[0].n as number;
+        if (name === 'PURGE_ENTITIES' && n * 2 >= ENTITY_PAGE) await c.query('SELECT app.job_again($1)', [name]);
         log?.info({ job: name, rows: n }, 'job ran');
       } catch (e) {
         await c.query('ROLLBACK TO SAVEPOINT job');
@@ -42,13 +47,14 @@ export const LANES = 4;
  *  the server's idle-in-transaction limit together with deliveries that already succeeded. Tokens the push service
  *  rejects as unregistered are dropped. Only the phones that were not reached are tried again, and the database closes
  *  an event that keeps failing (migration 0017, candidates 21 and 46). It stops taking events after `forMs`, so a tick
- *  ends even when events come as fast as they go (candidate 11). */
-export async function deliverOutbox(pool: pg.Pool, push: PushNotificationPort, log?: Log, forMs = 50_000): Promise<number> {
+ *  ends even when events come as fast as they go (candidate 11). Refused messages are counted in `tally`, logged, and
+ *  noted on their event, never with a token. */
+export async function deliverOutbox(pool: pg.Pool, push: PushNotificationPort, log?: Log, forMs = 50_000, tally: Tally = { answered: 0, refused: 0 }): Promise<number> {
   const until = performance.now() + forMs;
   let done = 0;
   const lane = async () => {
     while (performance.now() < until) {
-      const r = await deliverOne(pool, push, log);
+      const r = await deliverOne(pool, push, log, tally);
       if (r === null) return;
       if (r) done++;
     }
@@ -58,7 +64,7 @@ export async function deliverOutbox(pool: pg.Pool, push: PushNotificationPort, l
   return done;
 }
 /** One event: true when every phone is settled, false when it will be tried again, null when nothing is due. */
-async function deliverOne(pool: pg.Pool, push: PushNotificationPort, log?: Log): Promise<boolean | null> {
+async function deliverOne(pool: pg.Pool, push: PushNotificationPort, log: Log | undefined, tally: Tally): Promise<boolean | null> {
   const c = await pool.connect();
   let broken: Error | undefined, out: boolean | null = null;
   try {
@@ -77,10 +83,14 @@ async function deliverOne(pool: pg.Pool, push: PushNotificationPort, log?: Log):
           data: { kind: o.topic, entityId: String(o.payload.entity_id ?? '') } }));
         const results = messages.length ? await push.send(messages) : [];
         for (const [j, r] of results.entries()) if (!r.ok && r.reason === 'INVALID_TOKEN') await c.query('SELECT app.drop_push_token($1)', [messages[j]!.token]);
+        const refused = results.filter((r) => !r.ok && r.reason === 'REFUSED').length;
+        tally.answered += results.length; tally.refused += refused;
+        const note = refused ? `refused by the push service: ${refused} of ${messages.length}` : null;
+        if (refused) log?.error({ outbox: o.outbox_id, topic: o.topic, refused, of: messages.length }, 'the push service refused messages; they are not tried again');
         // Settled: sent, dropped, or refused for what it is. Anything else, and a message with no answer, is tried again.
         const settled = messages.filter((_, j) => { const r = results[j]; return r !== undefined && (r.ok || r.reason === 'INVALID_TOKEN' || r.reason === 'REFUSED'); }).map((m) => m.token);
-        if (settled.length < messages.length) await again('push failed for some recipients', settled);
-        else { await c.query('SELECT app.outbox_done($1)', [o.outbox_id]); out = true; }
+        if (settled.length < messages.length) await again(note ? `push failed for some recipients; ${note}` : 'push failed for some recipients', settled);
+        else { await c.query('SELECT app.outbox_done($1, $2)', [o.outbox_id, note]); out = true; }
       } catch (e) {
         await c.query('ROLLBACK TO SAVEPOINT outbox');
         await again((e as Error).message, []);
@@ -97,7 +107,7 @@ async function deliverOne(pool: pg.Pool, push: PushNotificationPort, log?: Log):
   }
 }
 
-export const RUNBOOK = 'docs/runbooks/cert-in-incident.md';
+export const RUNBOOK = 'docs/runbooks/cert-in-incident.md', PUSH_RUNBOOK = 'docs/runbooks/push-refused.md';
 /** Judges the security log's next window with the detection rules (LR-03) and pages the person on call for each rule
  *  that fires. The window is claimed in the same transaction as the pages are sent: a page that fails rolls the claim
  *  back, so the window is judged again on the next tick (at least once, never lost). Returns the pages sent. */
@@ -174,6 +184,7 @@ export async function detectAll(pool: pg.Pool, pager: PagerPort, rota: Rota, at:
  *  still running when the next is due is left to finish. stop() waits for it. */
 export function startWorker(pool: pg.Pool, log?: Log, everyMs = 60_000, push?: PushNotificationPort, detection?: { pager: PagerPort; rota: Rota }): { stop(): Promise<void> } {
   let current: Promise<void> = Promise.resolve(), stopped = false, running = false;
+  const watch = refusedPushes();
   const stage = async (name: string, work: () => Promise<unknown>) => {
     if (!stopped) await work().catch((e: Error) => log?.error({ err: e, stage: name }, 'a worker stage failed; it is tried again next tick'));
   };
@@ -183,7 +194,16 @@ export function startWorker(pool: pg.Pool, log?: Log, everyMs = 60_000, push?: P
     current = (async () => {
       await stage('jobs', async () => { for (let i = 0; i < 50 && !stopped; i++) if (!(await runOneJob(pool, log))) break; });
       if (detection) await stage('detection', () => detectAll(pool, detection.pager, detection.rota));
-      if (push) await stage('outbox', () => deliverOutbox(pool, push, log));
+      if (!push) return;
+      const from = new Date(), tally: Tally = { answered: 0, refused: 0 };
+      await stage('outbox', () => deliverOutbox(pool, push, log, undefined, tally));
+      const outage = watch.add(tally, from, performance.now());
+      if (detection && outage) await stage('push page', async () => {
+        const to = new Date();
+        await detection.pager.page({ rule: 'PUSH_REFUSED', dedup: 'PUSH_REFUSED', severity: 'page', count: outage.refused, from: outage.from, to, onCall: onCall(detection.rota, to).primary, runbook: PUSH_RUNBOOK,
+          summary: `the push service refused ${outage.refused} of ${outage.answered} notifications; they are not tried again` });
+        watch.paged(performance.now());
+      });
     })().finally(() => { running = false; });
   };
   tick();

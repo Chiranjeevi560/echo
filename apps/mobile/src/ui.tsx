@@ -160,6 +160,7 @@ export function ToastHost({ children }: { children: ReactNode }) {
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   // Stable across renders: screens depend on it, so a new identity would reload them every time a toast shows.
   const show = useCallback<ToastFn>((text, undo) => { clearTimeout(timer.current); setMsg(undo ? { text, undo } : { text }); timer.current = setTimeout(() => setMsg(null), undo ? 5000 : 4000); }, []);
+  useEffect(() => () => clearTimeout(timer.current), []); // gone with the app: nothing left to run (S7-L9)
   return (
     <ToastCtx.Provider value={show}>
       {children}

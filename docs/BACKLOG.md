@@ -132,12 +132,12 @@ many distinct subscribers share one /48 at the busiest minute of a busy cell. Se
    neither superuser nor login, through a new migration (ADR 0025). Add a test that fails when any definer function
    is owned by a superuser, plus its mutation.
 2. **The real-sender rule for forwarded receipts (IN-01 to IN-03).** D05-22 is built to ADR 0026 decision 7:
-   aligned DKIM, no SPF-only pass, ARC only from an allowlisted sealer, manual forwards refused, safe MIME
-   parsing. There is a negative test for each refusal, including a spoofed `zomato.com` mail signed by another
-   domain. The rest of the inbound gaps (IN-04 to IN-09) are built with their features.
+   aligned DKIM, no SPF-only pass, no ARC seal counted (ADR 0034, amended 2026-12-22), manual forwards refused, safe
+   MIME parsing. There is a negative test for each refusal, including a spoofed `zomato.com` mail signed by another
+   domain. The rest of the inbound gaps (IN-04 to IN-09) are built with their features. **Built in slice 7 (ADR 0034).**
 3. **Keys and OAuth before any linked-account token is stored (KD-01, IN-04).** KMS envelope encryption through a
    port with a local fake (D08-22, from P3), and RFC 9700 for account linking (D08-23, from Wave 6).
-4. **The session-safety bundle (ID-01 to ID-04).**
+4. **The session-safety bundle (ID-01 to ID-04).** Slice 9; matrix row D08-25.
    - A list of signed-in devices, with "sign out everywhere".
    - Using a recovery code ends every other session and issues a fresh code.
    - A screen to list and remove passkeys.
@@ -308,4 +308,33 @@ line; Ghost Mode, blocks, mutes, export and delete are wired to each.
 
 ## Unscheduled
 
-Nothing. Every owner decision so far is in a wave.
+From the recheck of slice 7 (2026-12-20), for the next boundary:
+
+- **Older tests that import the number they check**, so the number can change and the test still passes. Each needs a plain
+  number and a planted bug. The security-log tests (`AGGREGATE_KEYS`, `FIRST_ROWS`, `MAX_REPEATS`, `POOL_DEFAULT`,
+  `POOL_LIMIT`, `QUEUE_MAX`, `WIDE_*`, `WRITERS`, `CLOSE_DEADLINE_MS`, `LOSS_PAGE_EVERY_MS`); `offline.test.ts`
+  (`HELD_LIMIT_MS`, `HELD_WARN_MS`, `KEY_LIFETIME_MS`); `kernels.test.ts` (`COLLISION_WINDOW_MS`); the browser tests
+  (`TOLERANCE`, `CARD_TOLERANCE`); `score-rules.test.ts` (`SHARD_BUDGET`).
+- **`reaper.test.ts` makes its folders straight in `/tmp`** (`privateTemp`), outside the mutation runner's own root. When a planted
+  bug breaks the clean-up code, or a run is stopped early (R2-L3, final review of slice 7), the test's databases and folders
+  stay behind. The runner should reach and remove them. Pre-launch hardening.
+- **The guard's other interpreters (F2, final review of slice 7):** `fish -c`, `busybox sh -c`, `script -q /dev/null …`,
+  `awk 'BEGIN{system(…)}'` and `osascript -e` are not opened as `sh -c` is (ADR 0031, limits). Pre-launch hardening, with
+  `python3 -c` and `node -e`.
+- **The guard's bypasses from final review 2 of slice 7 (N4).** Pre-launch hardening, in this order; each needs a test and a
+  planted bug. None is new in slice 7, and none gets past GitHub's ruleset.
+  1. A line continuation: `git \` with `stash` on the next line. An ordinary way to write a command, so it comes first.
+  2. A substitution in double quotes: `echo "$(git stash)"`, `git commit -m "$(git stash)"`.
+  3. `git commit -mm "$X"` and `git commit -m -m "$X"`: git takes `$X` as an option, the guard as a message.
+  4. Brace expansion: `git s{t,}ash`, `git {stash,push}`.
+  5. `gh pr merge 15 $F`, `gh $X merge --admin`, `gh api $ARGS …/rulesets/1`.
+  6. Git commands that write files: `git log --output=scripts/guards/guards.ts`, `git read-tree --reset -u HEAD`.
+- **Drop the `plist` and `parse5` overrides in `package.json`** (GHSA-rwwr-mcmf-whxp, GHSA-wp8c-jm64-5g84; 2026-12-22) once
+  Expo's tooling and jsdom depend on patched versions themselves; `npm audit` must stay at 0 without them.
+- **Before launch, count real forwarded receipts whose sender's signature broke on the way** (ADR 0034, 2026-12-22). They are
+  refused now that an ARC seal does not count. If there are many, a narrower rule goes to a new ADR with the product owner.
+  First tell a broken signature apart from no signature: both are `UNSIGNED` today (final review 2 of slice 7, nit 3).
+- **Decode encoded words in a receipt's subject** (RFC 2047, `=?UTF-8?Q?…?=`). `readMail` keeps them as they are, so a draft
+  would show the code, not the words (ADR 0034, Consequences). Build it with the draft fields (D05-22), under these rules
+  (final review 3 of slice 7, R3-4): clean after decoding, as the words are; refuse an unknown charset or a broken encoding,
+  as the body does; never let a decoded line break make a new line or field; keep signature checks on the raw bytes.

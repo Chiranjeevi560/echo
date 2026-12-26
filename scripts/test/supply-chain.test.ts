@@ -52,7 +52,7 @@ describe('each required check is posted by exactly one job (slice 6 review, S6-L
     const w = WORKFLOWS();
     expect(requiredCheckErrors(required, w)).toEqual([]);
     expect(jobNames(w['.github/workflows/codeql.yml']!)).toEqual(['Analyze (actions)', 'Analyze (javascript-typescript)']);
-    expect(jobNames(w['.github/workflows/ci.yml']!)).toEqual(expect.arrayContaining(['check', 'mutation 20 of 20', 'database in IST', 'codeql-gate', 'scorecard']));
+    expect(jobNames(w['.github/workflows/ci.yml']!)).toEqual(expect.arrayContaining(['check', 'mutation 24 of 24', 'database in IST', 'codeql-gate', 'scorecard']));
   });
   it('refuses a second workflow that posts a required check, by job id, by name, or through a matrix; and a job name it cannot read', () => {
     const w = WORKFLOWS(), extra = (src: string) => requiredCheckErrors(required, { ...w, '.github/workflows/extra.yml': `on: pull_request\njobs:\n${src}` });
@@ -81,6 +81,7 @@ describe('each required check is posted by exactly one job (slice 6 review, S6-L
     expect(extra(fmt)).toEqual(['.github/workflows/extra.yaml: a job\'s name is one this check cannot read']);
     // A matrix name with a second expression is refused too; a matrix name alone is still expanded.
     expect(jobNames("jobs:\n  m:\n    name: '${{ matrix.l }} ${{ github.ref }}'\n    strategy:\n      matrix:\n        l: [a]\n")).toEqual([null]);
+    for (const l of ['[]', 'null', '{ }']) expect([l, jobNames(`jobs:\n  m:\n    name: 'x \${{ matrix.l }}'\n    strategy:\n      matrix:\n        l: ${l}\n`)]).toEqual([l, [null]]); // a list with nothing in it posts nothing, so it is refused, not passed over
     expect(jobNames("jobs:\n  m:\n    name: 'x ${{ matrix.l }}'\n    strategy:\n      matrix:\n        l: [a, b]\n")).toEqual(['x a', 'x b']);
   });
   it('reads a workflow as GitHub does, whatever its YAML looks like, and refuses one it cannot read (slice 6 recheck 2, S6R2-L2)', () => {

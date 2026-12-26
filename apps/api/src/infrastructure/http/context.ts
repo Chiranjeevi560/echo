@@ -31,7 +31,8 @@ export interface Options {
   securityRepeatsPerRow?: number;
   /** The /48 tier's factor over a client's own limit (ECHO_WIDE_FACTOR; slice 6 review, S6-L3). */
   wideFactor?: number;
-  /** Live thread streams on one server, and the time between their heartbeats; tests lower both. */ maxStreams?: number; streamBeatMs?: number;
+  /** Live thread streams on one server, the time between their heartbeats, and how long an ended one may take to
+   *  close before it is cut off; tests lower all three. */ maxStreams?: number; streamBeatMs?: number; streamCutMs?: number;
   /** Local demo mode (domain/demo.ts): only ever set by main.ts after demoDecision, on a developer's machine. */
   demo?: { clock: DemoClock; seed: DemoSeedPort };
 }
@@ -39,7 +40,6 @@ export interface Options {
 export interface Deps extends Options { db: DatabasePort; passkeys: PasskeyPort; oidc: OAuthProviderPort | null; kms: KmsPort;
   /** Demo mode only: fills the sample world around an account made by development sign-in. */ welcome?: (userId: number) => Promise<void> }
 export interface Session { userId: number; sessionId: number; kind: 'WEB' | 'EXTENSION' | 'MOBILE'; fresh: boolean; tokenHash: Buffer }
-/** An error with an HTTP status and a code from the shared list; sent as { error, message } (D01-08). */
 /** Cleans typed text, then checks its length: cleaning can make it longer (one character may become eighteen under NFKC),
  *  and text the database's own limit refuses would be a server error anyone could cause at will (candidates 25, 32). */
 export const typed = (s: string, max: number): string => {
@@ -47,6 +47,7 @@ export const typed = (s: string, max: number): string => {
   if (t.length > max) throw new HttpError(400, 'BAD_REQUEST');
   return t;
 };
+/** An error with an HTTP status and a code from the shared list; sent as { error, message } (D01-08). */
 export class HttpError extends Error {
   status: number; extra: Record<string, unknown>;
   constructor(status: number, code: ErrorCode, extra: Record<string, unknown> = {}) { super(code); this.status = status; this.extra = extra; }
@@ -59,7 +60,8 @@ declare module 'fastify' {
     /** The event a route's own outcome names, over its table entry; NONE when the request is no event. */
     securityOutcome: import('../../domain/securityEvents.ts').SecurityOutcome | null }
   interface FastifyInstance { routeTable: import('./openapi.ts').RouteInfo[]; securityLog: import('./securityLog.ts').SecurityLog; rateStats(): { wideRefusals: number }; reportRate(): void }
-  interface FastifyContextConfig { public?: boolean; rate?: RateClass; stepUp?: boolean; extension?: boolean; probe?: boolean; static?: boolean;
+  interface FastifyContextConfig { public?: boolean;
+    /** Another site is meant to send people here, signed in: the sign-in provider's way back. */ fromAnotherSite?: boolean; rate?: RateClass; stepUp?: boolean; extension?: boolean; probe?: boolean; static?: boolean;
     /** false: never store this route's responses (they hold secrets). */ idempotent?: boolean; deprecated?: DeprecationNotice }
 }
 export const hash = (t: string): Buffer => createHash('sha256').update(t).digest();
